@@ -1,9 +1,13 @@
 import { createApp } from "./server/app.js";
 import { FoundationRepository } from "./database/repository.js";
 
+if (process.env.NODE_ENV === "production") {
+  throw new Error("Production startup blocked: persistent marketplace storage and verified payment processing are required.");
+}
+
 const PORT = process.env.PORT || 3000;
 const repo = new FoundationRepository();
-repo.seedDemoUsers();
+if (process.env.JIKIO_ENABLE_DEMO_USERS === "true") repo.seedDemoUsers();
 const app = createApp({ repo });
 
 app.listen(PORT, () => {
