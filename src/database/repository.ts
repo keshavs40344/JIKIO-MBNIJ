@@ -61,7 +61,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   public readonly policyConfig: MarketplacePolicyConfig;
 
-  constructor(config?: Partial<MarketplacePolicyConfig>) {
+  constructor(config?: Partial<MarketplacePolicyConfig>, options?: { seedDemoCatalog: boolean }) {
     this.policyConfig = {
       gstRate: config?.gstRate ?? (Number(process.env.GST_RATE) || 0.05),
       freeShippingThreshold: config?.freeShippingThreshold ?? (Number(process.env.FREE_SHIPPING_THRESHOLD) || 2999),
@@ -69,56 +69,38 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       standardCommissionRate: config?.standardCommissionRate ?? (Number(process.env.STANDARD_COMMISSION_RATE) || 0.12),
     };
     this.seedInitialCategories();
+    if (options?.seedDemoCatalog ?? true) this.seedCuratedProducts();
   }
 
   // ------------------- INITIAL DEMO USERS SEEDING -------------------
   public seedDemoUsers(): void {
-    const sellerPasswordHash = bcrypt.hashSync("WeaverPass2026!#", 10);
-    const adminPasswordHash = bcrypt.hashSync("SuperAdminPass2026!#", 10);
-    const customerPasswordHash = bcrypt.hashSync("PatronPass2026!#", 10);
+    const accounts = [
+      { id: "user_weaver_banaras", email: "weaver@banaras.local", role: UserRole.APPROVED_SELLER,
+        password: process.env.JIKIO_DEMO_SELLER_PASSWORD, mfaSecret: null },
+      { id: "admin_owner_vespera", email: "owner@vespera.local", role: UserRole.SUPER_ADMIN,
+        password: process.env.JIKIO_DEMO_ADMIN_PASSWORD, mfaSecret: process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET ?? null },
+    ];
 
-    const demoSeller: UserRecord = {
-      id: "user_weaver_banaras",
-      email: "weaver@banaras.local",
-      phone: "+919876543210",
-      passwordHash: sellerPasswordHash,
-      role: UserRole.APPROVED_SELLER,
-      isActive: true,
-      isMfaEnabled: false,
-      mfaSecret: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+    for (const { id, email, role, password, mfaSecret } of accounts) {
+      if (!password || this.users.has(id)) continue;
+      if (role === UserRole.SUPER_ADMIN && !/^[a-f0-9]{40}$/i.test(mfaSecret ?? "")) {
+        throw new Error("Set JIKIO_DEMO_ADMIN_TOTP_SECRET to a 20-byte hex authenticator secret.");
+      }
 
-    const demoAdmin: UserRecord = {
-      id: "admin_owner_vespera",
-      email: "owner@vespera.local",
-      phone: "+919876500001",
-      passwordHash: adminPasswordHash,
-      role: UserRole.SUPER_ADMIN,
-      isActive: true,
-      isMfaEnabled: true,
-      mfaSecret: "11223344556677889900aabbccddeeff00112233",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    const demoCustomer: UserRecord = {
-      id: "customer_patron_demo",
-      email: "patron@heritage.local",
-      phone: "+919876599999",
-      passwordHash: customerPasswordHash,
-      role: UserRole.CUSTOMER,
-      isActive: true,
-      isMfaEnabled: false,
-      mfaSecret: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    if (!this.users.has(demoSeller.id)) this.users.set(demoSeller.id, demoSeller);
-    if (!this.users.has(demoAdmin.id)) this.users.set(demoAdmin.id, demoAdmin);
-    if (!this.users.has(demoCustomer.id)) this.users.set(demoCustomer.id, demoCustomer);
+      const now = new Date();
+      this.users.set(id, {
+        id,
+        email,
+        phone: null,
+        passwordHash: bcrypt.hashSync(password, 12),
+        role,
+        isActive: true,
+        isMfaEnabled: Boolean(mfaSecret),
+        mfaSecret,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
   }
 
   // ------------------- INITIAL CATEGORY SEEDING -------------------
@@ -245,7 +227,6 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       this.categories.set(cat.id, cat);
     }
 
-    this.seedCuratedProducts();
   }
 
   private seedCuratedProducts(): void {
@@ -257,9 +238,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       id: sellerCId,
       userId: "user_artisan_mithila",
       storeName: "Mithila Master Weavers & Art Guild",
-      businessGstin: "10MITHI9988H1Z4",
-      businessPan: "MITHI9988H",
-      registeredAddress: "Madhubani Artists Quarter, Madhubani, Bihar 847211",
+      businessGstin: null,
+      businessPan: null,
+      registeredAddress: "Local demo storefront",
       verificationStatus: VerificationStatus.APPROVED,
       verifiedAt: new Date(),
       verifiedByUserId: "system_admin",
@@ -271,9 +252,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       id: sellerAId,
       userId: "user_weaver_banaras",
       storeName: "Banaras Heritage Silks",
-      businessGstin: "09ABCDE1234F1Z5",
-      businessPan: "ABCDE1234F",
-      registeredAddress: "Ghat Road, Varanasi, UP 221001",
+      businessGstin: null,
+      businessPan: null,
+      registeredAddress: "Local demo storefront",
       verificationStatus: VerificationStatus.APPROVED,
       verifiedAt: new Date(),
       verifiedByUserId: "system_admin",
@@ -285,9 +266,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       id: sellerBId,
       userId: "user_jaipur_royal",
       storeName: "Jaipur Royal Weaves",
-      businessGstin: "08XYZAB5678G2Z1",
-      businessPan: "XYZAB5678G",
-      registeredAddress: "Hawa Mahal Marg, Jaipur, RJ 302002",
+      businessGstin: null,
+      businessPan: null,
+      registeredAddress: "Local demo storefront",
       verificationStatus: VerificationStatus.APPROVED,
       verifiedAt: new Date(),
       verifiedByUserId: "system_admin",

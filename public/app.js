@@ -48,7 +48,7 @@ const categoryImages = {
 // INITIALIZATION
 // --------------------------------------------------------------------------
 async function initApp() {
-  await setupInitialPatronSession();
+  await restoreCustomerSession();
   await loadCategories();
   await loadAllProducts();
 
@@ -177,6 +177,12 @@ async function handleRoute(pathname, search) {
     el.classList.remove('active');
     el.style.display = 'none';
   });
+
+  const portal = getRoutePortal(pathname);
+  if (portal && !state[`${portal}Token`]) {
+    showPortalSignIn(portal);
+    return;
+  }
 
   // Hide internal banner notice by default
   const noticeEl = document.getElementById('internal-portal-notice');
@@ -322,14 +328,17 @@ async function handleRoute(pathname, search) {
   if (pathname.startsWith('/seller/')) {
     const slug = pathname.replace('/seller/', '').replace(/\/$/, '');
     // Check if it's a seller internal workspace route
-    if (['onboarding', 'verification', 'catalogue', 'inventory', 'orders', 'dispatch', 'settlements', 'login'].includes(slug)) {
+    if (sellerPortalPages.has(slug)) {
       activateView('view-seller');
       document.title = 'Artisan & Seller Partner Portal — ICM Madhubani';
       if (noticeEl) {
         noticeEl.style.display = 'flex';
         document.getElementById('portal-notice-text').textContent = 'Artisan & Seller Partner Workspace Active • Authenticated Portal';
       }
-      switchSellerSubRoute(slug === 'login' ? 'orders' : slug);
+      const approved = state.sellerRole === 'APPROVED_SELLER';
+      document.querySelector('#view-seller .portal-nav-tabs').style.display = approved ? '' : 'none';
+      switchSellerSubRoute(approved && slug !== 'onboarding' && slug !== 'verification' ?
+        (slug === 'login' ? 'orders' : slug) : 'onboarding');
       return;
     }
 
@@ -409,7 +418,6 @@ async function handleRoute(pathname, search) {
   if (pathname === '/account/returns') {
     activateView('view-account-returns');
     document.title = 'Returns & Artisanal Exchanges — ICM Madhubani';
-    renderAccountReturns();
     return;
   }
 
@@ -443,37 +451,120 @@ function activateView(viewId) {
 // --------------------------------------------------------------------------
 // SESSION & AUTH SETUP
 // --------------------------------------------------------------------------
-async function setupInitialPatronSession() {
-  const cached = window.sessionStorage?.getItem('icm_patron_token');
-  if (cached) {
-    state.customerToken = cached;
-    return;
-  }
+const sellerPortalPages = new Set(['onboarding', 'verification', 'catalogue', 'inventory', 'orders', 'dispatch', 'settlements', 'login']);
 
+function getRoutePortal(pathname) {
+  if (pathname === '/account' || pathname.startsWith('/account/')) return 'customer';
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
+  if (pathname.startsWith('/seller/') && sellerPortalPages.has(pathname.slice(8).replace(/\/$/, ''))) return 'seller';
+  return null;
+}
+
+async function restoreCustomerSession() {
+  const token = sessionStorage.getItem('icm_patron_token');
+  if (!token) return;
   try {
-    const demoEmail = `patron_${Math.random().toString(36).substring(2, 8)}@icm-madhubani.local`;
-    const regRes = await fetch('/api/v1/auth/customer/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: demoEmail, password: 'PatronPass2026!#' }),
+    const response = await fetch('/api/v1/customer/profile', {
+      headers: { Authorization: `Bearer ${token}` },
     });
+    const result = await response.json();
+    if (response.ok && result.data.role === 'CUSTOMER') {
+      state.customerToken = token;
+      state.customerEmail = result.data.email;
+      return;
+    }
+  } catch {
+    // Sign-in remains available after an interrupted session check.
+  }
+  sessionStorage.removeItem('icm_patron_token');
+}
 
-    if (regRes.ok) {
-      const loginRes = await fetch('/api/v1/auth/customer/login', {
+function showPortalSignIn(portal) {
+  document.querySelectorAll('.page-view, .portal-view').forEach((view) => {
+    view.classList.remove('active');
+    view.style.display = 'none';
+  });
+  document.getElementById('internal-portal-notice').style.display = 'none';
+  const form = document.getElementById('portal-sign-in');
+  form.reset();
+  form.dataset.portal = portal;
+  const label = { customer: 'Customer', seller: 'Seller', admin: 'Admin' }[portal];
+  document.title = `${label} sign in — ICM Madhubani`;
+  document.getElementById('sign-in-title').textContent = `${label} sign in`;
+  document.getElementById('sign-in-status').textContent = '';
+  document.getElementById('sign-in-mfa').hidden = portal !== 'admin';
+  form.elements.totpCode.required = portal === 'admin';
+  document.getElementById('sign-in-register').hidden = portal === 'admin';
+  activateView('view-sign-in');
+  form.elements.email.focus();
+}
+
+async function submitPortalSignIn(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const portal = form.dataset.portal;
+  const path = window.location.pathname;
+  const status = document.getElementById('sign-in-status');
+  const inputs = new FormData(form);
+  const credentials = { email: inputs.get('email'), password: inputs.get('password') };
+  if (portal === 'admin') credentials.totpCode = inputs.get('totpCode');
+
+  const buttons = form.querySelectorAll('button');
+  buttons.forEach((button) => { button.disabled = true; });
+  status.textContent = '';
+  try {
+    const post = async (route) => {
+      const response = await fetch(`/api/v1/auth/${route}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: demoEmail, password: 'PatronPass2026!#' }),
+        body: JSON.stringify(credentials),
       });
-
-      if (loginRes.ok) {
-        const loginData = await loginRes.json();
-        state.customerToken = loginData.data.accessToken;
-        window.sessionStorage?.setItem('icm_patron_token', state.customerToken);
-      }
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error?.message || 'Unable to sign in.');
+      return result.data;
+    };
+    if (event.submitter?.value === 'register' && portal !== 'admin') await post('customer/register');
+    const { accessToken, user } = await post(portal === 'admin' ? 'admin/login' : 'customer/login');
+    if (portal === 'customer' && user.role !== 'CUSTOMER') {
+      await fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } });
+      throw new Error('Use the seller workspace to sign in to your seller account.');
     }
-  } catch (err) {
-    // Non-blocking discovery session
+    state[`${portal}Token`] = accessToken;
+    if (portal === 'seller') state.sellerRole = user.role;
+    if (portal === 'customer') {
+      state.customerEmail = user.email;
+      sessionStorage.setItem('icm_patron_token', accessToken);
+    }
+    form.reset();
+    updateAdminNavVisibility();
+    if (window.location.pathname === path) {
+      handleRoute(path, window.location.search);
+      if (path === '/checkout') showToast('Signed in. Review your order to continue.');
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
   }
+}
+
+async function signOutPortal(portal) {
+  const token = state[`${portal}Token`];
+  await fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  state[`${portal}Token`] = null;
+  if (portal === 'customer') {
+    sessionStorage.removeItem('icm_patron_token');
+    state.customerEmail = '';
+    for (const id of ['account-orders-list', 'order-detail-content']) {
+      const container = document.getElementById(id);
+      if (container) container.replaceChildren();
+    }
+  } else {
+    // Clear rendered portal data along with the in-memory session.
+    window.location.reload();
+    return;
+  }
+  handleRoute(window.location.pathname, window.location.search);
 }
 
 // --------------------------------------------------------------------------
@@ -2174,7 +2265,8 @@ async function renderCheckoutPage() {
 async function submitPatronOrder(e) {
   e.preventDefault();
   if (!state.customerToken) {
-    await setupInitialPatronSession();
+    showPortalSignIn('customer');
+    return;
   }
 
   const name = document.getElementById('chk-name').value.trim();
@@ -2243,7 +2335,7 @@ async function submitPatronOrder(e) {
 function renderAccountOverview() {
   const emailEl = document.getElementById('acc-user-email');
   if (emailEl) {
-    emailEl.textContent = 'patron.mithila@icm-madhubani.local';
+    emailEl.textContent = state.customerEmail || '';
   }
 }
 
@@ -2253,7 +2345,8 @@ async function renderAccountOrders() {
   if (!container) return;
 
   if (!state.customerToken) {
-    await setupInitialPatronSession();
+    showPortalSignIn('customer');
+    return;
   }
 
   try {
@@ -2283,12 +2376,12 @@ async function renderAccountOrders() {
             </div>
             <div class="order-meta-info">
               <span>Total Payable</span>
-              <strong>₹${ord.grandTotal.toLocaleString('en-IN')}</strong>
+              <strong>${formatPrice(ord.totalAmount)}</strong>
             </div>
             <span class="status-pill ${ord.paymentStatus === 'PAID' ? 'paid' : 'pending'}">${ord.paymentStatus}</span>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-            <span style="font-size: 0.85rem; color: var(--color-stone-muted);">${ord.items?.length || 1} Item(s) in Parcel</span>
+            <span style="font-size: 0.85rem; color: var(--color-stone-muted);">${ord.subOrders.reduce((count, subOrder) => count + subOrder.items.length, 0)} Item(s) in Parcel</span>
             <a href="/account/orders/${ord.id}" class="btn btn-outline-gold btn-sm">Inspect Order Package →</a>
           </div>
         </div>
@@ -2309,7 +2402,8 @@ async function renderAccountOrderDetail(orderId) {
   if (crumb) crumb.textContent = orderId;
 
   if (!state.customerToken) {
-    await setupInitialPatronSession();
+    showPortalSignIn('customer');
+    return;
   }
 
   try {
@@ -2356,7 +2450,7 @@ async function renderAccountOrderDetail(orderId) {
 
       <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; align-items: baseline;">
         <span style="font-size: 1rem; color: var(--color-warm-white);">Total Order Amount:</span>
-        <strong style="font-size: 1.4rem; color: var(--color-zari-gold);">₹${order.grandTotal.toLocaleString('en-IN')}</strong>
+        <strong style="font-size: 1.4rem; color: var(--color-zari-gold);">${formatPrice(order.totalAmount)}</strong>
       </div>
 
       <div style="margin-top: 24px;">
@@ -2366,52 +2460,6 @@ async function renderAccountOrderDetail(orderId) {
   } catch (err) {
     console.error('Error loading order detail:', err);
   }
-}
-
-async function renderAccountReturns() {
-  const orderSelect = document.getElementById('return-order-select');
-  if (!orderSelect) return;
-
-  if (!state.customerToken) {
-    await setupInitialPatronSession();
-  }
-
-  try {
-    const res = await fetch('/api/v1/customer/orders', {
-      headers: { Authorization: `Bearer ${state.customerToken}` },
-    });
-    const json = await res.json();
-    if (json.success && json.data.length) {
-      orderSelect.innerHTML =
-        '<option value="">Select an eligible order</option>' +
-        json.data.map((o) => `<option value="${o.id}">Order #${o.id.substring(0, 8)} (₹${o.grandTotal})</option>`).join('');
-    }
-  } catch (err) {
-    console.error('Error populating return orders:', err);
-  }
-}
-
-function populateReturnItems() {
-  const orderId = document.getElementById('return-order-select').value;
-  const itemSelect = document.getElementById('return-item-select');
-  if (!itemSelect) return;
-
-  if (!orderId) {
-    itemSelect.innerHTML = '<option value="">Select an item from the order</option>';
-    return;
-  }
-
-  // Populate placeholder or real item
-  itemSelect.innerHTML = `
-    <option value="item_1">Handcrafted Silk Couture Garment (Standard Fit)</option>
-    <option value="item_2">Entire Multi-Garment Commission Package</option>
-  `;
-}
-
-function submitReturnRequest(e) {
-  e.preventDefault();
-  alert('Your artisanal return request has been submitted to the ICM Concierge. A pickup agent will be dispatched within 48 hours.');
-  navigateTo('/account');
 }
 
 // --------------------------------------------------------------------------
@@ -2431,23 +2479,60 @@ function switchSellerSubRoute(sub) {
   initSellerWorkspace();
 }
 
-async function initSellerWorkspace() {
-  if (!state.sellerToken) {
-    try {
-      const res = await fetch('/api/v1/auth/customer/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'weaver@banaras.local', password: 'WeaverPass2026!#' }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        state.sellerToken = json.data.accessToken;
-      }
-    } catch {}
+function initSellerWorkspace() {
+  if (state.sellerRole === 'CUSTOMER') {
+    document.getElementById('seller-application-form').hidden = false;
+    document.getElementById('seller-application-status').textContent = '';
+    return;
   }
+  document.getElementById('seller-application-form').hidden = true;
+  if (state.sellerRole === 'SELLER_APPLICANT') {
+    loadSellerApplicationStatus();
+    return;
+  }
+  document.getElementById('seller-application-status').textContent = 'Approved seller';
   loadSellerOrders();
   loadSellerCatalog();
   loadSellerSettlements();
+}
+
+async function loadSellerApplicationStatus() {
+  const status = document.getElementById('seller-application-status');
+  try {
+    const response = await fetch('/api/v1/seller/profile', {
+      headers: { Authorization: `Bearer ${state.sellerToken}` },
+    });
+    const result = await response.json();
+    status.textContent = response.ok
+      ? `Application status: ${result.data.verificationStatus.replaceAll('_', ' ').toLowerCase()}`
+      : result.error?.message || 'Unable to load application status.';
+  } catch {
+    status.textContent = 'Unable to load application status.';
+  }
+}
+
+async function submitSellerApplication(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
+  const status = document.getElementById('seller-application-status');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/v1/seller/onboard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.sellerToken}` },
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Unable to submit application.');
+    form.reset();
+    form.hidden = true;
+    status.textContent = 'Application submitted. Sign in again to check its status.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function loadSellerOrders() {
@@ -2907,21 +2992,8 @@ function switchAdminSubRoute(sub) {
   initAdminConsole();
 }
 
-async function initAdminConsole() {
-  if (!state.adminToken) {
-    try {
-      const res = await fetch('/api/v1/auth/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'owner@vespera.local', password: 'SuperAdminPass2026!#', totpCode: '123456' }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        state.adminToken = json.data.accessToken;
-        updateAdminNavVisibility();
-      }
-    } catch {}
-  }
+function initAdminConsole() {
+  if (!state.adminToken) return;
   loadAdminModeration();
   loadAdminCategories();
   loadAdminSellers();

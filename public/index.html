@@ -1455,16 +1455,10 @@
                       <strong>Paytm Payment Gateway (UPI, Cards, Net Banking)</strong>
                       <span class="badge" style="background: rgba(0, 186, 242, 0.1); color: #00BAF2; font-weight: 600; font-size: 0.72rem; padding: 2px 8px; border-radius: 4px;">Official Gateway</span>
                     </div>
-                    <span style="display: block; margin-top: 4px; font-size: 0.8rem; color: var(--color-ink-muted);">Zero surcharge. 256-bit encrypted transaction with instant order confirmation.</span>
+                    <span style="display: block; margin-top: 4px; font-size: 0.8rem; color: var(--color-ink-muted);">Payment availability is checked when you place the order.</span>
                   </div>
                 </label>
-                <label class="payment-option-card">
-                  <input type="radio" name="paymentMethod" value="COD">
-                  <div class="pay-option-info">
-                    <strong>Pay on Delivery / Cash on Delivery</strong>
-                    <span>Inspect your archival parcel before releasing payment to the courier.</span>
-                  </div>
-                </label>
+
               </div>
             </div>
 
@@ -1523,6 +1517,29 @@
   <!-- ========================================================================
        PAGE VIEW 10: PATRON ACCOUNT OVERVIEW (/account)
        ======================================================================== -->
+  <main id="view-sign-in" class="page-view">
+    <div class="section-wrapper page-container">
+      <h1 class="page-main-title" id="sign-in-title">Sign in</h1>
+      <form id="portal-sign-in" class="account-card" onsubmit="submitPortalSignIn(event)" style="max-width: 32rem">
+        <div class="form-group">
+          <label for="sign-in-email">Email</label>
+          <input id="sign-in-email" name="email" type="email" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+          <label for="sign-in-password">Password</label>
+          <input id="sign-in-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <div id="sign-in-mfa" class="form-group" hidden>
+          <label for="sign-in-code">Authenticator code</label>
+          <input id="sign-in-code" name="totpCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code">
+        </div>
+        <p id="sign-in-status" role="status"></p>
+        <button class="btn btn-gold" type="submit" value="login">Sign in</button>
+        <button id="sign-in-register" class="btn btn-outline-gold" type="submit" value="register">Create account</button>
+      </form>
+    </div>
+  </main>
+
   <main id="view-account" class="page-view">
     <div class="section-wrapper page-container">
       <nav class="atelier-breadcrumbs">
@@ -1538,11 +1555,11 @@
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
             </div>
             <div>
-              <h3 id="acc-user-email">patron@icm-madhubani.local</h3>
+              <h3 id="acc-user-email"></h3>
               <span class="badge-pill">Authenticated Patron</span>
             </div>
           </div>
-          <p class="account-meta-text">Member of the ICM Madhubani Handloom Guild Community. Your personal data is protected by strict DPDP-ready controls.</p>
+          <button type="button" class="btn btn-outline-gold" onclick="signOutPortal('customer')">Sign out</button>
         </div>
 
         <div class="account-actions-grid">
@@ -1561,7 +1578,7 @@
           <a href="/account/returns" class="account-nav-tile">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
             <h4>Returns & Claims</h4>
-            <p>Initiate standard 7-day handcrafted returns or check claim status.</p>
+            <p>Check whether online return requests are available.</p>
           </a>
         </div>
       </div>
@@ -1619,58 +1636,9 @@
         <a href="/">Home</a> <span>/</span> <a href="/account">Account</a> <span>/</span> <span class="current">Returns & Claims</span>
       </nav>
 
-      <h1 class="page-main-title">Artisanal Returns & Exchanges</h1>
-      <p class="page-main-desc">
-        We respect the dignity of traditional craft and provide a transparent 7-day exchange window for all unworn handcrafted garments.
-      </p>
-
-      <div class="returns-layout-grid">
-        <div class="return-form-card">
-          <h3>Initiate a Return / Exchange</h3>
-          <form id="return-request-form" onsubmit="submitReturnRequest(event)">
-            <div class="form-field">
-              <label>Select Order *</label>
-              <select id="return-order-select" required onchange="populateReturnItems()">
-                <option value="">Select an eligible order</option>
-              </select>
-            </div>
-
-            <div class="form-field">
-              <label>Select Item *</label>
-              <select id="return-item-select" required>
-                <option value="">Select an item from the order</option>
-              </select>
-            </div>
-
-            <div class="form-field">
-              <label>Reason for Return / Exchange *</label>
-              <select id="return-reason-select" required>
-                <option value="SIZE_MISMATCH">Size / Fit Discrepancy</option>
-                <option value="TRANSIT_DAMAGE">Damaged in Transit</option>
-                <option value="CRAFT_DEFECT">Weaving / Fabric Imperfection</option>
-                <option value="COLOR_DISCREPANCY">Color Discrepancy from Display</option>
-              </select>
-            </div>
-
-            <div class="form-field">
-              <label>Detailed Observations *</label>
-              <textarea id="return-remarks" rows="3" required placeholder="Please describe the fit or observation so our master weavers can assist..."></textarea>
-            </div>
-
-            <button type="submit" class="btn btn-gold w-100">Submit Return Request</button>
-          </form>
-        </div>
-
-        <div class="return-policy-card">
-          <h3>Artisanal Return Policy</h3>
-          <ul class="policy-bullet-list">
-            <li><strong>7 Calendar Days:</strong> Requests must be submitted within 7 days of package delivery.</li>
-            <li><strong>Intact Security Ribbon:</strong> Security tags and archival muslin wrapping must be present.</li>
-            <li><strong>Zero Cost Pickup:</strong> Our insured courier partner will collect the return from your shipping address.</li>
-            <li><strong>Refund Release:</strong> Upon verification by our quality desk, refund or replacement is disbursed within 48 hours.</li>
-          </ul>
-        </div>
-      </div>
+      <h1 class="page-main-title">Returns & Exchanges</h1>
+      <p class="page-main-desc">Online return requests are currently unavailable.</p>
+      <a href="/account/orders" class="btn btn-outline-gold">View my orders</a>
     </div>
     <div id="footer-returns-container"></div>
   </main>
@@ -1683,6 +1651,7 @@
       <div class="section-header">
         <div>
           <span class="badge-pill">Seller Workspace</span>
+          <button type="button" class="btn btn-outline-gold btn-sm" onclick="signOutPortal('seller')">Sign out</button>
           <h1 class="page-main-title">Artisan & Seller Partner Portal</h1>
         </div>
         <div class="portal-nav-tabs">
@@ -1692,6 +1661,22 @@
           <button class="tab-btn" onclick="switchSellerSubRoute('settlements')">Settlements (88%)</button>
         </div>
       </div>
+
+      <section id="seller-tab-onboarding" class="seller-sub-tab" style="display: none">
+        <h2>Seller application</h2>
+        <form id="seller-application-form" class="account-card" onsubmit="submitSellerApplication(event)" style="max-width: 32rem">
+          <div class="form-group">
+            <label for="seller-application-name">Store name</label>
+            <input id="seller-application-name" name="storeName" required minlength="2" maxlength="100">
+          </div>
+          <div class="form-group">
+            <label for="seller-application-address">Registered business address</label>
+            <textarea id="seller-application-address" name="registeredAddress" required minlength="5" maxlength="300"></textarea>
+          </div>
+          <button class="btn btn-gold" type="submit">Submit application</button>
+        </form>
+        <p id="seller-application-status" role="status"></p>
+      </section>
 
       <!-- Seller Sub-Tab 1: Orders -->
       <div id="seller-tab-orders" class="seller-sub-tab">
@@ -1813,6 +1798,9 @@
        VIEW 15: ADMIN CONSOLE (Super Admin Governance)
        ======================================================================== -->
   <main id="view-admin" class="portal-view">
+    <div class="section-wrapper">
+      <button type="button" class="btn btn-outline-gold btn-sm" onclick="signOutPortal('admin')">Sign out</button>
+    </div>
     <div class="section-wrapper page-container">
       <div class="section-header">
         <div>

@@ -6,8 +6,13 @@ export class TokenService {
   private readonly jwtSecret: string;
   private readonly expiresIn: string;
 
-  constructor(jwtSecret: string = process.env.JWT_SECRET || "fallback-test-secret-min-32-chars-long", expiresIn: string = "15m") {
-    this.jwtSecret = jwtSecret;
+  constructor(jwtSecret = process.env.JWT_SECRET, expiresIn = "15m") {
+    if (process.env.NODE_ENV === "production" && (
+      !jwtSecret || Buffer.byteLength(jwtSecret) < 32 || /placeholder|replace-with/i.test(jwtSecret)
+    )) {
+      throw new Error("Configure a JWT_SECRET of at least 32 bytes for production.");
+    }
+    this.jwtSecret = jwtSecret || crypto.randomBytes(32).toString("hex");
     this.expiresIn = expiresIn;
   }
 
@@ -19,7 +24,7 @@ export class TokenService {
   }
 
   public verifyAccessToken(token: string): AuthenticatedUser {
-    const decoded = jwt.verify(token, this.jwtSecret) as jwt.JwtPayload & {
+    const decoded = jwt.verify(token, this.jwtSecret, { algorithms: ["HS256"] }) as jwt.JwtPayload & {
       userId: string;
       email: string;
       role: UserRole;

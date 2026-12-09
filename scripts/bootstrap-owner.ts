@@ -37,7 +37,9 @@ export async function bootstrapSuperAdmin(
 
   const token = providedToken || (await prompt("Enter Owner Bootstrap Secret Token: "));
 
-  if (!crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expectedToken))) {
+  const tokenBytes = Buffer.from(token);
+  const expectedBytes = Buffer.from(expectedToken);
+  if (tokenBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(tokenBytes, expectedBytes)) {
     return {
       success: false,
       message: "Bootstrap failed: Invalid bootstrap token. Access denied.",

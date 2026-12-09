@@ -1,10 +1,15 @@
 import { createApp } from "./server/app.js";
 import { FoundationRepository } from "./database/repository.js";
 
-const PORT = process.env.PORT || 3000;
-const repo = new FoundationRepository();
-repo.seedDemoUsers();
-const app = createApp({ repo });
+const PORT = Number(process.env.PORT || 3000);
+const demoMode = process.env.JIKIO_DEMO_MODE === "true";
+if (demoMode && process.env.NODE_ENV === "production") {
+  throw new Error("JIKIO_DEMO_MODE is restricted to local development.");
+}
+
+const repo = new FoundationRepository(undefined, { seedDemoCatalog: demoMode });
+if (demoMode) repo.seedDemoUsers();
+const app = createApp({ repo, allowSimulatedCheckout: demoMode });
 
 app.listen(PORT, () => {
   console.log(`================================================================`);

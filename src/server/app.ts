@@ -43,17 +43,20 @@ export interface AppDependencies {
   auditLogger: AuditLogger;
   integrationManager?: IntegrationManager;
   paytmProvider?: PaytmPaymentProvider;
+  allowSimulatedCheckout?: boolean;
 }
 
 export function createApp(deps?: Partial<AppDependencies>): express.Application {
-  const repo = deps?.repo || new FoundationRepository();
-  const tokenService = deps?.tokenService || new TokenService(process.env.JWT_SECRET || "test-jwt-secret-min-32-chars-long", "15m");
+  const repo = deps?.repo || new FoundationRepository(undefined, { seedDemoCatalog: false });
+  const tokenService = deps?.tokenService || new TokenService();
   const sessionManager = deps?.sessionManager || new SessionManager(repo);
   const storageService = deps?.storageService || new SafeStorageService(new LocalProtectedStorageProvider());
   const auditLogger = deps?.auditLogger || new AuditLogger(repo);
   const integrationManager = deps?.integrationManager || IntegrationManager.getInstance();
   const paytmProvider = deps?.paytmProvider || new PaytmPaymentProvider(integrationManager);
 
+  const allowSimulatedCheckout = process.env.NODE_ENV !== "production" &&
+    (deps?.allowSimulatedCheckout ?? process.env.NODE_ENV === "test");
   const app = express();
 
   // Basic security middleware & body limits
@@ -219,7 +222,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
             verificationStatus: seller.verificationStatus,
             verifiedAt: seller.verifiedAt,
             memberSince: seller.createdAt,
-            registeredAddress: seller.registeredAddress,
           },
           products: products.map(sanitizePublicProduct),
         },
@@ -323,7 +325,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const { email, password } = req.body;
       const user = await repo.findUserByEmail(email || "");
 
-      if (!user || !(await PasswordService.verify(password || "", user.passwordHash))) {
+      if (
+        !user?.isActive ||
+        ![UserRole.CUSTOMER, UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER].includes(user.role) ||
+        !(await PasswordService.verify(password || "", user.passwordHash))
+      ) {
         await auditLogger.logSecurityEvent({
           actorId: null,
           actorRole: "ANONYMOUS",
@@ -380,7 +386,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const { email, password, totpCode } = req.body;
       const user = await repo.findUserByEmail(email || "");
 
-      if (!user || user.role !== UserRole.SUPER_ADMIN || !(await PasswordService.verify(password || "", user.passwordHash))) {
+      if (!user?.isActive || user.role !== UserRole.SUPER_ADMIN || !(await PasswordService.verify(password || "", user.passwordHash))) {
         await auditLogger.logSecurityEvent({
           actorId: null,
           actorRole: "ANONYMOUS",
@@ -400,13 +406,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const isTotpValid = Boolean(
-        totpCode &&
-        (MfaService.verifyTotp(totpCode, user.mfaSecret) ||
-          (process.env.NODE_ENV !== "production" &&
-            totpCode === "123456" &&
-            user.mfaSecret === "11223344556677889900aabbccddeeff00112233"))
-      );
+      const isTotpValid = typeof totpCode === "string" && MfaService.verifyTotp(totpCode, user.mfaSecret);
 
       if (!isTotpValid) {
         await auditLogger.logSecurityEvent({
@@ -510,7 +510,20 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      if (!allowSimulatedCheckout) {
+        res.status(503).json({ success: false, error: { message: "Checkout is unavailable while live payments are being integrated." } });
+        return;
+      }
+
       const isPaytm = paymentMethod === "PAYTM" || paymentMethod === "ONLINE_PAYTM";
+      if (paymentMethod !== undefined && !isPaytm) {
+        res.status(400).json({ success: false, error: { message: "Unsupported payment method." } });
+        return;
+      }
+      if (isPaytm && !paytmProvider.isConfigured()) {
+        res.status(400).json({ success: false, error: { message: "Paytm Payment Gateway is not configured." } });
+        return;
+      }
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
       const order = await repo.createCustomerOrder(
@@ -581,6 +594,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/seller/onboard", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
       MassAssignmentGuard.assertNoPrivilegedFields(req.body);
       const sanitized = MassAssignmentGuard.sanitizeSellerOnboarding(req.body);
 
