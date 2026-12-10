@@ -10,11 +10,16 @@ const PORT = process.env.PORT || 3000;
 const repo = new FoundationRepository();
 if (process.env.JIKIO_ENABLE_DEMO_USERS === "true") repo.seedDemoUsers();
 const databaseUrl = process.env.DATABASE_URL;
+if (process.env.JIKIO_REQUIRE_DATABASE === "true" && !databaseUrl) {
+  throw new Error("JIKIO database configuration is required.");
+}
 let catalogueService: CatalogueService | undefined;
 if (databaseUrl) {
   // Node's built-in fetch is not a PostgreSQL driver; load the installed pg driver.
   const driverName = "pg";
-  const { Pool } = await import(driverName);
+  const { Pool } = await import(driverName).catch(() => {
+    throw new Error("JIKIO database driver missing; install the PostgreSQL driver before startup.");
+  });
   const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5000, max: 5 });
   try {
     await pool.query("SELECT 1 FROM jikio_marketplace_catalogue LIMIT 1");
