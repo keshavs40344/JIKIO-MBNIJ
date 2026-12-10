@@ -19,3 +19,28 @@ jobs:
           export PGSSLMODE=require PGCONNECT_TIMEOUT=10
           psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM public.jikio_search_catalogue('');" >/dev/null
           echo "JIKIO live catalogue query succeeded."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Install pinned integration-test driver
+        run: npm install --no-save --package-lock=false pg@8.16.3
+      - name: Verify application runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          export NODE_ENV=test JIKIO_REQUIRE_DATABASE=true PORT=3199 PGSSLMODE=require
+          npm start > /tmp/jikio-runtime.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3199/api/v1/catalogue/search > /tmp/jikio-response.json; then
+              node -e 'const r=require("/tmp/jikio-response.json"); if(r.success!==true || !Array.isArray(r.data)) process.exit(1)'
+              echo "JIKIO application catalogue endpoint verified."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "JIKIO application connectivity failed."
+          exit 1
