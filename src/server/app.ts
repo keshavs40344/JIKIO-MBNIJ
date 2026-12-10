@@ -572,6 +572,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
+      if (sellerProfile?.verificationStatus === VerificationStatus.SUSPENDED) {
+        res.status(403).json({ success: false, error: { code: "SELLER_SUSPENDED", message: "This seller account is suspended." } });
+        return;
+      }
+
       const sessionId = crypto.randomUUID();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
@@ -585,7 +591,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         createdAt: new Date(),
       });
 
-      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
+
 
       const accessToken = tokenService.signAccessToken({
         userId: user.id,
@@ -666,6 +672,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
+      if (sellerProfile?.verificationStatus === VerificationStatus.SUSPENDED) {
+        res.status(403).json({ success: false, error: { code: "SELLER_SUSPENDED", message: "This seller account is suspended." } });
+        return;
+      }
+
       const sessionId = crypto.randomUUID();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
@@ -679,7 +691,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         createdAt: new Date(),
       });
 
-      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
+
 
       const accessToken = tokenService.signAccessToken({
         userId: user.id,
