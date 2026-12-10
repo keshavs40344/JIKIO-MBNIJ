@@ -36,6 +36,17 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
     });
   });
 
+  it("rejects malformed administrative credentials without server errors", async () => {
+    for (const payload of [
+      { email: { invalid: true }, password: "test" },
+      { email: "admin@example.com", password: 123 },
+      { email: "", password: "" },
+    ]) {
+      const response = await request(app).post("/api/v1/auth/admin/login").send(payload);
+      expect(response.status).toBe(401);
+    }
+  });
+
   it("rejects malformed customer registration and login inputs", async () => {
     const register = "/api/v1/auth/customer/register";
     const login = "/api/v1/auth/customer/login";
