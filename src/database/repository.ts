@@ -1768,8 +1768,10 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
       throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
     }
 
-    if (order.paymentStatus === OrderPaymentStatus.PAID) {
-      return { ...order }; // Cannot fail a paid order
+    // Both successful and already-failed payments are terminal. Replayed
+    // failure callbacks must never release the same inventory twice.
+    if (order.paymentStatus === OrderPaymentStatus.PAID || order.paymentStatus === OrderPaymentStatus.FAILED) {
+      return { ...order };
     }
 
     order.paymentStatus = OrderPaymentStatus.FAILED;
