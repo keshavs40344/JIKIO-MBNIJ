@@ -282,16 +282,31 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // HEALTH & DISCOVERY
   // --------------------------------------------------------------------------
   app.get("/api/v1/health", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
       status: "healthy",
       timestamp: new Date().toISOString(),
-      service: "vespera-atelier-api",
+      service: "jikio-api",
     });
   });
 
   app.get("/api/v1/ready", async (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
     const storageStatus = storageService.getStatus();
-    const dbReachable = typeof repo.ping === "function" ? await repo.ping() : true;
+    let dbReachable = typeof repo.ping !== "function";
+    if (typeof repo.ping === "function") {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        dbReachable = await Promise.race([
+          repo.ping(),
+          new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), 3000); }),
+        ]);
+      } catch {
+        dbReachable = false;
+      } finally {
+        if (timeout) clearTimeout(timeout);
+      }
+    }
     const ready = storageStatus.configured && dbReachable;
     res.status(ready ? 200 : 503).json({
       status: ready ? "ready" : "degraded",
