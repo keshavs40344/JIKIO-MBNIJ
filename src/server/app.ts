@@ -2444,15 +2444,23 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         res.status(400).json({ success: false, error: { message: "Payment verification failed." } });
         return;
       }
-      if (verification.status !== OrderPaymentStatus.PAID) {
-        res.status(202).json({ success: true, data: { status: verification.status } });
-        return;
-      }
+      // Authenticate the callback and its order details before changing payment state.
       const order = await repo.findOrderByOrderNumber(verification.orderNumber);
       if (!order || verification.currency !== "INR" ||
           !Number.isFinite(verification.amount) ||
           Math.round(verification.amount * 100) !== Math.round(Number(order.totalAmount) * 100)) {
         res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+        return;
+      }
+      if (verification.status === OrderPaymentStatus.FAILED) {
+        if (order.paymentStatus !== OrderPaymentStatus.FAILED && order.paymentStatus !== OrderPaymentStatus.PAID) {
+          await repo.failOrderPayment(verification.orderNumber, verification.failureReason || "Verified Paytm payment failure.");
+        }
+        res.status(400).json({ success: false, data: { status: OrderPaymentStatus.FAILED } });
+        return;
+      }
+      if (verification.status !== OrderPaymentStatus.PAID) {
+        res.status(202).json({ success: true, data: { status: verification.status } });
         return;
       }
 
