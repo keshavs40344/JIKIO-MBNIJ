@@ -2694,17 +2694,20 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // Serves index.html for all non-API GET requests so client routing works directly
   // --------------------------------------------------------------------------
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== "GET") {
-      return next();
-    }
-
-    // If it's an API route that was not matched, pass to 404 handler
-    if (req.path.startsWith("/api/")) {
+    // Unmatched API requests must return JSON for every HTTP method.
+    if (/^\/api(?:\/|$)/i.test(req.path)) {
+      res.setHeader("Cache-Control", "no-store");
       res.status(404).json({
         success: false,
-        error: { code: "NOT_FOUND", message: `API endpoint ${req.method} ${req.path} not found.` },
+        error: { code: "NOT_FOUND", message: "API endpoint not found." },
         meta: { requestId: req.requestId },
       });
+      return;
+    }
+
+    if (req.method !== "GET") return next();
+    if (path.extname(req.path)) {
+      res.status(404).type("text/plain").send("Not found.");
       return;
     }
 
