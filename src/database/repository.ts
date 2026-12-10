@@ -1637,6 +1637,14 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return o ? { ...o } : null;
   }
 
+  public listRecentOrderSummaries() {
+    return Array.from(this.orders.values()).slice(-100).reverse().map(order => ({
+      orderNumber: order.orderNumber,
+      totalAmount: order.totalAmount,
+      packages: order.subOrders.map(sub => ({ seller: sub.sellerStoreName, status: sub.status })),
+    }));
+  }
+
   public async listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]> {
     const list: CustomerOrderRecord[] = [];
     for (const o of this.orders.values()) {

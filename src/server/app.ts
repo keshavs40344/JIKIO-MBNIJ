@@ -500,6 +500,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.get("/api/v1/checkout/availability", (_req, res) => {
+    res.json({ demo: allowSimulatedCheckout });
+  });
+
   app.post("/api/v1/checkout/create-order", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
@@ -516,7 +520,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const isPaytm = paymentMethod === "PAYTM" || paymentMethod === "ONLINE_PAYTM";
-      if (paymentMethod !== undefined && !isPaytm) {
+      if (paymentMethod !== undefined && paymentMethod !== "DEMO" && !isPaytm) {
         res.status(400).json({ success: false, error: { message: "Unsupported payment method." } });
         return;
       }
@@ -1141,6 +1145,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // SUPER ADMIN VERIFICATION & MODERATION
   // --------------------------------------------------------------------------
+  app.get("/api/v1/admin/orders", authenticate, (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.json({ success: true, data: repo.listRecentOrderSummaries() });
+  });
+
   app.get("/api/v1/admin/sellers", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);

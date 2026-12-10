@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import puppeteer from 'puppeteer';
+import { createApp } from '../dist/src/server/app.js';
+import { FoundationRepository } from '../dist/src/database/repository.js';
+import { MfaService } from '../dist/src/auth/mfa.service.js';
+
+const password = 'Sample9!' + randomBytes(16).toString('hex');
+process.env.JIKIO_DEMO_SELLER_PASSWORD = password;
+process.env.JIKIO_DEMO_ADMIN_PASSWORD = password;
+process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET = randomBytes(20).toString('hex');
+const repo = new FoundationRepository();
+repo.seedDemoUsers();
+const server = createApp({ repo, allowSimulatedCheckout: true }).listen(0, '127.0.0.1');
+await once(server, 'listening');
+let browser;
+try {
+  browser = await puppeteer.launch({ headless: 'shell', pipe: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', async dialog => { errors.push(dialog.message()); await dialog.dismiss(); });
+  page.setDefaultTimeout(10000);
+  const go = path => page.goto('http://127.0.0.1:' + server.address().port + path);
+  const visible = selector => page.waitForSelector(selector, { visible: true });
+  const contains = (selector, text) => page.waitForFunction(
+    (sel, value) => document.querySelector(sel)?.textContent.includes(value), {}, selector, text);
+  const fits = async () => assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth + 1), 'Horizontal overflow at ' + page.url());
+  async function signIn(email, register = false, code) {
+    await visible('#sign-in-email');
+    await page.type('#sign-in-email', email);
+    await page.type('#sign-in-password', password);
+    if (code) await page.type('#sign-in-code', code);
+    await page.click(register ? '#sign-in-register' : '#portal-sign-in button[value=login]');
+  }
+  for (const width of [1440, 390]) {
+    await page.setViewport({ width, height: 900 });
+    await go('/');
+    await visible('#homepage-new-arrivals-grid .product-card');
+    await fits();
+    await page.click('[data-look="1"]');
+    assert.equal(await page.$eval('#look-link', link => link.pathname), '/category/cat_wedding');
+    await page.select('#catalog-density', 'large');
+    await page.reload();
+    assert.equal(await page.$eval('#catalog-density', select => select.value), 'large');
+    await page.select('#catalog-density', 'standard');
+  }
+  await go('/search?q=Katan');
+  await visible('#search-products-grid [data-product-id="prod_katan_sari"]');
+  await page.click('#search-products-grid .product-card-title a');
+  await contains('#pdp-title', 'Katan');
+  await page.click('#pdp-btn-wishlist');
+  await go('/wishlist');
+  await visible('#wishlist-products-grid [data-product-id="prod_katan_sari"]');
+  await page.click('#wishlist-products-grid .btn-card-quick-add');
+  await go('/cart');
+  await contains('#cart-items-container', 'Katan');
+  await fits();
+  await go('/account');
+  await signIn('buyer@example.test', true);
+  await visible('#acc-user-email');
+  await go('/checkout');
+  await contains('#checkout-availability', 'Demo checkout');
+  for (const [field, value] of Object.entries({name:'Sample Buyer',phone:'1'.repeat(10),address:'Sample Street',city:'Test City',state:'Test State',pincode:'110001'})) {
+    await page.type('#chk-' + field, value);
+  }
+  await page.click('#btn-place-order');
+  await visible('#order-success-screen');
+  await page.click('#btn-view-confirmed-order');
+  await contains('#order-detail-content', 'Katan');
+  const orderPath = new URL(page.url()).pathname;
+  await go('/seller/orders');
+  await signIn('weaver@banaras.local');
+  await visible('#seller-orders-table-body button');
+  await page.click('#seller-orders-table-body button');
+  await contains('#seller-orders-table-body', 'PROCESSING');
+  await fits();
+  await go(orderPath);
+  await contains('#order-detail-content', 'PROCESSING');
+  await go('/admin');
+  await signIn('owner@vespera.local', false, MfaService.generateCurrentTotp(process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET));
+  await visible('#view-admin');
+  await page.click("[onclick=\"switchAdminSubRoute('orders')\"]");
+  await contains('#owner-order-rows', 'PROCESSING');
+  await fits();
+  assert.deepEqual(errors, []);
+  console.log('Responsive collection controls, search, product detail, wishlist, cart, checkout, seller processing and owner order view passed.');
+} finally {
+  await browser?.close();
+  server.close();
+}

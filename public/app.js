@@ -199,13 +199,9 @@ async function handleRoute(pathname, search) {
     document.title = 'ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture';
     await loadCategories();
     await loadAllProducts();
-    initCampaignCarousel();
     renderHeaderSubbar();
     renderMobileQuickCategories();
-    renderCategoryPillars();
     await renderHomepageNewArrivals();
-    await renderHomepageWeddingEdit();
-    await renderHomepageGuilds();
     await renderRecentlyViewed();
     initScrollReveals();
     return;
@@ -653,7 +649,7 @@ function renderHeaderSubbar() {
   }
 
   html += `<a href="/brands" class="subbar-link">Artisan Guilds</a>`;
-  html += `<a href="/#virtual-atelier" class="subbar-link">Virtual Atelier</a>`;
+
 
   container.innerHTML = html;
 }
@@ -2102,7 +2098,7 @@ async function renderCartPage() {
         (item) => `
       <div class="cart-item-row">
         <div class="cart-item-thumb">
-          <img src="${item.imageUrl || item.productImage || 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=300&q=80'}" alt="${item.productTitle}">
+          <img src="${item.imageUrl || item.productImage || '/assets/campaigns/campaign-sarees.jpg'}" alt="${item.productTitle}">
         </div>
         <div class="cart-item-info">
           <h4 class="cart-item-title">${item.productTitle}</h4>
@@ -2221,6 +2217,17 @@ function updateCartBadge() {
 // PAGE 9: CHECKOUT PAGE (/checkout)
 // --------------------------------------------------------------------------
 async function renderCheckoutPage() {
+  const button = document.getElementById('btn-place-order');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/v1/checkout/availability');
+    const { demo } = await response.json();
+    button.disabled = demo !== true;
+  } finally {
+    document.getElementById('checkout-availability').textContent = button.disabled
+      ? 'Checkout is currently unavailable.' : 'Demo checkout. Use sample delivery details. No payment is collected.';
+  }
+
   const mainGrid = document.getElementById('checkout-main-grid');
   const successScreen = document.getElementById('order-success-screen');
 
@@ -2275,7 +2282,10 @@ async function submitPatronOrder(e) {
   const city = document.getElementById('chk-city').value.trim();
   const stateVal = document.getElementById('chk-state').value.trim();
   const pincode = document.getElementById('chk-pincode').value.trim();
-  const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PAYTM';
+  const button = document.getElementById('btn-place-order');
+  if (button.disabled) return;
+  button.disabled = true;
+  const paymentMethod = 'DEMO';
 
   const payload = {
     items: state.cart,
@@ -2317,6 +2327,7 @@ async function submitPatronOrder(e) {
       document.getElementById('confirmed-order-id').textContent = orderId;
       document.getElementById('btn-view-confirmed-order').href = `/account/orders/${orderId}`;
 
+      successScreen.scrollIntoView({block: 'center', behavior: 'instant'});
       if (json.payment) {
         showToast(`Paytm Transaction Initiated (${json.payment.status}) &bull; Order ${json.data.orderNumber}`);
       }
@@ -2325,7 +2336,9 @@ async function submitPatronOrder(e) {
     }
   } catch (err) {
     console.error('Order submission error:', err);
-    alert('An unexpected error occurred while confirming your order. Please try again.');
+    alert('Unable to confirm the order. Please check your order history.');
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -2417,7 +2430,8 @@ async function renderAccountOrderDetail(orderId) {
       return;
     }
 
-    const { order, subOrders } = json.data;
+    const order = json.data;
+    const subOrders = order.subOrders;
 
     container.innerHTML = `
       <div class="order-card-header">
@@ -2436,10 +2450,10 @@ async function renderAccountOrderDetail(orderId) {
           <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); padding: 18px; border-radius: 6px;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
               <span style="font-size: 0.8rem; color: var(--color-zari-gold); text-transform: uppercase;">Package: ${so.id}</span>
-              <span class="status-pill ${so.fulfilmentStatus.toLowerCase()}">${so.fulfilmentStatus}</span>
+              <span class="status-pill ${so.status.toLowerCase()}">${so.status}</span>
             </div>
             <div style="font-size: 0.9rem; color: var(--color-warm-white); margin-bottom: 8px;">
-              ${so.items.map((i) => `<div>${i.title} (${i.sizeName}) × ${i.quantity} — ₹${i.lineTotal.toLocaleString('en-IN')}</div>`).join('')}
+              ${so.items.map((i) => `<div>${escapeHtml(i.productName)} (${escapeHtml(i.size)}) × ${i.quantity} — ₹${i.lineTotal.toLocaleString('en-IN')}</div>`).join('')}
             </div>
             ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${so.trackingNumber}</strong> (${so.carrierName || 'Handloom Express'})</span>` : ''}
           </div>
@@ -2493,6 +2507,7 @@ function initSellerWorkspace() {
   document.getElementById('seller-application-status').textContent = 'Approved seller';
   loadSellerOrders();
   loadSellerCatalog();
+  loadSellerInventory();
   loadSellerSettlements();
 }
 
@@ -2554,13 +2569,13 @@ async function loadSellerOrders() {
             <td><code>${o.id}</code></td>
             <td>${o.parentOrderId.substring(0, 8)}...</td>
             <td>Domestic India</td>
-            <td><span class="status-pill ${o.fulfilmentStatus.toLowerCase()}">${o.fulfilmentStatus}</span></td>
-            <td>₹${o.payoutAmount.toLocaleString('en-IN')}</td>
+            <td><span class="status-pill ${o.status.toLowerCase()}">${o.status}</span></td>
+            <td>₹${o.netSellerAmount.toLocaleString('en-IN')}</td>
             <td>
               ${
-                o.fulfilmentStatus === 'PENDING'
-                  ? `<button class="btn btn-gold btn-sm" onclick="fulfillOrder('${o.id}')">Fulfill</button>`
-                  : 'Fulfilled'
+                o.status === 'PLACED'
+                  ? `<button class="btn btn-gold btn-sm" onclick="fulfillOrder('${o.id}')">Start processing</button>`
+                  : '—'
               }
             </td>
           </tr>
@@ -2584,12 +2599,11 @@ async function fulfillOrder(subOrderId) {
         Authorization: `Bearer ${state.sellerToken}`,
       },
       body: JSON.stringify({
-        trackingNumber: `EXP-${Math.floor(100000 + Math.random() * 900000)}`,
-        carrierName: 'Handloom Express Air',
+        status: 'PROCESSING',
       }),
     });
     if (res.ok) {
-      showToast('Order successfully marked as dispatched with tracking number.');
+      showToast('Order marked as processing.');
       loadSellerOrders();
     }
   } catch (err) {
@@ -2600,15 +2614,14 @@ async function fulfillOrder(subOrderId) {
 async function loadSellerCatalog() {
   const tbody = document.getElementById('seller-catalog-table-body');
   if (tbody) {
-    if (!state.products || state.products.length === 0) {
-      await loadAllProducts();
-    }
+    const listings = await fetchSellerListings(tbody);
+    if (!listings) return;
     const catMap = {};
     (state.categories || []).forEach((c) => {
       catMap[c.id] = c.name;
     });
 
-    tbody.innerHTML = (state.products || [])
+    tbody.innerHTML = listings
       .map(
         (p) => `
       <tr>
@@ -2633,12 +2646,10 @@ async function loadSellerInventory() {
   const tbody = document.getElementById('seller-inventory-table-body');
   if (!tbody) return;
 
-  if (!state.products || state.products.length === 0) {
-    await loadAllProducts();
-  }
-
+  const listings = await fetchSellerListings(tbody);
+  if (!listings) return;
   const allVariants = [];
-  (state.products || []).forEach((p) => {
+  listings.forEach((p) => {
     (p.variants || []).forEach((v) => {
       allVariants.push({
         ...v,
@@ -2953,12 +2964,12 @@ async function loadSellerSettlements() {
     if (json.success && json.data) {
       const settledEl = document.getElementById('seller-balance-settled');
       const pendingEl = document.getElementById('seller-balance-pending');
-      if (settledEl) settledEl.textContent = `₹${(json.data.balance?.settledAmount || 0).toLocaleString('en-IN')}`;
+      if (settledEl) settledEl.textContent = `₹${(json.data.currentBalance).toLocaleString('en-IN')}`;
       if (pendingEl) pendingEl.textContent = `₹${(json.data.balance?.unearnedEscrowBalance || 0).toLocaleString('en-IN')}`;
 
       const tbody = document.getElementById('seller-ledger-table-body');
       if (tbody) {
-        tbody.innerHTML = json.data.ledger
+        tbody.innerHTML = json.data.entries
           .map(
             (entry) => `
           <tr>
@@ -2989,7 +3000,8 @@ function switchAdminSubRoute(sub) {
   );
   if (activeBtn) activeBtn.classList.add('active');
 
-  initAdminConsole();
+  if (sub === 'orders') loadOwnerOrders();
+  else initAdminConsole();
 }
 
 function initAdminConsole() {
