@@ -1061,7 +1061,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const idempotencyHeader = typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"].trim().slice(0, 128) : "";
+      if (items.some(item => !item || typeof item.variantId !== "string" || !item.variantId.trim() ||
+          !Number.isSafeInteger(item.quantity) || item.quantity <= 0)) {
+        res.status(400).json({ success: false, error: { message: "Invalid cart payload: each item requires a variant and positive integer quantity." } });
+        return;
+      }
+      const rawKey = req.headers["idempotency-key"];
+      if (rawKey !== undefined && (typeof rawKey !== "string" || !rawKey.trim() || rawKey.trim().length > 128)) {
+        res.status(400).json({ success: false, error: { message: "Invalid Idempotency-Key." } });
+        return;
+      }
+      const idempotencyHeader = typeof rawKey === "string" ? rawKey.trim() : "";
       const idempotencyKey = idempotencyHeader ? `${req.user!.userId}:${idempotencyHeader}` : "";
       if (idempotencyKey && checkoutIdempotencyCache.has(idempotencyKey)) {
         const cached = checkoutIdempotencyCache.get(idempotencyKey)!;
@@ -1077,6 +1087,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const isPaytm = paymentMethod === "PAYTM" || paymentMethod === "ONLINE_PAYTM";
+      if (isPaytm && process.env.NODE_ENV === "production") {
+        res.status(503).json({ success: false, error: { code: "PAYMENT_UNAVAILABLE", message: "Online payment is temporarily unavailable." } });
+        return;
+      }
       if (isPaytm && !paytmProvider.isConfigured()) {
         res.status(400).json({
           success: false,
