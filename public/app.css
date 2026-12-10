@@ -7599,3 +7599,16 @@ a.btn.w-100 {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Editorial campaign hierarchy */
+.campaign-slide__title { letter-spacing: -.035em; line-height: 1.08; text-wrap: balance; }
+.campaign-slide__description { max-width: 38ch; line-height: 1.6; }
+.campaign-slide__eyebrow { letter-spacing: .12em; }
+.campaign-slide__actions { gap: 12px; flex-wrap: wrap; }
+.campaign-slide__actions a { min-height: 44px; }
+@media (max-width: 600px) {
+ .campaign-slide__title { font-size: clamp(1.8rem, 7vw, 2.65rem); }
+ .campaign-slide__description { font-size: .875rem; }
+ .campaign-slide__actions { gap: 8px; }
+ .campaign-slide__actions a { padding-inline: 14px; }
+}
