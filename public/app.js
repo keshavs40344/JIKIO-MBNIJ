@@ -686,6 +686,10 @@ async function customerLogout(callApi = true) {
   if (ordersList) ordersList.innerHTML = '';
   const orderDetail = document.getElementById('order-detail-content');
   if (orderDetail) orderDetail.innerHTML = '';
+  const returnOrders = document.getElementById('return-order-select');
+  if (returnOrders) returnOrders.innerHTML = '<option value="">Select an order</option>';
+  const returnItems = document.getElementById('return-item-select');
+  if (returnItems) returnItems.innerHTML = '<option value="">Select an item</option>';
   const accEmail = document.getElementById('acc-user-email');
   if (accEmail) accEmail.textContent = '—';
   if (state.currentPath === '/checkout') {
@@ -2823,10 +2827,12 @@ async function renderAccountOverview() {
     return;
   }
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch('/api/v1/customer/profile', {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
     if (res.status === 401 || res.status === 403) {
       await customerLogout(false);
       if (authGate) authGate.style.display = 'flex';
@@ -2834,6 +2840,8 @@ async function renderAccountOverview() {
       return;
     }
     const json = await res.json();
+      if (state.customerToken !== requestToken) return;
+    if (state.customerToken !== requestToken) return;
     if (json.success && json.data) {
       state.customerUser = json.data;
       if (emailEl) emailEl.textContent = json.data.email || 'Authenticated Patron';
@@ -2841,6 +2849,7 @@ async function renderAccountOverview() {
       if (content) content.style.display = 'grid';
     }
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error loading customer profile:', err);
   }
 }
@@ -2858,10 +2867,12 @@ async function renderAccountOrders() {
   if (emptyState) emptyState.style.display = 'none';
   container.innerHTML = '<div class="order-card" role="status">Loading your orders...</div>';
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch('/api/v1/customer/orders', {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
     if (res.status === 401 || res.status === 403) {
       await customerLogout(false);
       return;
@@ -2870,6 +2881,7 @@ async function renderAccountOrders() {
     let json = null;
     try {
       json = await res.json();
+      if (state.customerToken !== requestToken) return;
     } catch {
       json = null;
     }
@@ -2947,6 +2959,7 @@ async function renderAccountOrders() {
       })
       .join('');
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error loading account orders:', err);
     container.innerHTML = `
       <div class="order-card" role="alert">
@@ -2971,10 +2984,12 @@ async function renderAccountOrderDetail(orderId) {
 
   container.innerHTML = '<div class="order-card" role="status">Loading order details...</div>';
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch(`/api/v1/customer/orders/${encodeURIComponent(orderId)}`, {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
 
     if (res.status === 401) {
       await customerLogout(false);
@@ -2984,6 +2999,7 @@ async function renderAccountOrderDetail(orderId) {
     let json = null;
     try {
       json = await res.json();
+      if (state.customerToken !== requestToken) return;
     } catch {
       json = null;
     }
@@ -3055,7 +3071,7 @@ async function renderAccountOrderDetail(orderId) {
           : ''
       }
 
-      <h3 style="font-family: var(--font-heading); margin: 24px 0 12px; color: var(--color-warm-white);">Artisan Guild Packages (${subOrders.length})</h3>
+      <h3 style="font-family: var(--font-heading); margin: 24px 0 12px; color: var(--color-warm-white);">Shipment packages (${subOrders.length})</h3>
       <div style="display: flex; flex-direction: column; gap: 16px;">
         ${
           subOrders.length === 0
@@ -3082,7 +3098,7 @@ async function renderAccountOrderDetail(orderId) {
                 })
                 .join('')}
             </div>
-            ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong> (${escapeHtml(so.carrierName || 'Handloom Express')})</span>` : ''}
+            ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong> (${escapeHtml(so.carrierName || 'Carrier not provided')})</span>` : ''}
           </div>
         `;
                 })
@@ -3111,6 +3127,7 @@ async function renderAccountOrderDetail(orderId) {
       </div>
     `;
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error loading order detail:', err);
     container.innerHTML = `
       <div class="order-card" role="alert">
@@ -3130,14 +3147,18 @@ async function renderAccountReturns() {
     return;
   }
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch('/api/v1/customer/orders', {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
     const json = await res.json();
+      if (state.customerToken !== requestToken) return;
+    if (state.customerToken !== requestToken) return;
     if (json.success && json.data.length) {
       orderSelect.innerHTML =
-        '<option value="">Select an eligible order</option>' +
+        '<option value="">Select an order</option>' +
         json.data
           .map(
             (o) =>
@@ -3146,31 +3167,21 @@ async function renderAccountReturns() {
           .join('');
     }
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error populating return orders:', err);
   }
 }
 
 function populateReturnItems() {
-  const orderId = document.getElementById('return-order-select').value;
   const itemSelect = document.getElementById('return-item-select');
   if (!itemSelect) return;
-
-  if (!orderId) {
-    itemSelect.innerHTML = '<option value="">Select an item from the order</option>';
-    return;
-  }
-
-  // Populate placeholder or real item
-  itemSelect.innerHTML = `
-    <option value="item_1">Handcrafted Silk Couture Garment (Standard Fit)</option>
-    <option value="item_2">Entire Multi-Garment Commission Package</option>
-  `;
+  itemSelect.innerHTML = '<option value="">Online returns are not currently available</option>';
+  itemSelect.disabled = true;
 }
 
 function submitReturnRequest(e) {
   e.preventDefault();
-  showToast('Your artisanal return request has been submitted to the ICM Concierge. A pickup agent will be dispatched within 48 hours.');
-  navigateTo('/account');
+  showToast('Online return requests are not currently available. No request has been submitted.');
 }
 
 // --------------------------------------------------------------------------
