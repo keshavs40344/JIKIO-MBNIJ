@@ -240,7 +240,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       const decoded = tokenService.verifyAccessToken(token);
 
-      const sessionCheck = await sessionManager.validateSession(decoded.sessionId);
+      const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
       if (!sessionCheck.valid) {
         res.status(401).json({
           success: false,
@@ -267,7 +267,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
         const decoded = tokenService.verifyAccessToken(authHeader.substring(7));
-        const sessionCheck = await sessionManager.validateSession(decoded.sessionId);
+        const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
         if (sessionCheck.valid) {
           req.user = decoded;
         }
