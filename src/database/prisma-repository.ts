@@ -1,6 +1,10 @@
 import {
   reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
+import {
+  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  type ReturnSubmissionResult,
+} from "../types/order-return.js";
 import crypto from "crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
 import {
@@ -2603,6 +2607,68 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return updated.count === 1;
   }
 
+  public async listRequestedReturnQuantities(orderId: string) {
+    const totals = await (this.prisma as PrismaClient).returnItem.groupBy({
+      by: ["orderItemId"], where: { returnRequest: { orderId, status: { not: "REJECTED" } } },
+      _sum: { quantity: true },
+    });
+    return Object.fromEntries(totals.map(row => [row.orderItemId, row._sum.quantity ?? 0]));
+  }
+
+  public async requestOrderReturn(customerId: string, orderId: string, input: ReturnSubmission): Promise<ReturnSubmissionResult> {
+    return this.runSerializableTransaction(async (tx: Prisma.TransactionClient) => {
+      const item = await tx.orderItem.findFirst({
+        where: { id: input.orderItemId, subOrder: { parentOrderId: orderId, parentOrder: { customerId } } },
+        select: { id: true, quantity: true, subOrderId: true, subOrder: {
+          select: { status: true, parentOrder: { select: { paymentStatus: true } } },
+        } },
+      });
+      if (!item) return "NOT_FOUND";
+      if (item.subOrder.status !== FulfilmentStatus.DELIVERED || item.subOrder.parentOrder.paymentStatus !== OrderPaymentStatus.PAID) {
+        return "NOT_DELIVERED";
+      }
+      const used = await tx.returnItem.aggregate({
+        where: { orderItemId: item.id, returnRequest: { status: { not: "REJECTED" } } }, _sum: { quantity: true },
+      });
+      if (input.quantity > item.quantity - (used._sum.quantity ?? 0)) return "QUANTITY_UNAVAILABLE";
+
+      await tx.returnRequest.create({ data: {
+        customerId, orderId, subOrderId: item.subOrderId, reason: input.reason,
+        items: { create: { orderItemId: item.id, quantity: input.quantity, conditionNotes: input.notes || null } },
+      } });
+      return "CREATED";
+    });
+  }
+
+  public async listOrderReturns(filter: ReturnFilter, offset: number): Promise<OrderReturn[]> {
+    const requests = await (this.prisma as PrismaClient).returnRequest.findMany({
+      where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: returnPageSize + 1,
+      select: {
+        id: true, orderId: true, status: true, reason: true, resolutionNotes: true, createdAt: true, updatedAt: true,
+        order: { select: { orderNumber: true, paymentMethod: true } }, subOrder: { select: { sellerStoreName: true } },
+        items: { select: { orderItemId: true, quantity: true, conditionNotes: true, orderItem: {
+          select: { productName: true, size: true },
+        } } },
+      },
+    });
+    return requests.map(({ order, subOrder, items, resolutionNotes, ...request }) => ({
+      ...request, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
+      isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(order.paymentMethod), response: resolutionNotes,
+      items: items.map(({ conditionNotes, orderItem, ...item }) => ({ ...item, ...orderItem, notes: conditionNotes })),
+    }));
+  }
+
+  public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {
+    return (this.prisma as PrismaClient).$transaction(async tx => {
+      const result = await tx.returnRequest.updateMany({
+        where: { id, status: "REQUESTED" }, data: { status: input.decision, resolutionNotes: input.response || null },
+      });
+      if (result.count !== 1) return false;
+      await this.recordEvent(audit, tx);
+      return true;
+    });
+  }
+
   public async listRecentOrderSummaries() {
     const orders = await this.prisma.customerOrder.findMany({
       take: 100,
@@ -2934,8 +3000,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   }
 
   // ------------------- AUDIT LOGS -------------------
-  public async recordEvent(event: SecurityAuditEventRecord): Promise<void> {
-    await this.prisma.securityAuditEvent.create({
+  public async recordEvent(event: SecurityAuditEventRecord, db: Pick<PrismaClient, "securityAuditEvent"> = this.prisma): Promise<void> {
+    await db.securityAuditEvent.create({
       data: {
         id: event.id,
         actorId: event.actorId ?? null,

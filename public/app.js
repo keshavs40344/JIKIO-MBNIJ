@@ -413,7 +413,8 @@ async function handleRoute(pathname, search) {
   // 15. Account Returns: /account/returns
   if (pathname === '/account/returns') {
     activateView('view-account-returns');
-    document.title = 'Returns & Artisanal Exchanges — ICM Madhubani';
+    document.title = 'Your returns — ICM Madhubani';
+    loadOrderReturns('customer');
     return;
   }
 
@@ -2411,17 +2412,22 @@ async function renderAccountOrderDetail(orderId) {
   if (!container) return;
 
   if (crumb) crumb.textContent = orderId;
+  container.textContent = 'Loading order…';
 
   if (!state.customerToken) {
     showPortalSignIn('customer');
     return;
   }
 
+  const token = state.customerToken;
+  const isCurrentOrder = () => state.customerToken === token &&
+    state.currentPath?.replace(/\/$/, '') === `/account/orders/${orderId}`;
   try {
-    const res = await fetch(`/api/v1/customer/orders/${orderId}`, {
-      headers: { Authorization: `Bearer ${state.customerToken}` },
+    const res = await fetch(`/api/v1/customer/orders/${encodeURIComponent(orderId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
     });
     const json = await res.json();
+    if (!isCurrentOrder()) return;
 
     if (!json.success || !json.data) {
       container.innerHTML = '<p class="text-center">Order details not found.</p>';
@@ -2452,7 +2458,10 @@ async function renderAccountOrderDetail(orderId) {
               <span class="status-pill ${escapeHtml(so.status.toLowerCase())}">${escapeHtml(orderStatusLabel(so.status))}</span>
             </div>
             <div style="font-size: 0.9rem; color: var(--color-warm-white); margin-bottom: 8px;">
-              ${so.items.map((i) => `<div>${escapeHtml(i.productName)} (${escapeHtml(i.size)}) × ${i.quantity} — ₹${i.lineTotal.toLocaleString('en-IN')}</div>`).join('')}
+              ${so.items.map((i) => `<div class="order-return-line">
+                <span>${escapeHtml(i.productName)} (${escapeHtml(i.size)}) × ${i.quantity} — ₹${i.lineTotal.toLocaleString('en-IN')}</span>
+                ${renderOrderReturnControl(order.id, i, order.returnableQuantities?.[i.id])}
+              </div>`).join('')}
             </div>
             ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong>${so.carrierName ? ' (' + escapeHtml(so.carrierName) + ')' : ''}</span>` : ''}
           </div>
@@ -2467,11 +2476,11 @@ async function renderAccountOrderDetail(orderId) {
       </div>
 
       <div style="margin-top: 24px;">
-        <a href="/account/returns" class="btn btn-outline-white btn-sm">Need Help with this Order? Request Return / Exchange</a>
+        <a href="/account/returns" class="btn btn-outline-dark btn-sm">View return requests</a>
       </div>
     `;
   } catch (err) {
-    container.textContent = 'Could not load order details.';
+    if (isCurrentOrder()) container.textContent = 'Could not load order details.';
   }
 }
 
@@ -3004,6 +3013,7 @@ function switchAdminSubRoute(sub) {
   if (activeBtn) activeBtn.classList.add('active');
 
   if (sub === 'orders') loadOwnerOrders();
+  else if (sub === 'returns') loadOrderReturns('admin');
   else if (sub === 'reviews') loadReviewQueue(0);
   else initAdminConsole();
 }

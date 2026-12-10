@@ -2,6 +2,10 @@ import {
   reviewPageSize, type PublishedReview, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
 import {
+  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  type ReturnSubmissionResult,
+} from "../types/order-return.js";
+import {
   DocumentType,
   SecurityAuditEventRecord,
   SellerDocumentRecord,
@@ -73,6 +77,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private productReviews = new Map<string, PublishedReview & {
     id: string; productId: string; customerId: string; status: ReviewStatus;
   }>();
+  private orderReturns = new Map<string, OrderReturn & { customerId: string }>();
   private paymentTransactions: Map<string, PaymentTransactionRecord> = new Map();
   private settlementLedgers: Map<string, SettlementLedgerRecord[]> = new Map(); // sellerId -> entries
 
@@ -1704,6 +1709,58 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const review = this.productReviews.get(id);
     if (!review || (review.status !== "PENDING" && !(review.status === "APPROVED" && decision === "REJECTED"))) return false;
     review.status = decision;
+    return true;
+  }
+
+  private requestedReturnQuantities(orderId: string) {
+    const quantities: Record<string, number> = {};
+    for (const request of this.orderReturns.values()) {
+      if (request.orderId !== orderId || request.status === "REJECTED") continue;
+      for (const item of request.items) {
+        quantities[item.orderItemId] = (quantities[item.orderItemId] ?? 0) + item.quantity;
+      }
+    }
+    return quantities;
+  }
+
+  public async listRequestedReturnQuantities(orderId: string) {
+    return this.requestedReturnQuantities(orderId);
+  }
+
+  public async requestOrderReturn(customerId: string, orderId: string, input: ReturnSubmission): Promise<ReturnSubmissionResult> {
+    const order = this.orders.get(orderId);
+    if (!order || order.customerId !== customerId) return "NOT_FOUND";
+    const subOrder = order.subOrders.find(part => part.items.some(item => item.id === input.orderItemId));
+    const item = subOrder?.items.find(entry => entry.id === input.orderItemId);
+    if (!subOrder || !item) return "NOT_FOUND";
+    if (order.paymentStatus !== OrderPaymentStatus.PAID || subOrder.status !== FulfilmentStatus.DELIVERED) return "NOT_DELIVERED";
+    const requested = this.requestedReturnQuantities(orderId)[item.id] ?? 0;
+    if (input.quantity > item.quantity - requested) return "QUANTITY_UNAVAILABLE";
+
+    const id = crypto.randomUUID();
+    const now = new Date();
+    this.orderReturns.set(id, {
+      id, customerId, orderId, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
+      status: "REQUESTED", isDemo: true, reason: input.reason, response: null, createdAt: now, updatedAt: now,
+      items: [{ orderItemId: item.id, productName: item.productName, size: item.size, quantity: input.quantity, notes: input.notes || null }],
+    });
+    return "CREATED";
+  }
+
+  public async listOrderReturns(filter: ReturnFilter, offset: number) {
+    return [...this.orderReturns.values()].reverse()
+      .filter(request => "customerId" in filter ? request.customerId === filter.customerId : !filter.status || request.status === filter.status)
+      .slice(offset, offset + returnPageSize + 1)
+      .map(({ customerId, ...request }) => request);
+  }
+
+  public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {
+    const request = this.orderReturns.get(id);
+    if (request?.status !== "REQUESTED") return false;
+    this.auditEvents.push({ ...audit });
+    request.status = input.decision;
+    request.response = input.response || null;
+    request.updatedAt = new Date();
     return true;
   }
 

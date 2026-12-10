@@ -88,6 +88,11 @@ try {
 
   const reviewsPath = `/api/v1/products/${listing.slug}/reviews`;
   const reviewInput = { rating: 4, title: "True to the colour", body: "The fabric and colour match the listing in daylight." };
+  const returnPath = `/api/v1/customer/orders/${order.id}/returns`;
+  const returnInput = { orderItemId: part.items[0].id, quantity: 2, reason: "DAMAGED", notes: "Sample delivery defect" };
+  await api.post(returnPath).send(returnInput).expect(401);
+  await api.post(returnPath).set("Authorization", customer).send(returnInput).expect(409);
+  assert.deepEqual(reloaded.body.data.returnableQuantities, {});
   await api.post(reviewsPath).send(reviewInput).expect(401);
   await api.post(reviewsPath).set("Authorization", customer).send(reviewInput).expect(403);
 
@@ -102,6 +107,18 @@ try {
   assert.equal((await repo.listSellerLedger(profile.body.data.id)).length, 1);
 
   const otherCustomer = await login("other-buyer", true);
+  await api.post(returnPath).set("Authorization", otherCustomer).send(returnInput).expect(404);
+  await api.post(returnPath).set("Authorization", customer).send({ ...returnInput, orderItemId: randomUUID() }).expect(404);
+  await api.post(returnPath).set("Authorization", customer).send({ ...returnInput, reason: "bad-value" }).expect(400);
+  await api.post(returnPath).set("Authorization", customer).send({ ...returnInput, quantity: 3 }).expect(409);
+  const submitReturn = () => api.post(returnPath).set("Authorization", customer).send(returnInput);
+  const returnResults = await Promise.all([submitReturn(), submitReturn()]);
+  assert.deepEqual(returnResults.map(result => result.status).sort(), [201, 409]);
+  const customerReturns = "/api/v1/customer/returns";
+  const ownerReturns = "/api/v1/admin/returns";
+  await api.get(ownerReturns).set("Authorization", seller).expect(403);
+  const otherReturns = await api.get(customerReturns).set("Authorization", otherCustomer).expect(200);
+  assert.deepEqual(otherReturns.body.data, []);
   await api.post(reviewsPath).set("Authorization", otherCustomer).send(reviewInput).expect(403);
   await api.post(reviewsPath).set("Authorization", customer).send({ ...reviewInput, rating: 6 }).expect(400);
   const submitReview = () => api.post(reviewsPath).set("Authorization", customer).send(reviewInput);
@@ -132,11 +149,48 @@ try {
   const removed = await api.get(reviewsPath).expect(200);
   assert.equal(removed.body.data.reviews.length, 0);
 
+  const pendingReturns = await api.get(ownerReturns).set("Authorization", admin).expect(200);
+  const [originalReturn] = pendingReturns.body.data;
+  assert.equal(pendingReturns.body.data.length, 1);
+  assert.equal(originalReturn.orderNumber, order.orderNumber);
+  assert.equal(originalReturn.items[0].quantity, 2);
+  assert.equal(originalReturn.items[0].notes, returnInput.notes);
+  assert.equal(originalReturn.isDemo, true);
+  const decisionPath = `${ownerReturns}/${originalReturn.id}`;
+  await api.patch(decisionPath).set("Authorization", customer).send({ decision: "APPROVED" }).expect(403);
+  await api.patch(decisionPath).set("Authorization", admin).send({ decision: "REJECTED" }).expect(400);
+  await api.patch(decisionPath).set("Authorization", admin)
+    .send({ decision: "REJECTED", response: "Please confirm the affected quantity." }).expect(200);
+  await api.patch(decisionPath).set("Authorization", admin).send({ decision: "APPROVED" }).expect(409);
+
+  const submitSingleUnit = () => api.post(returnPath).set("Authorization", customer).send({ ...returnInput, quantity: 1 });
+  await submitSingleUnit().expect(201);
+  const remaining = await api.get(`/api/v1/customer/orders/${order.id}`).set("Authorization", customer).expect(200);
+  assert.equal(remaining.body.data.returnableQuantities[returnInput.orderItemId], 1);
+  await submitSingleUnit().expect(201);
+  await submitSingleUnit().expect(409);
+  const queue = await api.get(ownerReturns).set("Authorization", admin).expect(200);
+  assert.equal(queue.body.data.length, 2);
+  await api.patch(`${ownerReturns}/${queue.body.data[0].id}`).set("Authorization", admin)
+    .send({ decision: "APPROVED", response: "Return accepted for one item." }).expect(200);
+  const history = await api.get(customerReturns).set("Authorization", customer).expect(200);
+  assert.equal(history.headers["cache-control"], "private, no-store");
+  assert.equal(history.body.data.find((entry: { status: string }) => entry.status === "APPROVED").response, "Return accepted for one item.");
+  assert.equal(history.body.data.find((entry: { status: string }) => entry.status === "REJECTED").response, "Please confirm the affected quantity.");
+  assert.equal((await repo.findVariantById(variant.id))?.availableStock, 0);
+  assert.equal((await repo.listSellerLedger(profile.body.data.id)).length, 1);
+  const orderAfterReturn = await repo.findCustomerOrderById(order.id);
+  assert.equal(orderAfterReturn?.paymentStatus, "PAID");
+  assert.equal(orderAfterReturn?.subOrders[0].status, "DELIVERED");
+  const returnAudit = await repo.queryEvents({ action: "RETURN_REQUEST_DECIDED" });
+  assert.deepEqual(returnAudit.find(event => event.targetId === originalReturn.id)?.detailsSanitized, { decision: "REJECTED" });
+  assert.equal(returnAudit.filter(event => event.targetId === originalReturn.id).length, 1);
+
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);
   await api.get("/api/v1/seller/products").set("Authorization", seller).expect(401);
-  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, stock contention, restart, fulfillment, ledger, purchase-verified review moderation and seller suspension.");
+  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, stock contention, restart, fulfillment, ledger, verified reviews, return requests and seller suspension.");
 } finally {
   await repo.disconnect();
 }
