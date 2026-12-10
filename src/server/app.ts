@@ -2703,7 +2703,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CENTRALIZED ERROR HANDLER (NO STACK TRACE LEAKAGE)
   // --------------------------------------------------------------------------
-  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    if (!(err instanceof Error)) err = new Error("Unknown server error");
     let statusCode = 500;
     let code = "INTERNAL_SERVER_ERROR";
     let message = "An internal server error occurred.";
@@ -2727,7 +2729,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } else if (
       err.message &&
       (err.message.includes("Checkout failed") ||
-        err.message.includes("constraint") ||
         err.message.includes("Invalid price") ||
         err.message.includes("Selling price") ||
         err.message.includes("cost price") ||
@@ -2750,6 +2751,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       message = err.message;
     }
 
+    if (!Number.isInteger(statusCode) || statusCode < 400 || statusCode > 599) statusCode = 500;
+    if (statusCode >= 500) {
+      code = "INTERNAL_SERVER_ERROR";
+      message = "An internal server error occurred.";
+    }
+    res.setHeader("Cache-Control", "no-store");
     res.status(statusCode).json({
       success: false,
       error: { code, message },
