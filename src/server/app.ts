@@ -1263,6 +1263,45 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.post("/api/v1/seller/live-catalogue/registration", authenticate, async (req,res,next) => {
+    try {
+      RbacGuard.checkRole(req.user,[UserRole.SELLER_APPLICANT,UserRole.APPROVED_SELLER]);
+      const profile=await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile) { res.status(403).json({success:false,error:{code:"SELLER_PROFILE_REQUIRED"}}); return; }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      await deps.catalogueService.registerSeller(profile.id,profile.storeName);
+      res.json({success:true,data:await deps.catalogueService.sellerRegistration(profile.id)});
+    } catch(err) { next(err); }
+  });
+  app.get("/api/v1/seller/live-catalogue/registration", authenticate, async (req,res,next) => {
+    try {
+      RbacGuard.checkRole(req.user,[UserRole.SELLER_APPLICANT,UserRole.APPROVED_SELLER]);
+      const profile=await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile) { res.status(403).json({success:false,error:{code:"SELLER_PROFILE_REQUIRED"}}); return; }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      const registration=await deps.catalogueService.sellerRegistration(profile.id);
+      if (!registration) { res.status(404).json({success:false,error:{code:"REGISTRATION_NOT_FOUND"}}); return; }
+      res.json({success:true,data:registration});
+    } catch(err) { next(err); }
+  });
+  app.get("/api/v1/admin/live-catalogue/sellers", authenticate, async (req,res,next) => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      res.json({success:true,data:await deps.catalogueService.pendingSellers()});
+    } catch(err) { next(err); }
+  });
+  app.post("/api/v1/admin/live-catalogue/sellers/:id/decision", authenticate, async (req,res,next) => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      const id=req.params.id,decision=req.body?.decision;
+      if (typeof id!=="string" || !id.trim() || id.length>200 || !["approved","rejected","suspended"].includes(decision)) { res.status(400).json({success:false,error:{code:"INVALID_SELLER_DECISION"}}); return; }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      if (!await deps.catalogueService.decideSeller(id,decision)) { res.status(409).json({success:false,error:{code:"SELLER_DECISION_DENIED"}}); return; }
+      res.json({success:true,data:{sellerId:id,status:decision}});
+    } catch(err) { next(err); }
+  });
+
   app.get("/api/v1/admin/live-catalogue/moderation-queue", authenticate, async (req, res, next) => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
