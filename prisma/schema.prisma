@@ -192,6 +192,7 @@ model User {
   cart                  Cart?
   wishlist              Wishlist?
   orders                CustomerOrder[]
+  productReviews        ProductReview[]
   returnRequests        ReturnRequest[]
   supportTickets        CustomerSupportTicket[]
   notifications         Notification[]
@@ -441,6 +442,7 @@ model Product {
   taxConfigs        ProductTaxConfig[]
   moderationHistory ProductModerationRecord[]
   wishlistItems     WishlistItem[]
+  reviews           ProductReview[]
 
   @@index([sellerId, moderationStatus, isActive])
   @@index([categoryId, moderationStatus, isActive])
@@ -730,8 +732,36 @@ model OrderItem {
   approvedTaxConfig   ProductTaxConfig?   @relation(fields: [approvedTaxConfigId], references: [id], onDelete: SetNull)
 
   returnItems ReturnItem[]
+  review      ProductReview?
 
   @@index([subOrderId])
+  @@index([variantId])
+}
+
+enum ProductReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ProductReview {
+  id          String              @id @default(uuid())
+  productId   String
+  customerId  String
+  orderItemId String              @unique
+  product     Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  customer    User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orderItem   OrderItem           @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  rating      Int
+  title       String              @db.VarChar(80)
+  body        String              @db.VarChar(800)
+  isDemo      Boolean
+  status      ProductReviewStatus @default(PENDING)
+  createdAt   DateTime            @default(now())
+
+  @@unique([customerId, productId])
+  @@index([productId, status, createdAt])
+  @@index([status, createdAt])
 }
 
 model OrderStatusHistory {
