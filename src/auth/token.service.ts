@@ -20,7 +20,7 @@ export class TokenService {
   }
 
   public verifyAccessToken(token: string): AuthenticatedUser {
-    const decoded = jwt.verify(token, this.jwtSecret) as jwt.JwtPayload & {
+    const decoded = jwt.verify(token, this.jwtSecret, { algorithms: ["HS256"] }) as jwt.JwtPayload & {
       userId: string;
       email: string;
       role: UserRole;
@@ -28,7 +28,7 @@ export class TokenService {
       sellerId?: string | null;
     };
 
-    if (!decoded.userId || !decoded.role || !decoded.sessionId) {
+    if (typeof decoded.userId !== "string" || !decoded.userId || typeof decoded.sessionId !== "string" || !decoded.sessionId || !Object.values(UserRole).includes(decoded.role)) {
       throw new Error("Invalid token claims.");
     }
 
