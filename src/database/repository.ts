@@ -1382,7 +1382,7 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
       }
 
       const product = this.products.get(variant.productId);
-      if (!product || product.moderationStatus !== ProductModerationStatus.APPROVED || !product.isActive) {
+      if (!product || product.moderationStatus !== ProductModerationStatus.APPROVED || !product.isActive || this.sellerProfiles.get(product.sellerId)?.verificationStatus !== VerificationStatus.APPROVED) {
         validationErrors.push(`Product '${product?.title || item.variantId}' is currently unavailable.`);
         continue;
       }
