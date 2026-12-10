@@ -43,4 +43,6 @@ jobs:
           for migration in database/migrations/*.sql; do
             psql -v ON_ERROR_STOP=1 -f "$migration" || exit 1
           done
-          psql -v ON_ERROR_STOP=1 -f database/tests/inventory_reservations.sql
+          for test in database/tests/*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$test" || exit 1
+          done
