@@ -1570,6 +1570,7 @@ function renderProductCardHtml(item) {
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
 async function renderProductDetailPage(slug) {
+  resetProductReviews();
   const mainContent = document.getElementById('pdp-main-content');
   const notFoundState = document.getElementById('pdp-not-found');
   const relatedSection = document.getElementById('pdp-related-section');
@@ -1662,6 +1663,7 @@ async function renderProductDetailPage(slug) {
 
     // Render Related Products
     renderPdpRelatedProducts(prod.categoryId, prod.id);
+    loadProductReviews(slug);
   } catch (err) {
     console.error('Error loading product detail:', err);
     if (mainContent) mainContent.style.display = 'none';
@@ -3002,6 +3004,7 @@ function switchAdminSubRoute(sub) {
   if (activeBtn) activeBtn.classList.add('active');
 
   if (sub === 'orders') loadOwnerOrders();
+  else if (sub === 'reviews') loadReviewQueue(0);
   else initAdminConsole();
 }
 
