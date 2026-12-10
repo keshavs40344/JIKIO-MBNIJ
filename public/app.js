@@ -3332,6 +3332,10 @@ async function loadSellerOrders() {
 
 async function fulfillOrder(subOrderId) {
   if (!state.sellerToken) return;
+  const trackingNumber = window.prompt('Enter actual courier tracking number')?.trim();
+  if (!trackingNumber) return;
+  const carrierName = window.prompt('Enter actual courier name')?.trim();
+  if (!carrierName) return;
   try {
     const res = await fetch(`/api/v1/seller/orders/${encodeURIComponent(subOrderId)}/fulfill`, {
       method: 'PUT',
@@ -3341,16 +3345,16 @@ async function fulfillOrder(subOrderId) {
       },
       body: JSON.stringify({
         status: 'DISPATCHED',
-        trackingNumber: `EXP-${Math.floor(100000 + Math.random() * 900000)}`,
-        carrierName: 'Handloom Express Air',
+        trackingNumber,
+        carrierName,
       }),
     });
     if (res.ok) {
       showToast('Order successfully marked as dispatched with tracking number.');
       loadSellerOrders();
-    }
+    } else { showToast('Dispatch update failed. Check order status and try again.'); }
   } catch (err) {
-    console.error('Fulfill order error:', err);
+    showToast('Unable to update dispatch. Check order status before retrying.');
   }
 }
 
@@ -3434,9 +3438,9 @@ async function loadSellerInventory() {
     .map(
       (v) => `
     <tr>
-      <td><code>${v.sku}</code></td>
-      <td>${v.colorName}</td>
-      <td><strong>${v.sizeName}</strong></td>
+      <td><code>${escapeHtml(v.sku)}</code></td>
+      <td>${escapeHtml(v.colorName)}</td>
+      <td><strong>${escapeHtml(v.sizeName)}</strong></td>
       <td>₹${v.price.toLocaleString('en-IN')}</td>
       <td>
         <span class="${v.availableStock > 0 ? 'text-success' : 'text-danger'}" style="font-weight: 600;">
@@ -3522,11 +3526,11 @@ async function submitSellerProduct(event) {
   const colorName = document.getElementById('var-color')?.value.trim() || 'Madder Crimson';
   const sizeName = document.getElementById('var-size')?.value || 'Free Size';
   const sku = document.getElementById('var-sku')?.value.trim() || `ICM-${Date.now().toString().slice(-4)}`;
-  const mrp = Number(document.getElementById('var-mrp')?.value) || 15000;
-  const price = Number(document.getElementById('var-price')?.value) || 12000;
+  const mrp = Number(document.getElementById('var-mrp')?.value);
+  const price = Number(document.getElementById('var-price')?.value);
   const costPriceRaw = document.getElementById('var-cost')?.value;
   const costPrice = costPriceRaw ? Number(costPriceRaw) : undefined;
-  const availableStock = Number(document.getElementById('var-stock')?.value) || 5;
+  const availableStock = Number(document.getElementById('var-stock')?.value);
 
   const proposedHsn = document.getElementById('prod-hsn')?.value.trim() || undefined;
   const proposedGstRate = Number(document.getElementById('prod-gst-rate')?.value) || 0.05;
@@ -3535,6 +3539,10 @@ async function submitSellerProduct(event) {
   const sellerDeliveryCharge = Number(document.getElementById('prod-delivery-charge')?.value) || 0;
   const dispatchLeadDays = Number(document.getElementById('prod-dispatch-days')?.value) || 3;
 
+  if (!title || !categoryId || !description || !Number.isFinite(price) || price <= 0 || !Number.isFinite(mrp) || mrp < price || !Number.isSafeInteger(availableStock) || availableStock < 0 || !document.getElementById('var-stock')?.value.trim()) {
+    showToast('Enter valid product details, price, MRP and stock quantity.');
+    return;
+  }
   const payload = {
     title,
     categoryId,
@@ -3580,7 +3588,7 @@ async function submitSellerProduct(event) {
     });
 
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       showToast('Garment submitted for authenticity moderation!');
       closeAddProductModal();
       document.getElementById('seller-add-product-form')?.reset();
