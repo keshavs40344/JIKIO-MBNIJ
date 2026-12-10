@@ -1717,7 +1717,7 @@ function clearAllFilters() {
 
 function renderProductCardHtml(item) {
   const prod = item.product;
-  const primaryVariant = item.variants[0] || {};
+  const primaryVariant = (item.variants || [])[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
   const discountPct =
     primaryVariant.mrp && primaryVariant.price && primaryVariant.mrp > primaryVariant.price
@@ -1725,8 +1725,8 @@ function renderProductCardHtml(item) {
       : 0;
 
   // Use distinct assigned image per product or valid catalog images
-  const mainImage = PRODUCT_IMAGE_OVERRIDE[prod.id] || (prod.images && prod.images[0]) || '/assets/campaigns/campaign-sarees.jpg';
-  const secondaryImage = (prod.images && prod.images[1]) || (mainImage !== '/assets/campaigns/campaign-craft-storytelling.jpg' ? '/assets/campaigns/campaign-craft-storytelling.jpg' : null);
+  const mainImage = (prod.images && prod.images[0]) || PRODUCT_IMAGE_OVERRIDE[prod.id] || '/assets/campaigns/campaign-sarees.jpg';
+  const secondaryImage = (prod.images && prod.images[1]) || null;
 
   // Extract unique sizes to determine if customer size selection is required
   const uniqueSizes = Array.from(new Set((item.variants || []).map((v) => v.size).filter(Boolean)));
@@ -1735,24 +1735,26 @@ function renderProductCardHtml(item) {
   // Extract unique colors for swatches
   const colorMap = new Map();
   (item.variants || []).forEach((v) => {
-    if (v.colorHex && !colorMap.has(v.colorHex)) {
+    if (typeof v.colorHex === 'string' && /^#[0-9a-f]{6}$/i.test(v.colorHex) && !colorMap.has(v.colorHex)) {
       colorMap.set(v.colorHex, v.colorName || 'Color');
     }
   });
   const colorSwatchesHtml = colorMap.size > 1
     ? `<div class="product-swatches" aria-label="Available colours">
         ${Array.from(colorMap.entries()).slice(0, 4).map(([hex, name]) =>
-          `<span class="color-swatch-dot" style="background-color: ${hex};" title="${name}"></span>`
+          `<span class="color-swatch-dot" style="background-color: ${hex};" title="${escapeHtml(String(name))}"></span>`
         ).join('')}
        </div>`
     : '';
 
-  const actionButtonHtml = requiresSizeSelection
-    ? `<button type="button" class="btn btn-card-quick-add btn-card-select-size" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Select size for ${prod.title}">
+  const actionButtonHtml = !primaryVariant.id || (item.variants || []).every(v => Number(v.availableStock) <= 0)
+    ? `<button type="button" class="btn btn-card-quick-add" disabled>Unavailable</button>`
+    : requiresSizeSelection
+    ? `<button type="button" class="btn btn-card-quick-add btn-card-select-size" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Select size for ${escapeHtml(String(prod.title))}">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
         <span>Select Size</span>
       </button>`
-    : `<button type="button" class="btn btn-card-quick-add" data-jikio-dynamic="quickAddProductToCart" data-jikio-arg="${escapeHtml(String(primaryVariant.id))}" aria-label="Add ${prod.title} to Shopping Bag">
+    : `<button type="button" class="btn btn-card-quick-add" data-jikio-dynamic="quickAddProductToCart" data-jikio-arg="${escapeHtml(String(primaryVariant.id))}" aria-label="Add ${escapeHtml(String(prod.title))} to Shopping Bag">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
         <span>Add to Bag</span>
       </button>`;
@@ -1773,12 +1775,12 @@ function renderProductCardHtml(item) {
           <img src="${safeMainImg}" alt="${safeTitle}" class="product-card-img-primary" loading="lazy" data-jikio-image-fallback="true">
           ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} (alternate view)" class="product-card-img-secondary" loading="lazy" data-jikio-image-fallback="true">` : ''}
         </a>
-        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
-        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" data-jikio-dynamic="toggleWishlistItem" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
+        ${prod.fabricMaterial ? `<span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial)}</span>` : ''}
+        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" data-jikio-dynamic="toggleWishlistItem" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" aria-pressed="${isWishlisted}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Quick preview ${prod.title}">
+        <button type="button" class="card-quick-view-btn desktop-only" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Quick preview ${escapeHtml(String(prod.title))}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
