@@ -594,8 +594,11 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
       .set("Authorization", `Bearer ${customerToken}`);
 
     expect(statusRes.status).toBe(200);
-    expect(statusRes.body.data.paymentStatus).not.toBe(OrderPaymentStatus.PAID);
-    expect(statusRes.body.data.paymentStatus).toBe(OrderPaymentStatus.FAILED);
+    expect(statusRes.body.data.paymentStatus).toBe(OrderPaymentStatus.PENDING);
+    const variant = await repo.findVariantById(testVariantId);
+    expect(variant?.availableStock).toBe(4);
+    expect(variant?.reservedStock).toBe(1);
+    expect(await repo.getSellerBalance(sellerProfileId)).toBe(0);
   });
 
   it("9. Super Admin can view payment transactions in the financial control center", async () => {
