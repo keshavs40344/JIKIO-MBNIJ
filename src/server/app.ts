@@ -762,6 +762,31 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.get("/api/v1/seller/live-catalogue/inventory", authenticate, async (req,res,next) => {
+    try {
+      RbacGuard.checkRole(req.user,[UserRole.APPROVED_SELLER]);
+      const profile=await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile) { res.status(403).json({success:false,error:{code:"SELLER_PROFILE_REQUIRED"}}); return; }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      res.json({success:true,data:await deps.catalogueService.sellerInventory(profile.id)});
+    } catch(err) { next(err); }
+  });
+  app.post("/api/v1/seller/live-catalogue/inventory/:sku/adjustments", authenticate, async (req,res,next) => {
+    try {
+      RbacGuard.checkRole(req.user,[UserRole.APPROVED_SELLER]);
+      const profile=await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile) { res.status(403).json({success:false,error:{code:"SELLER_PROFILE_REQUIRED"}}); return; }
+      const sku=req.params.sku;
+      const {adjustmentId,delta}=req.body??{};
+      if (typeof sku!=="string" || !sku.trim() || sku.length>200 || typeof adjustmentId!=="string" || !adjustmentId.trim() || adjustmentId.length>200 || !Number.isSafeInteger(delta) || delta===0) {
+        res.status(400).json({success:false,error:{code:"INVALID_STOCK_ADJUSTMENT"}}); return;
+      }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      if (!await deps.catalogueService.adjustStock(profile.id,sku,adjustmentId,delta)) { res.status(409).json({success:false,error:{code:"STOCK_ADJUSTMENT_DENIED"}}); return; }
+      res.json({success:true,data:{sku,adjustmentId,delta}});
+    } catch(err) { next(err); }
+  });
+
   app.get("/api/v1/seller/live-catalogue/products", authenticate, async (req, res, next) => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.APPROVED_SELLER]);
