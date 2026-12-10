@@ -1,3 +1,4 @@
+import { CatalogueService } from "../database/catalogue-service.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
@@ -36,6 +37,7 @@ declare global {
 }
 
 export interface AppDependencies {
+  catalogueService?: CatalogueService;
   repo: FoundationRepository;
   tokenService: TokenService;
   sessionManager: SessionManager;
@@ -68,6 +70,32 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   // Serve static assets from public/
   app.use(express.static(path.resolve(process.cwd(), "public")));
+
+  // Persistent catalogue endpoint, enabled only with an injected database service.
+  app.get("/api/v1/catalogue/search", async (req, res) => {
+    if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+    const str = (key: string): string | undefined => {
+      const value = req.query[key];
+      if (value === undefined) return undefined;
+      if (typeof value !== "string") throw new Error("Invalid filter");
+      return value;
+    };
+    const num = (key: string): number | undefined => {
+      const value = str(key);
+      if (value === undefined) return undefined;
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new Error("Invalid filter");
+      return Number(value);
+    };
+    let filters;
+    try {
+      filters = {query:str("q"),category:str("category"),brand:str("brand"),minPaise:num("minPaise"),maxPaise:num("maxPaise"),limit:num("limit"),offset:num("offset")};
+      if ((filters.query?.length ?? 0)>500 || (filters.limit!==undefined && (filters.limit<1||filters.limit>100)) || (filters.minPaise!==undefined && filters.maxPaise!==undefined && filters.minPaise>filters.maxPaise)) throw new Error("Invalid filter");
+    } catch { res.status(400).json({success:false,error:{code:"INVALID_FILTER"}}); return; }
+    try {
+      const rows = await deps.catalogueService.search(filters);
+      res.json({success:true,data:rows});
+    } catch { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); }
+  });
 
   // Authentication Middleware
   const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
