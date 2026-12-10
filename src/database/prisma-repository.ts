@@ -876,6 +876,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         moderationStatus: ProductModerationStatus.APPROVED,
         isActive: true,
         isDeleted: false,
+        seller: { verificationStatus: VerificationStatus.APPROVED },
       },
       include: {
         variants: {
@@ -1535,6 +1536,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         moderationStatus: ProductModerationStatus.APPROVED,
         isActive: true,
         isDeleted: false,
+        seller: { verificationStatus: VerificationStatus.APPROVED },
         category: { isActive: true },
         ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
       },
