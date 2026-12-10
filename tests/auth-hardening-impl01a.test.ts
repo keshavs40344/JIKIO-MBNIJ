@@ -145,6 +145,34 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
   // --------------------------------------------------------------------------
   // 3. SELLER LOGIN ENDPOINT ROLE SEPARATION
   // --------------------------------------------------------------------------
+  it("revokes seller sessions on suspension and blocks both login routes until reapproval", async () => {
+    const password = "SellerLifecycle123!";
+    const user = await repo.createUser({
+      id: "seller_lifecycle_user", email: "lifecycle@example.com",
+      passwordHash: await PasswordService.hash(password), role: UserRole.APPROVED_SELLER,
+      isActive: true, isMfaEnabled: false, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const seller = await repo.createSellerProfile({
+      id: "seller_lifecycle_profile", userId: user.id, storeName: "Lifecycle Test Store",
+      verificationStatus: VerificationStatus.APPROVED, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const credentials = { email: user.email, password };
+    const login = await request(app).post("/api/v1/auth/seller/login").send(credentials);
+    expect(login.status).toBe(200);
+    const token = login.body.data.accessToken;
+    await repo.updateSellerStatus(seller.id, VerificationStatus.SUSPENDED, "test-reviewer");
+    expect((await repo.findUserByEmail(user.email))?.role).toBe(UserRole.SELLER_APPLICANT);
+    expect((await sessionManager.validateSession(tokenService.verifyAccessToken(token).sessionId, user.id)).valid).toBe(false);
+    for (const portal of ["customer", "seller"]) {
+      const blocked = await request(app).post("/api/v1/auth/" + portal + "/login").send(credentials);
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.error.code).toBe("SELLER_SUSPENDED");
+    }
+    await repo.updateSellerStatus(seller.id, VerificationStatus.APPROVED, "test-reviewer");
+    expect((await request(app).post("/api/v1/auth/seller/login").send(credentials)).status).toBe(200);
+    expect((await sessionManager.validateSession(tokenService.verifyAccessToken(token).sessionId, user.id)).valid).toBe(false);
+  });
+
   it("rejects malformed seller login inputs", async () => {
     const endpoint = "/api/v1/auth/seller/login";
     expect((await request(app).post(endpoint).send({ email: {}, password: "TestPassword123!" })).status).toBe(401);
