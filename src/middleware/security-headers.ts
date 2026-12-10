@@ -98,8 +98,24 @@ export function applySecurityHeadersMiddleware(env: NodeJS.ProcessEnv = process.
         "object-src 'none'",
         "frame-ancestors 'none'",
         "base-uri 'self'",
+        "form-action 'self'",
       ].join("; ")
     );
+
+    // Stage strict script policy without breaking existing inline storefront handlers.
+    res.setHeader("Content-Security-Policy-Report-Only", [
+      "default-src 'self'",
+      "script-src 'self'",
+      "script-src-attr 'none'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' https: data:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "));
 
     if (runtime.isProduction || req.secure || req.headers["x-forwarded-proto"] === "https") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
