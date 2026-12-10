@@ -1,27 +1,39 @@
 #!/usr/bin/env tsx
 import crypto from "crypto";
-import readline from "readline";
+import readline from "node:readline/promises";
+import { Writable } from "node:stream";
 import { PasswordService } from "../src/auth/password.service.js";
 import { MfaService } from "../src/auth/mfa.service.js";
-import { FoundationRepository } from "../src/database/repository.js";
+import { createMarketplaceRepository } from "../src/database/repository-factory.js";
+import { assertStrongProductionSecret } from "../src/config/security-config.js";
+import type { UserRecord } from "../src/types/auth.js";
 import { UserRole } from "../src/types/auth.js";
 
-async function prompt(question: string): Promise<string> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
+async function prompt(question: string, secret = false): Promise<string> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Use a private interactive terminal.");
+  let muted = false;
+  const output = new Writable({
+    write(chunk, _encoding, callback) {
+      if (!muted) process.stdout.write(chunk);
+      callback();
+    },
   });
-
-  return new Promise((resolve) => {
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve(answer.trim());
-    });
-  });
+  const rl = readline.createInterface({ input: process.stdin, output, terminal: true });
+  try {
+    process.stdout.write(question);
+    muted = secret;
+    return (await rl.question("")).trim();
+  } finally {
+    rl.close();
+    if (secret) process.stdout.write("\n");
+  }
 }
 
 export async function bootstrapSuperAdmin(
-  repo: FoundationRepository,
+  repo: {
+    findUserByEmail(email: string): Promise<UserRecord | null>;
+    createUser(user: UserRecord, firstOwner?: boolean): Promise<UserRecord>;
+  },
   providedToken?: string,
   providedEmail?: string,
   providedPassword?: string
@@ -35,7 +47,7 @@ export async function bootstrapSuperAdmin(
     };
   }
 
-  const token = providedToken || (await prompt("Enter Owner Bootstrap Secret Token: "));
+  const token = providedToken || (await prompt("Enter Owner Bootstrap Secret Token: ", true));
 
   const tokenBytes = Buffer.from(token);
   const expectedBytes = Buffer.from(expectedToken);
@@ -57,7 +69,7 @@ export async function bootstrapSuperAdmin(
     return { success: false, message: "Bootstrap failed: Account already exists." };
   }
 
-  const password = providedPassword || (await prompt("Enter Super Admin initial password (min 12 chars, upper, lower, digit, symbol): "));
+  const password = providedPassword || (await prompt("Enter Super Admin initial password (min 12 chars, upper, lower, digit, symbol): ", true));
   const validation = PasswordService.validateComplexity(password, true);
   if (!validation.valid) {
     return { success: false, message: `Bootstrap failed: ${validation.message}` };
@@ -77,7 +89,7 @@ export async function bootstrapSuperAdmin(
     mfaSecret: totpSecret,
     createdAt: new Date(),
     updatedAt: new Date(),
-  });
+  }, true);
 
   return {
     success: true,
@@ -87,22 +99,29 @@ export async function bootstrapSuperAdmin(
   };
 }
 
-// Direct execution from CLI
+async function runCli() {
+  assertStrongProductionSecret("MFA_ENCRYPTION_KEY", process.env.MFA_ENCRYPTION_KEY);
+  assertStrongProductionSecret("OWNER_BOOTSTRAP_INVITE_TOKEN", process.env.OWNER_BOOTSTRAP_INVITE_TOKEN);
+  const { repo, backend } = createMarketplaceRepository();
+  if (backend !== "postgres") throw new Error("Owner bootstrap requires the persistent database.");
+  try {
+    const result = await bootstrapSuperAdmin(repo);
+    if (!result.success) {
+      console.error(result.message);
+      process.exitCode = 1;
+      return;
+    }
+    // Display once in the local terminal for authenticator enrolment.
+    console.log(result.message);
+    console.log("Authenticator setup key:", MfaService.hexSecretToBase32(result.totpSecret!));
+  } finally {
+    await repo.disconnect();
+  }
+}
+
 if (process.argv[1]?.endsWith("bootstrap-owner.ts")) {
-  const repo = new FoundationRepository();
-  bootstrapSuperAdmin(repo)
-    .then((result) => {
-      if (result.success) {
-        console.log(`[BOOTSTRAP SUCCESS] ${result.message}`);
-        console.log(`User ID: ${result.userId}`);
-        process.exit(0);
-      } else {
-        console.error(`[BOOTSTRAP ERROR] ${result.message}`);
-        process.exit(1);
-      }
-    })
-    .catch((err) => {
-      console.error("[BOOTSTRAP FATAL]", err.message);
-      process.exit(1);
-    });
+  runCli().catch(() => {
+    console.error("Owner bootstrap failed. Check configuration and whether an owner account already exists.");
+    process.exitCode = 1;
+  });
 }

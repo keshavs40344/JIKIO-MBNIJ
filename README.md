@@ -15,6 +15,14 @@ Open http://localhost:3000. Customers can register at `/account`. Seller applica
 
 Normal startup begins with an empty merchant catalogue and no seeded accounts. For sample products, set `JIKIO_DEMO_MODE=true` before starting. To enable the local seller account `weaver@banaras.local`, set `JIKIO_DEMO_SELLER_PASSWORD`. For `owner@vespera.local`, set `JIKIO_DEMO_ADMIN_PASSWORD` and provide a 20-byte hex authenticator secret through `JIKIO_DEMO_ADMIN_TOTP_SECRET`. Production mode rejects the demo flag and requires independently configured `JWT_SECRET` and `INTEGRATIONS_MASTER_KEY` values of at least 32 bytes. Set an integration key in local development if you want provider settings to survive restarts. Older files encrypted with the previous development fallback require re-entering provider credentials.
 
+## PostgreSQL persistence
+
+Set the server-side `DATABASE_URL` to a PostgreSQL connection string, then run `npm run db:deploy` and `npm start`. For a hosted Supabase project, use the session pooler or a direct connection. Set `DATABASE_CA_FILE` to the absolute CA certificate path when the connection needs a custom trust root. The application uses the private `jikio_app` schema and requires verified TLS for remote hosts. `DIRECT_URL` is optional and applies only to migrations.
+
+Keep `JWT_SECRET` and `MFA_ENCRYPTION_KEY` stable across restarts. After migrating, configure a strong `OWNER_BOOTSTRAP_INVITE_TOKEN` and run `npm run auth:bootstrap-owner` from a private terminal. Add the one-time setup key to your authenticator. The CLI creates the first owner in the configured database and leaves it available to the server.
+
+The memory demo remains available with `DATABASE_URL` unset and `JIKIO_DEMO_MODE=true`. A PostgreSQL demo may run on loopback for testing. Hosted checkout remains disabled until verified live payments are integrated.
+
 ## Verify changes
 
 ```sh
@@ -22,6 +30,8 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+For the restart and concurrent checkout check, configure a fresh disposable PostgreSQL database on loopback, run `npm run db:deploy`, then run `npm run db:verify`. The check creates sample records in that database.
 
 ## Release status
 

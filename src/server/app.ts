@@ -3,6 +3,7 @@ import crypto from "crypto";
 import path from "path";
 import { z } from "zod";
 import { FoundationRepository } from "../database/repository.js";
+import type { MarketplaceRepository } from "../database/repository.interface.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
 import { PasswordService } from "../auth/password.service.js";
@@ -37,7 +38,7 @@ declare global {
 }
 
 export interface AppDependencies {
-  repo: FoundationRepository;
+  repo: MarketplaceRepository;
   tokenService: TokenService;
   sessionManager: SessionManager;
   storageService: SafeStorageService;
@@ -1174,9 +1175,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // SUPER ADMIN VERIFICATION & MODERATION
   // --------------------------------------------------------------------------
-  app.get("/api/v1/admin/orders", authenticate, (req, res) => {
+  app.get("/api/v1/admin/orders", authenticate, async (req, res) => {
     RbacGuard.assertSuperAdmin(req.user!);
-    res.json({ success: true, data: repo.listRecentOrderSummaries() });
+    res.json({ success: true, data: await repo.listRecentOrderSummaries() });
   });
 
   app.get("/api/v1/admin/sellers", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -1239,7 +1240,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      await repo.updateProductModerationStatus(productId, status, reason);
+      await repo.updateProductModerationStatus(productId, status, reason, req.user!.userId);
 
       if (status === ProductModerationStatus.APPROVED) {
         const prod = await repo.findProductById(productId);
