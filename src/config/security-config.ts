@@ -325,8 +325,17 @@ export interface RateLimitThresholdsConfig {
 }
 
 export function resolveRateLimitConfig(env: NodeJS.ProcessEnv = process.env): RateLimitThresholdsConfig {
-  const authWindowSec = Math.max(10, Number(env.RATE_LIMIT_TTL) || 60);
-  const authMax = Math.max(3, Number(env.AUTH_RATE_LIMIT_MAX) || 5);
+  const integerSetting = (name: string, fallback: number, min: number, max: number): number => {
+    const raw = env[name]?.trim();
+    if (!raw) return fallback;
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < min || value > max) {
+      throw new SecurityConfigurationError(`Invalid ${name}: expected an integer between ${min} and ${max}.`, "INVALID_RATE_LIMIT_CONFIG");
+    }
+    return value;
+  };
+  const authWindowSec = integerSetting("RATE_LIMIT_TTL", 60, 10, 86400);
+  const authMax = integerSetting("AUTH_RATE_LIMIT_MAX", 5, 3, 10000);
   const strictWindowMs = 15 * 60 * 1000;
 
   return {
@@ -508,6 +517,13 @@ export function validateRuntimeSecurityConfig(env: NodeJS.ProcessEnv = process.e
     }
   }
 
+  resolveRateLimitConfig(env);
+  const redisUrl = env.RATE_LIMIT_REDIS_REST_URL?.trim();
+  const redisToken = env.RATE_LIMIT_REDIS_REST_TOKEN?.trim();
+  if (Boolean(redisUrl) !== Boolean(redisToken) ||
+      (env.RATE_LIMIT_REQUIRE_DISTRIBUTED === "true" && !redisUrl)) {
+    throw new SecurityConfigurationError("Distributed rate limiting requires both REST URL and token.", "INVALID_REDIS_CONFIG");
+  }
   const demoPolicy = evaluateDemoSeedingPolicy(env);
 
   return {
