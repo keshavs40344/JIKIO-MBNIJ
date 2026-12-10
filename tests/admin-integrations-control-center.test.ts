@@ -461,7 +461,7 @@ describe("Admin API & Integrations Control Center Test Suite (14 Compliance Test
     expect(credEvent.adminUserId).toBe("admin_owner");
   });
 
-  it("12. Webhook verification and duplicate-event handling work reliably", async () => {
+  it("12. Rejects unsigned webhooks and signed webhooks for unknown orders", async () => {
     integrationManager.updateConfig("paytm", { merchantId: TEST_MID }, "admin");
     integrationManager.replaceCredentials("paytm", { merchantKey: TEST_KEY }, "admin");
 
@@ -471,7 +471,7 @@ describe("Admin API & Integrations Control Center Test Suite (14 Compliance Test
       .send({ ORDERID: "VA-TEST-999", STATUS: "TXN_SUCCESS" });
     expect(unverified.status).toBe(400);
 
-    // Webhook with valid signature accepted
+    // A valid signature alone cannot authorize payment for an unknown order
     const body: Record<string, any> = { ORDERID: "VA-TEST-999", STATUS: "TXN_SUCCESS", TXNID: "WH_TXN_001" };
     const { PaytmChecksum } = await import("../src/payments/paytm-checksum.js");
     const sig = PaytmChecksum.generateSignature(body, TEST_KEY);
@@ -481,8 +481,8 @@ describe("Admin API & Integrations Control Center Test Suite (14 Compliance Test
       .set("x-paytm-signature", sig)
       .send(body);
 
-    expect(verified.status).toBe(200);
-    expect(verified.body.message).toContain("Webhook processed successfully");
+    expect(verified.status).toBe(400);
+    expect(verified.body.success).toBe(false);
   });
 
   it("13. Selected provider is actually used by the checkout backend", async () => {
