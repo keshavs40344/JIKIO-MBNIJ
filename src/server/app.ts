@@ -611,8 +611,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.post("/api/v1/auth/seller/login", sellerLoginLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password } = req.body;
-      const user = await repo.findUserByEmail(email || "");
+      const { email: rawEmail, password } = req.body ?? {};
+      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+      if (!email || email.length > 254 || typeof password !== "string" || !password) {
+        res.status(401).json({ success: false, error: { message: "Invalid email or password." } });
+        return;
+      }
+      const user = await repo.findUserByEmail(email);
 
       if (!user || !(await PasswordService.verify(password || "", user.passwordHash))) {
         await auditLogger.logSecurityEvent({
