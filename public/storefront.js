@@ -7,7 +7,9 @@ for (const button of document.querySelectorAll('[data-look]')) {
   button.addEventListener('click', () => {
     const [title, description, action, category, photo] = looks[Number(button.dataset.look)];
     const image = document.getElementById('look-photo');
-    image.src = '/assets/campaigns/campaign-' + photo + '.jpg';
+    const base = '/assets/lookbook/' + photo;
+    image.srcset = base + '-640.webp 640w, ' + base + '-896.webp 896w';
+    image.src = base + '-640.webp';
     image.alt = title + ' campaign';
     document.getElementById('look-title').textContent = title;
     document.getElementById('look-description').textContent = description;
@@ -17,18 +19,23 @@ for (const button of document.querySelectorAll('[data-look]')) {
     for (const other of document.querySelectorAll('[data-look]')) {
       other.setAttribute('aria-pressed', String(other === button));
     }
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (typeof image.animate === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       image.animate([{opacity: 0.65}, {opacity: 1}], {duration: 220});
     }
   });
 }
 const density = document.getElementById('catalog-density');
 const grid = document.getElementById('homepage-new-arrivals-grid');
-density.value = localStorage.getItem('jikio-large-photos') === 'true' ? 'large' : 'standard';
+try {
+  density.value = localStorage.getItem('jikio-large-photos') === 'true' ? 'large' : 'standard';
+} catch {
+  density.value = 'standard';
+}
 grid.dataset.density = density.value;
 density.addEventListener('change', () => {
   grid.dataset.density = density.value;
-  localStorage.setItem('jikio-large-photos', String(density.value === 'large'));
+  try { localStorage.setItem('jikio-large-photos', String(density.value === 'large')); }
+  catch { /* The grid still updates when persistent storage is unavailable. */ }
 });
 
 async function loadOwnerOrders() {
