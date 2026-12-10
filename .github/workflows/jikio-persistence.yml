@@ -1,19 +1,16 @@
 name: JIKIO persistence
 on:
   push:
-    branches: [codex/jikio-portal-foundation]
-    paths:
-      - '.github/workflows/jikio-persistence.yml'
-      - 'prisma/**'
-      - 'scripts/db-deploy.ts'
-      - 'src/database/**'
+    branches: [main, codex/jikio-portal-foundation]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: jikio-persistence
+  group: jikio-persistence-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -43,11 +40,12 @@ jobs:
       - run: npx --no-install prisma generate
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
       - run: npm run db:deploy
       - run: npm run db:verify
 
   hosted-schema:
-    if: github.ref == 'refs/heads/codex/jikio-portal-foundation'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: restart-test
     runs-on: ubuntu-latest
     env:
