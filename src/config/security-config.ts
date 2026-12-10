@@ -342,7 +342,7 @@ export function resolveRateLimitConfig(env: NodeJS.ProcessEnv = process.env): Ra
     registerWindowMs: strictWindowMs,
     mfaVerifyMax: authMax,
     mfaVerifyWindowMs: strictWindowMs,
-    hasSharedStoreConfigured: Boolean(env.REDIS_URL || env.RATE_LIMIT_SHARED_STORE_URL),
+    hasSharedStoreConfigured: Boolean(env.RATE_LIMIT_REDIS_REST_URL?.trim() && env.RATE_LIMIT_REDIS_REST_TOKEN?.trim()),
   };
 }
 
