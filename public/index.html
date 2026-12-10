@@ -229,10 +229,10 @@
     <div class="search-overlay-backdrop" data-jikio-action="a3"></div>
     <div class="search-overlay-container">
       <div class="search-overlay-header">
-        <form class="search-overlay-form" onsubmit="handleOverlaySearchSubmit(event)">
+        <form class="search-overlay-form" data-jikio-event-submit="b0">
           <div class="search-input-wrap">
             <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <input type="search" id="search-overlay-input" placeholder="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds..." aria-label="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds" autocomplete="off" oninput="handleSearchOverlayInput(event)">
+            <input type="search" id="search-overlay-input" placeholder="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds..." aria-label="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds" autocomplete="off" data-jikio-event-input="b1">
             <button type="submit" class="search-overlay-submit-btn desktop-only">Search</button>
           </div>
         </form>
@@ -593,11 +593,11 @@
       <!-- Refined Shopping Category Navigation Toolbar + Practical Sort -->
       <div class="discovery-toolbar-container">
         <div class="discovery-tabs-scroll" role="tablist" id="homepage-category-tabs-strip">
-          <button class="discovery-tab active" role="tab" aria-selected="true" tabindex="0" onclick="filterHomepageCatalog('all', this)">All Products</button>
+          <button class="discovery-tab active" role="tab" aria-selected="true" tabindex="0" data-jikio-event-click="b2">All Products</button>
         </div>
         <div class="discovery-sort-wrap desktop-only">
           <label for="homepage-sort-select" class="discovery-sort-label">Sort By:</label>
-          <select id="homepage-sort-select" class="discovery-sort-select" onchange="sortHomepageCatalog(this.value)" aria-label="Sort products">
+          <select id="homepage-sort-select" class="discovery-sort-select" data-jikio-event-change="b3" aria-label="Sort products">
             <option value="featured">Featured Curations</option>
             <option value="price-asc">Price: Low to High</option>
             <option value="price-desc">Price: High to Low</option>
@@ -805,7 +805,7 @@
           <!-- Category Filter -->
           <div class="filter-pill-select">
             <label for="filter-category">Category:</label>
-            <select id="filter-category" onchange="onFilterChange()">
+            <select id="filter-category" data-jikio-event-change="b4">
               <option value="">All Categories</option>
               <option value="cat_ethnic">Ethnic Wear & Sarees</option>
               <option value="cat_wedding">Wedding & Festive</option>
@@ -820,7 +820,7 @@
           <!-- Occasion Filter -->
           <div class="filter-pill-select">
             <label for="filter-occasion">Occasion:</label>
-            <select id="filter-occasion" onchange="onFilterChange()">
+            <select id="filter-occasion" data-jikio-event-change="b4">
               <option value="">All Occasions</option>
               <option value="Festive">Festive</option>
               <option value="Wedding">Wedding</option>
@@ -831,7 +831,7 @@
           <!-- Fabric Filter -->
           <div class="filter-pill-select">
             <label for="filter-fabric">Fabric:</label>
-            <select id="filter-fabric" onchange="onFilterChange()">
+            <select id="filter-fabric" data-jikio-event-change="b4">
               <option value="">All Fabrics</option>
               <option value="Tussar Silk">Tussar Silk</option>
               <option value="Pure Silk">Pure Silk</option>
@@ -843,7 +843,7 @@
           <!-- Price Range Filter -->
           <div class="filter-pill-select">
             <label for="filter-price">Price:</label>
-            <select id="filter-price" onchange="onFilterChange()">
+            <select id="filter-price" data-jikio-event-change="b4">
               <option value="">All Prices</option>
               <option value="under_5000">Under ₹5,000</option>
               <option value="5000_15000">₹5,000 – ₹15,000</option>
@@ -857,7 +857,7 @@
           <!-- Sort Selector -->
           <div class="filter-pill-select">
             <label for="filter-sort">Sort:</label>
-            <select id="filter-sort" onchange="onFilterChange()">
+            <select id="filter-sort" data-jikio-event-change="b4">
               <option value="">Featured Heirlooms</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>
@@ -1107,7 +1107,7 @@
       </div>
 
       <div class="search-box-large">
-        <input type="search" id="search-page-input" placeholder="Search by craft, silk, occasion, or motif..." onkeydown="if(event.key==='Enter') executeSearchPage()">
+        <input type="search" id="search-page-input" placeholder="Search by craft, silk, occasion, or motif..." data-jikio-event-keydown="b5">
         <button class="btn btn-gold" data-jikio-action="a26">Search Archives</button>
       </div>
 
@@ -1244,7 +1244,7 @@
         <!-- Left: Shipping Address & Payment Selection -->
         <div class="checkout-form-col">
           <div id="checkout-auth-banner" class="checkout-auth-banner"></div>
-          <form id="checkout-form" onsubmit="submitPatronOrder(event)">
+          <form id="checkout-form" data-jikio-event-submit="b6">
             <div class="checkout-section-block">
               <h3 class="checkout-section-title">1. Delivery Address</h3>
               <div class="form-grid-2">
@@ -1375,7 +1375,7 @@
             <button type="button" id="cust-tab-register" class="auth-tab-btn" data-jikio-action="a28">Create Account</button>
           </div>
           <div id="customer-auth-error" class="auth-error-msg" style="display: none;"></div>
-          <form id="customer-login-form" onsubmit="handleCustomerLogin(event)">
+          <form id="customer-login-form" data-jikio-event-submit="b7">
             <div class="form-field">
               <label for="customer-login-email">Email Address *</label>
               <input type="email" id="customer-login-email" required autocomplete="email" placeholder="you@example.com">
@@ -1386,7 +1386,7 @@
             </div>
             <button type="submit" class="btn btn-gold w-100">Sign In to Account</button>
           </form>
-          <form id="customer-register-form" onsubmit="handleCustomerRegister(event)" style="display: none;">
+          <form id="customer-register-form" data-jikio-event-submit="b8" style="display: none;">
             <div class="form-field">
               <label for="customer-reg-email">Email Address *</label>
               <input type="email" id="customer-reg-email" required autocomplete="email" placeholder="you@example.com">
@@ -1501,10 +1501,10 @@
       <div class="returns-layout-grid">
         <div class="return-form-card">
           <h3>Initiate a Return / Exchange</h3>
-          <form id="return-request-form" onsubmit="submitReturnRequest(event)">
+          <form id="return-request-form" data-jikio-event-submit="b9">
             <div class="form-field">
               <label>Select Order *</label>
-              <select id="return-order-select" required onchange="populateReturnItems()">
+              <select id="return-order-select" required data-jikio-event-change="b10">
                 <option value="">Select an eligible order</option>
               </select>
             </div>
@@ -1560,7 +1560,7 @@
           <h2 class="portal-auth-title">Artisan &amp; Seller Partner Sign-In</h2>
           <p class="portal-auth-subtitle">Sign in with your approved Seller Partner account to manage orders, workshop catalogue, inventory, and settlements.</p>
           <div id="seller-login-error" class="auth-error-msg" style="display: none;"></div>
-          <form id="seller-login-form" onsubmit="handleSellerLogin(event)">
+          <form id="seller-login-form" data-jikio-event-submit="b11">
             <div class="form-field">
               <label for="seller-login-email">Partner Email *</label>
               <input type="email" id="seller-login-email" required autocomplete="email" placeholder="partner@atelier.com">
@@ -1718,7 +1718,7 @@
           <h2 class="portal-auth-title">Platform Owner Sign-In (MFA)</h2>
           <p class="portal-auth-subtitle">Super Admin governance requires valid operational credentials and an active 6-digit authenticator TOTP verification code.</p>
           <div id="admin-login-error" class="auth-error-msg" style="display: none;"></div>
-          <form id="admin-login-form" onsubmit="handleAdminLogin(event)">
+          <form id="admin-login-form" data-jikio-event-submit="b12">
             <div class="form-field">
               <label for="admin-login-email">Administrator Email *</label>
               <input type="email" id="admin-login-email" required autocomplete="email" placeholder="admin@domain.com">
@@ -1959,12 +1959,12 @@
                 </p>
               </div>
               <div style="display: flex; gap: 8px;">
-                <button class="btn btn-outline-dark btn-sm" onclick="openCredentialModal('paytm', 'Paytm Merchant Key')">&#128272; Replace Key</button>
+                <button class="btn btn-outline-dark btn-sm" data-jikio-event-click="b13">&#128272; Replace Key</button>
                 <button class="btn btn-gold btn-sm" data-jikio-action="a45">Test Diagnostics</button>
               </div>
             </div>
 
-            <form id="form-paytm-config" onsubmit="savePaytmConfig(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+            <form id="form-paytm-config" data-jikio-event-submit="b14" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
               <div class="form-group">
                 <label for="cfg-paytm-mid">Merchant ID (MID) *</label>
                 <input type="text" id="cfg-paytm-mid" required placeholder="e.g. VESPERA_MID_2026">
@@ -1973,7 +1973,7 @@
                 <label for="cfg-paytm-key-masked">Merchant Key (Encrypted Secret)</label>
                 <div style="display: flex; gap: 8px;">
                   <input type="password" id="cfg-paytm-key-masked" value="••••••••" disabled style="background: #F4F4F4; color: #888;">
-                  <button type="button" class="btn btn-outline-dark btn-sm" onclick="openCredentialModal('paytm', 'Paytm Merchant Key')">Change</button>
+                  <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-event-click="b13">Change</button>
                 </div>
               </div>
               <div class="form-group">
@@ -2152,7 +2152,7 @@
         <button class="modal-close-btn" data-jikio-action="a46" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="seller-add-product-form" onsubmit="submitSellerProduct(event)" class="modal-content-pad">
+      <form id="seller-add-product-form" data-jikio-event-submit="b15" class="modal-content-pad">
         <div class="form-row-2col">
           <div class="form-group">
             <label for="prod-title">Garment Title *</label>
@@ -2160,7 +2160,7 @@
           </div>
           <div class="form-group">
             <label for="prod-category">Marketplace Category *</label>
-            <select id="prod-category" required onchange="handleProductCategoryChange()">
+            <select id="prod-category" required data-jikio-event-change="b16">
               <option value="">-- Select from taxonomy --</option>
               <!-- Populated dynamically from state.categories -->
             </select>
@@ -2251,15 +2251,15 @@
           <div class="form-row-3col">
             <div class="form-group">
               <label for="var-mrp">MRP (₹) *</label>
-              <input type="number" id="var-mrp" required min="100" placeholder="e.g. 18500" oninput="updateSellerPricingPreview()">
+              <input type="number" id="var-mrp" required min="100" placeholder="e.g. 18500" data-jikio-event-input="b17">
             </div>
             <div class="form-group">
               <label for="var-price">Selling Price (₹) *</label>
-              <input type="number" id="var-price" required min="100" placeholder="e.g. 14800" oninput="updateSellerPricingPreview()">
+              <input type="number" id="var-price" required min="100" placeholder="e.g. 14800" data-jikio-event-input="b17">
             </div>
             <div class="form-group">
               <label for="var-cost">Private Cost Price (₹) <span style="font-size: 0.68rem; color: var(--color-ink-muted);">(Strictly Private)</span></label>
-              <input type="number" id="var-cost" min="1" placeholder="e.g. 9500" oninput="updateSellerPricingPreview()">
+              <input type="number" id="var-cost" min="1" placeholder="e.g. 9500" data-jikio-event-input="b17">
             </div>
           </div>
           <div class="form-row-2col">
@@ -2280,7 +2280,7 @@
             </div>
             <div class="form-group">
               <label for="prod-gst-rate">Proposed GST Rate *</label>
-              <select id="prod-gst-rate" required onchange="updateSellerPricingPreview()">
+              <select id="prod-gst-rate" required data-jikio-event-change="b18">
                 <option value="0.05" selected>5% (Handloom / Silk Fabric / Value Concession)</option>
                 <option value="0.12">12% (Apparel / Embroidered Garments)</option>
                 <option value="0.18">18% (Luxury Composite / Bespoke)</option>
@@ -2301,14 +2301,14 @@
           <div class="form-row-3col">
             <div class="form-group">
               <label for="prod-shipping-method">Fulfillment Mode</label>
-              <select id="prod-shipping-method" onchange="toggleSellerDeliveryChargeInput()">
+              <select id="prod-shipping-method" data-jikio-event-change="b19">
                 <option value="PLATFORM_STANDARD" selected>Platform Standard Courier (Free above ₹2,999)</option>
                 <option value="SELLER_MANAGED">Seller-Managed Courier (Direct Workshop Dispatch)</option>
               </select>
             </div>
             <div class="form-group">
               <label for="prod-delivery-charge">Seller Delivery Charge (₹)</label>
-              <input type="number" id="prod-delivery-charge" min="0" value="0" placeholder="0" disabled oninput="updateSellerPricingPreview()">
+              <input type="number" id="prod-delivery-charge" min="0" value="0" placeholder="0" disabled data-jikio-event-input="b17">
             </div>
             <div class="form-group">
               <label for="prod-dispatch-days">Dispatch Preparation (Days)</label>
@@ -2368,7 +2368,7 @@
         <button class="modal-close-btn" data-jikio-action="a47" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="admin-category-form" onsubmit="submitAdminCategory(event)" class="modal-content-pad">
+      <form id="admin-category-form" data-jikio-event-submit="b20" class="modal-content-pad">
         <input type="hidden" id="cat-form-id" value="">
         <div class="form-row-2col">
           <div class="form-group">
@@ -2437,7 +2437,7 @@
         <button class="modal-close-btn" data-jikio-action="a48" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="admin-credential-form" onsubmit="submitCredentialReplacement(event)" class="modal-content-pad">
+      <form id="admin-credential-form" data-jikio-event-submit="b21" class="modal-content-pad">
         <input type="hidden" id="cred-integration-id">
         <p style="font-size: 0.82rem; color: var(--color-ink-muted); margin-bottom: 16px;">
           The new signing secret will be encrypted immediately using AES-256-GCM. Stored values are never transmitted back to client browsers or printed in server logs.
