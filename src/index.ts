@@ -20,7 +20,17 @@ if (databaseUrl) {
   const { Pool } = await import(driverName).catch(() => {
     throw new Error("JIKIO database driver missing; install the PostgreSQL driver before startup.");
   });
-  const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5000, max: 5 });
+  const ca = process.env.DATABASE_CA_CERT;
+  const connection = new URL(databaseUrl);
+  if (ca) {
+    for (const key of ["sslmode", "sslcert", "sslkey", "sslrootcert", "ssl"]) connection.searchParams.delete(key);
+  }
+  const pool = new Pool({
+    connectionString: connection.toString(),
+    connectionTimeoutMillis: 5000,
+    max: 5,
+    ...(ca ? { ssl: { ca, rejectUnauthorized: true } } : {})
+  });
   try {
     await pool.query("SELECT 1 FROM jikio_marketplace_catalogue LIMIT 1");
   } catch (error) {
