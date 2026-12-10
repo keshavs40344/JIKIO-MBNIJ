@@ -2,7 +2,7 @@ name: Marketplace security and regression
 on:
   pull_request:
   push:
-    branches: [main, feat/impl-04a-security-hardening]
+    branches: [main, feat/impl-04a-security-hardening, integration/feature-preservation]
 permissions:
   contents: read
 concurrency:
