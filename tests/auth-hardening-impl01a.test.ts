@@ -36,6 +36,28 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
     });
   });
 
+  it("rejects malformed customer registration and login inputs", async () => {
+    const register = "/api/v1/auth/customer/register";
+    const login = "/api/v1/auth/customer/login";
+    expect((await request(app).post(register).send({ email: "invalid", password: "TestPassword123!" })).status).toBe(400);
+    expect((await request(app).post(register).send({ email: "buyer@example.com", password: 12345678 })).status).toBe(400);
+    expect((await request(app).post(login).send({ email: {}, password: "TestPassword123!" })).status).toBe(401);
+    expect((await request(app).post(login).send({ email: "buyer@example.com", password: {} })).status).toBe(401);
+  });
+
+  it("normalizes customer email and stores a bcrypt hash rather than plaintext", async () => {
+    const password = "CustomerTestPassword123!";
+    const registered = await request(app).post("/api/v1/auth/customer/register").send({ email: "  Buyer@example.com  ", password });
+    expect(registered.status).toBe(201);
+    const user = await repo.findUserByEmail("buyer@example.com");
+    expect(user).toBeTruthy();
+    expect(user!.passwordHash).toMatch(/^\$2[aby]\$12\$/);
+    expect(user!.passwordHash).not.toBe(password);
+    expect(await PasswordService.verify(password, user!.passwordHash)).toBe(true);
+    const loggedIn = await request(app).post("/api/v1/auth/customer/login").send({ email: " BUYER@example.com ", password });
+    expect(loggedIn.status).toBe(200);
+  });
+
   // --------------------------------------------------------------------------
   // 1. FRONTEND STATIC SECURITY REGRESSION
   // --------------------------------------------------------------------------
