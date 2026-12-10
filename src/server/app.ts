@@ -1939,6 +1939,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.assertApprovedSeller(req.user!);
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { reason } = req.body;
+      if (reason !== undefined && (typeof reason !== "string" || !reason.trim() || reason.length > 500)) {
+        res.status(400).json({ success: false, error: { message: "Cancellation reason must be a non-empty string of at most 500 characters." } });
+        return;
+      }
 
       const subOrder = await repo.findSubOrderById(subOrderId);
       if (!subOrder) {
@@ -1949,7 +1953,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
       OwnershipGuard.assertSellerOwnership({ ...req.user!, sellerId: callerSellerId }, subOrder.sellerId, "SubOrder");
 
-      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation");
+      if (subOrder.status === FulfilmentStatus.CANCELLED || subOrder.status === FulfilmentStatus.DELIVERED) {
+        res.status(409).json({ success: false, error: { code: "INVALID_ORDER_STATE", message: "Sub-order cannot be cancelled in its current state." } });
+        return;
+      }
+      const updated = await repo.cancelSubOrder(subOrderId, reason?.trim() || "Seller workshop cancellation");
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1958,10 +1966,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "FulfilmentSubOrder",
         targetId: subOrderId,
         clientIp: req.ip,
-        details: { reason, refundedAmount: updated.netSellerAmount },
+        details: { reason, netSellerAmount: updated.netSellerAmount },
       });
 
-      res.status(200).json({ success: true, message: "Sub-order cancelled and inventory/settlement ledger reconciled.", data: updated });
+      res.status(200).json({ success: true, message: "Sub-order cancelled. Customer payment refund is not confirmed by this operation.", data: updated });
     } catch (err) {
       next(err);
     }
