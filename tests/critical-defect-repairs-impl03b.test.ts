@@ -248,6 +248,26 @@ describe("IMPL-03B — Critical Marketplace Defect Repairs (API + Real Browser)"
     return page;
   }
 
+  it("Browser: strict CSP blocks inline scripts and migrated search controls remain interactive", async () => {
+    const page = await openPage();
+    try {
+      const response = await page.goto(baseUrl + "/", { waitUntil: "networkidle0" });
+      expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");
+      expect(response?.headers()["content-security-policy"]).toContain("script-src-attr 'none'");
+      expect(await page.evaluate(() => document.querySelectorAll("[onclick], [onsubmit], [oninput], [onchange], [onerror], [onkeydown]").length)).toBe(0);
+      const search = await page.$('[data-jikio-action="a2"]');
+      expect(search).not.toBeNull();
+      await search!.evaluate(el => (el as HTMLElement).click());
+      const overlay = await page.evaluate(() => {
+        const el = document.querySelector('[data-jikio-event-input="b1"]');
+        return Boolean(el && el.getClientRects().length);
+      });
+      expect(overlay).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
   it("API: Concurrent duplicate checkout with same Idempotency-Key creates only 1 order and decrements stock once", async () => {
     const idempKey = "icm-concurrent-key-001";
     const payload = {
