@@ -286,4 +286,52 @@ describe("Milestones B, C, D, E: Marketplace Lifecycle Integration Test Suite", 
     expect(settlementRes.body.data.entries.length).toBe(1);
     expect(settlementRes.body.data.entries[0].subOrderId).toBe(subOrder.id);
   });
+  it("aggregates duplicate items and preserves stock when a competing order fails", async () => {
+    const [first, second] = (await repo.listApprovedProducts()).filter(item => item.variants[0]?.availableStock > 0);
+    const variantA = first.variants[0];
+    const variantB = second.variants[0];
+    const duplicate = [{ variantId: variantA.id, quantity: variantA.availableStock }, { variantId: variantA.id, quantity: 1 }];
+    expect((await repo.repriceCart(duplicate)).isValidForCheckout).toBe(false);
+    expect((await repo.repriceCart([{ variantId: variantA.id, quantity: 1.5 }])).isValidForCheckout).toBe(false);
+    const address = { recipientName: "Sample Buyer", street: "Sample Street", city: "Delhi",
+      state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" };
+    const create = (items: typeof duplicate) => repo.createCustomerOrder("stock-test", "buyer@example.test", items, address);
+    const results = await Promise.allSettled([
+      create([duplicate[0]]),
+      create([{ variantId: variantB.id, quantity: 1 }, duplicate[1]]),
+    ]);
+    expect(results.map(result => result.status)).toEqual(["fulfilled", "rejected"]);
+    expect((await repo.findVariantById(variantA.id))?.availableStock).toBe(0);
+    expect((await repo.findVariantById(variantB.id))?.availableStock).toBe(variantB.availableStock);
+    expect(await repo.listCustomerOrders("stock-test")).toHaveLength(1);
+  });
+
+  it("enforces fulfillment transitions and retains the original dispatch timestamp", async () => {
+    const [listing] = await repo.listApprovedProducts();
+    const order = await repo.createCustomerOrder("state-test", "buyer@example.test",
+      [{ variantId: listing.variants[0].id, quantity: 1 }],
+      { recipientName: "Sample Buyer", street: "Sample Street", city: "Delhi",
+        state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" }
+    );
+    const id = order.subOrders[0].id;
+    await expect(repo.updateSubOrderStatus(id, FulfilmentStatus.DELIVERED)).rejects.toThrow("Cannot move fulfillment");
+    await repo.updateSubOrderStatus(id, FulfilmentStatus.DISPATCHED, "Sample Carrier", "DEMO-123");
+    const dispatched = await repo.findSubOrderById(id);
+    await repo.updateSubOrderStatus(id, FulfilmentStatus.DISPATCHED);
+    expect((await repo.findSubOrderById(id))?.dispatchedAt).toEqual(dispatched?.dispatchedAt);
+    await expect(repo.cancelSubOrder(id, "Sample cancellation")).rejects.toThrow("awaiting dispatch");
+    await repo.updateSubOrderStatus(id, FulfilmentStatus.DELIVERED);
+    const summary = repo.listRecentOrderSummaries()[0];
+    expect(summary.packages[0].status).toBe(FulfilmentStatus.DELIVERED);
+    expect(summary).not.toHaveProperty("shippingAddress");
+  });
+  it("removes suspended seller listings from discovery, direct links, and checkout", async () => {
+    const [listing] = await repo.listApprovedProducts();
+    const { slug, sellerId } = listing.product;
+    await repo.updateSellerStatus(sellerId, VerificationStatus.SUSPENDED, "owner-test");
+    expect((await repo.listApprovedProducts({ sellerId }))).toHaveLength(0);
+    expect((await request(app).get(`/api/v1/products/${slug}`)).status).toBe(404);
+    const quote = await repo.repriceCart([{ variantId: listing.variants[0].id, quantity: 1 }]);
+    expect(quote.isValidForCheckout).toBe(false);
+  });
 });

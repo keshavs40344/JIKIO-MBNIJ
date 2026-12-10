@@ -500,6 +500,10 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
     expect(variant?.availableStock).toBe(5);
     expect(variant?.reservedStock).toBe(0);
 
+    const repeated = await request(app).post("/api/v1/payments/paytm/callback").send(failurePayload);
+    expect(repeated.body.data.status).toBe(OrderPaymentStatus.FAILED);
+    expect((await repo.findVariantById(testVariantId))?.availableStock).toBe(5);
+
     // Verify no ledger accrual
     expect(await repo.getSellerBalance(sellerProfileId)).toBe(0);
   });
@@ -594,8 +598,29 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
       .set("Authorization", `Bearer ${customerToken}`);
 
     expect(statusRes.status).toBe(200);
-    expect(statusRes.body.data.paymentStatus).not.toBe(OrderPaymentStatus.PAID);
-    expect(statusRes.body.data.paymentStatus).toBe(OrderPaymentStatus.FAILED);
+    expect(statusRes.body.data.paymentStatus).toBe(OrderPaymentStatus.PENDING);
+    expect((await repo.findVariantById(testVariantId))?.reservedStock).toBe(1);
+  });
+
+  it("keeps an order pending until a matching success event is verified", async () => {
+    const order = await repo.createCustomerOrder("pending-test", "buyer@example.test",
+      [{ variantId: testVariantId, quantity: 1 }],
+      { recipientName: "Sample Buyer", street: "Sample Street", city: "Delhi", state: "Delhi",
+        postalCode: "110001", country: "India", phone: "1111111111" }, OrderPaymentStatus.PENDING);
+    const base = { ORDERID: order.orderNumber, MID: TEST_MID, CURRENCY: "INR", TXNID: "PENDING_TEST" };
+    const callback = (status: string, amount: number) => {
+      const payload = { ...base, STATUS: status, TXNAMOUNT: amount.toFixed(2) };
+      return request(app).post("/api/v1/payments/paytm/callback")
+        .send({ ...payload, CHECKSUMHASH: PaytmChecksum.generateSignature(payload, TEST_KEY) });
+    };
+
+    expect((await callback("PENDING", order.totalAmount)).status).toBe(202);
+    expect((await callback("TXN_SUCCESS", order.totalAmount - 1)).status).toBe(400);
+    expect((await repo.findCustomerOrderById(order.id))?.paymentStatus).toBe(OrderPaymentStatus.PENDING);
+    expect(await repo.listPaymentTransactions(order.id)).toHaveLength(0);
+    await expect(repo.updateSubOrderStatus(order.subOrders[0].id, FulfilmentStatus.PROCESSING)).rejects.toThrow("confirmed payment");
+    expect((await callback("TXN_SUCCESS", order.totalAmount)).status).toBe(200);
+    expect((await repo.findCustomerOrderById(order.id))?.paymentStatus).toBe(OrderPaymentStatus.PAID);
   });
 
   it("9. Super Admin can view payment transactions in the financial control center", async () => {

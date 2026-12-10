@@ -33,6 +33,7 @@ export interface UserRecord {
   isActive: boolean;
   isMfaEnabled: boolean;
   mfaSecret?: string | null;
+  pendingMfaSecret?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

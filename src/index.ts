@@ -1,16 +1,29 @@
 import { createApp } from "./server/app.js";
-import { FoundationRepository } from "./database/repository.js";
+import { createMarketplaceRepository } from "./database/repository-factory.js";
 
-const PORT = process.env.PORT || 3000;
-const repo = new FoundationRepository();
-repo.seedDemoUsers();
-const app = createApp({ repo });
+const port = Number(process.env.PORT || 3000);
 
-app.listen(PORT, () => {
-  console.log(`================================================================`);
-  console.log(`  VESPERA ATELIER — FASHION MARKETPLACE ENGINE ACTIVE`);
-  console.log(`  Storefront & Portals: http://localhost:${PORT}`);
-  console.log(`  API Base URL:         http://localhost:${PORT}/api/v1`);
-  console.log(`  Health Check:         http://localhost:${PORT}/api/v1/health`);
-  console.log(`================================================================`);
+async function start() {
+  const { repo, backend, demo } = createMarketplaceRepository();
+  const app = createApp({ repo, allowSimulatedCheckout: demo });
+  if ("initialize" in repo) await repo.initialize();
+
+  const server = app.listen(port, () => {
+    console.log(`JIKIO running on http://localhost:${port} (${backend}; checkout ${demo ? "simulation" : "disabled"})`);
+  });
+
+  const shutdown = () => {
+    server.close(async () => {
+      if ("disconnect" in repo) await repo.disconnect();
+    });
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
+}
+
+start().catch((error) => {
+  // Driver errors may contain details from the connection string.
+  const code = typeof error?.code === "string" && /^P\d{4}$/.test(error.code) ? ` (${error.code})` : "";
+  console.error(`JIKIO startup failed${code}. Check runtime configuration and the database migration status.`);
+  process.exitCode = 1;
 });

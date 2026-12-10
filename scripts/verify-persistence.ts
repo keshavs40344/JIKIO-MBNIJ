@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import request from "supertest";
+import { MfaService } from "../src/auth/mfa.service.js";
+import { TokenService } from "../src/auth/token.service.js";
+import { createMarketplaceRepository } from "../src/database/repository-factory.js";
+import { createApp } from "../src/server/app.js";
+import { UserRole } from "../src/types/auth.js";
+import { bootstrapSuperAdmin } from "./bootstrap-owner.js";
+
+const url = process.env.DATABASE_URL;
+if (!url || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname)) {
+  throw new Error("Run this workflow against a fresh disposable local PostgreSQL database.");
+}
+const id = randomUUID().slice(0, 8);
+const password = "Sample9!" + randomBytes(16).toString("hex");
+process.env.MFA_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+process.env.OWNER_BOOTSTRAP_INVITE_TOKEN = randomBytes(32).toString("hex");
+const jwtSecret = randomBytes(32).toString("hex");
+
+function connect() {
+  const result = createMarketplaceRepository(process.env);
+  if (result.backend !== "postgres") throw new Error("Postgres was not selected.");
+  const app = createApp({ repo: result.repo, tokenService: new TokenService(jwtSecret), allowSimulatedCheckout: true });
+  return { repo: result.repo, api: request(app) };
+}
+
+let { repo, api } = connect();
+try {
+  await repo.initialize();
+  const ownerEmail = `owner-${id}@example.test`;
+  const owner = await bootstrapSuperAdmin(repo, process.env.OWNER_BOOTSTRAP_INVITE_TOKEN, ownerEmail, password);
+  assert.ok(owner.success && owner.totpSecret && owner.userId);
+  const storedOwner = await repo.findUserById(owner.userId);
+  assert.ok(storedOwner?.mfaSecret && MfaService.isEncryptedSecret(storedOwner.mfaSecret));
+  assert.equal(storedOwner.role, UserRole.SUPER_ADMIN);
+  const ownerLogin = await api.post("/api/v1/auth/admin/login")
+    .send({ email: ownerEmail, password, totpCode: MfaService.generateCurrentTotp(owner.totpSecret) }).expect(200);
+  const admin = `Bearer ${ownerLogin.body.data.accessToken}`;
+  const login = async (role: string, register = false) => {
+    const email = `${role}-${id}@example.test`;
+    if (register) await api.post("/api/v1/auth/customer/register").send({ email, password }).expect(201);
+    const session = await api.post("/api/v1/auth/customer/login").send({ email, password }).expect(200);
+    return `Bearer ${session.body.data.accessToken}`;
+  };
+  const applicant = await login("seller", true);
+  const profile = await api.post("/api/v1/seller/onboard").set("Authorization", applicant)
+    .send({ storeName: `Sample Store ${id}`, registeredAddress: "Sample address, New Delhi" }).expect(201);
+  await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
+    .send({ status: "APPROVED", reason: "Local test fixture" }).expect(200);
+
+  const seller = await login("seller");
+  const product = await api.post("/api/v1/seller/products").set("Authorization", seller).send({
+    title: `Sample silk ${id}`, categoryId: "cat_ethnic", proposedHsn: "5007", proposedGstRate: 0.05,
+    images: ["/assets/campaigns/campaign-sarees.jpg"],
+    variants: [{ sku: `SAMPLE-${id}`, colorName: "Indigo", colorHex: "#2d3047",
+      sizeName: "Free size", mrp: 1600, price: 1200, availableStock: 2 }],
+  }).expect(201);
+  const { product: listing, variants: [variant] } = product.body.data;
+  await api.post(`/api/v1/admin/products/${listing.id}/moderation`).set("Authorization", admin)
+    .send({ status: "APPROVED", reason: "Local test fixture" }).expect(200);
+  await api.get(`/api/v1/products/${listing.slug}`).expect(200);
+
+  const customer = await login("buyer", true);
+  const checkout = {
+    paymentMethod: "DEMO", items: [{ variantId: variant.id, quantity: 2 }],
+    shippingAddress: { recipientName: "Sample buyer", street: "Sample street", city: "Delhi",
+      state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" },
+  };
+  const submit = () => api.post("/api/v1/checkout/create-order").set("Authorization", customer).send(checkout);
+  const results = await Promise.all([submit(), submit()]);
+  const successful = results.find(result => result.status === 201);
+  assert.ok(successful, JSON.stringify(results.map(result => result.body)));
+  assert.deepEqual(results.map(result => result.status).sort(), [201, 400]);
+  const order = successful.body.data;
+
+  await repo.disconnect();
+  ({ repo, api } = connect());
+  await repo.initialize();
+  await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
+  const reloaded = await api.get(`/api/v1/customer/orders/${order.id}`).set("Authorization", customer).expect(200);
+  assert.equal(reloaded.body.data.orderNumber, order.orderNumber);
+  assert.equal((await repo.findVariantById(variant.id))?.availableStock, 0);
+  const sellerOrders = await api.get("/api/v1/seller/orders").set("Authorization", seller).expect(200);
+  const part = sellerOrders.body.data.find((entry: { parentOrderId: string }) => entry.parentOrderId === order.id);
+  assert.equal(part.paymentStatus, "PAID");
+  assert.equal(part.parentOrderNumber, order.orderNumber);
+
+  await api.put(`/api/v1/seller/orders/${part.id}/fulfill`).set("Authorization", seller)
+    .send({ status: "DELIVERED" }).expect(409);
+  for (const status of ["PROCESSING", "DISPATCHED", "IN_TRANSIT", "DELIVERED"]) {
+    await api.put(`/api/v1/seller/orders/${part.id}/fulfill`).set("Authorization", seller).send({ status }).expect(200);
+  }
+  const reviewed = await api.get("/api/v1/admin/orders").set("Authorization", admin).expect(200);
+  assert.equal(reviewed.body.data.find((entry: { orderNumber: string }) => entry.orderNumber === order.orderNumber)
+    .packages[0].status, "DELIVERED");
+  assert.equal((await repo.listSellerLedger(profile.body.data.id)).length, 1);
+
+  await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
+    .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
+  await api.get(`/api/v1/products/${listing.slug}`).expect(404);
+  await api.get("/api/v1/seller/products").set("Authorization", seller).expect(401);
+  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, stock contention, restart, fulfillment, ledger and seller suspension.");
+} finally {
+  await repo.disconnect();
+}

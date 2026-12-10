@@ -30,6 +30,8 @@ export interface WebhookProcessingResult {
   processed: boolean;
   orderNumber?: string;
   transactionReference?: string;
+  amount?: number;
+  currency?: string;
   status?: OrderPaymentStatus;
   isDuplicate?: boolean;
   message?: string;
