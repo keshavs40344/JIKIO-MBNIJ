@@ -3930,7 +3930,7 @@ async function loadAdminModeration() {
 async function adminApproveProduct(productId) {
   if (!state.adminToken) return;
   try {
-    const res = await fetch(`/api/v1/admin/products/${productId}/moderation`, {
+    const res = await fetch(`/api/v1/admin/products/${encodeURIComponent(productId)}/moderation`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -3940,8 +3940,8 @@ async function adminApproveProduct(productId) {
     });
 
     const json = await res.json();
-    if (json.success) {
-      showToast('Product approved and published to customer catalogue!');
+    if (res.ok && json.success) {
+      showToast('Product moderation approved.');
       await loadAllProducts();
       await loadCategories();
       loadAdminModeration();
@@ -3952,48 +3952,55 @@ async function adminApproveProduct(productId) {
         renderHomepageNewArrivals();
         renderHomepageCategoryGrids();
       }
-    }
+    } else { showToast('Moderation update rejected by server.'); }
   } catch (err) {
-    console.error('Approve product error:', err);
+    showToast('Unable to confirm approval. Refresh moderation queue.');
   }
 }
 
 async function adminRejectProduct(productId) {
   if (!state.adminToken) return;
+  const reason = window.prompt('Enter the actual moderation rejection reason')?.trim();
+  if (!reason || reason.length > 500) return;
   try {
-    const res = await fetch(`/api/v1/admin/products/${productId}/moderation`, {
+    const res = await fetch(`/api/v1/admin/products/${encodeURIComponent(productId)}/moderation`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${state.adminToken}`,
       },
-      body: JSON.stringify({ status: 'REJECTED', reason: 'Authenticity standards requirement not met' }),
+      body: JSON.stringify({ status: 'REJECTED', reason }),
     });
 
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       showToast('Product rejected.');
       loadAdminModeration();
-    }
+    } else { showToast('Moderation update rejected by server.'); }
   } catch (err) {
-    console.error('Reject product error:', err);
+    showToast('Unable to confirm rejection. Refresh moderation queue.');
   }
 }
 
+let adminCategoryCache = [];
 async function loadAdminCategories() {
+  if (!state.adminToken) return;
+  const token = state.adminToken;
   const tbody = document.getElementById('admin-categories-table-body');
   if (!tbody) return;
 
   try {
-    const res = await fetch('/api/v1/categories?includeInactive=true');
+    const res = await fetch('/api/v1/categories?includeInactive=true', { headers: { Authorization: `Bearer ${token}` } });
     const json = await res.json();
-    if (json.success) {
+    if (state.adminToken !== token) return;
+    if (res.ok && json.success && Array.isArray(json.data)) {
+      adminCategoryCache = json.data;
       tbody.innerHTML = json.data
         .map(
           (c) => `
         <tr>
-          <td><code>${c.id}</code></td>
-          <td><strong>${c.name}</strong><br><small style="color: var(--color-ink-muted);">${c.subtitle || ''}</small></td>
+          <td><code>${escapeHtml(c.id)}</code></td>
+          <td><strong>${escapeHtml(c.name)}</strong><br><small style="color: var(--color-ink-muted);">${escapeHtml(c.subtitle || '')}</small></td>
           <td>${c.displayOrder}</td>
           <td><span class="badge" style="background: var(--color-surface-warm);">${c.productCount || 0} items</span></td>
           <td>${c.showOnHomepage ? '✓ Yes' : 'No'}</td>
@@ -4029,7 +4036,8 @@ function openAdminCategoryModal(catId) {
   const idInput = document.getElementById('cat-form-id');
 
   if (catId) {
-    const category = (state.categories || []).find((c) => c.id === catId);
+    const category = adminCategoryCache.find((c) => c.id === catId);
+    if (!category) { showToast('Category not loaded. Refresh the list.'); return; }
     if (category) {
       if (titleEl) titleEl.textContent = 'Edit Marketplace Category';
       if (idInput) idInput.value = category.id;
