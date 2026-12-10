@@ -202,7 +202,8 @@ export class PaytmPaymentProvider implements IPaymentProvider {
       };
     } else {
       return {
-        isValid: false,
+        // Only an explicit signed failure is a recognized gateway outcome.
+        isValid: statusStr === "TXN_FAILURE",
         orderNumber,
         transactionReference: txnId,
         amount: txnAmount,
