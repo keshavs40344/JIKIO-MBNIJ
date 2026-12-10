@@ -762,6 +762,33 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.get("/api/v1/seller/live-catalogue/products", authenticate, async (req, res, next) => {
+    try {
+      RbacGuard.checkRole(req.user, [UserRole.APPROVED_SELLER]);
+      const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile) { res.status(403).json({success:false,error:{code:"SELLER_PROFILE_REQUIRED"}}); return; }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      res.json({success:true,data:await deps.catalogueService.sellerProducts(profile.id)});
+    } catch (err) { next(err); }
+  });
+  app.put("/api/v1/seller/live-catalogue/products/:id", authenticate, async (req, res, next) => {
+    try {
+      RbacGuard.checkRole(req.user, [UserRole.APPROVED_SELLER]);
+      const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile) { res.status(403).json({success:false,error:{code:"SELLER_PROFILE_REQUIRED"}}); return; }
+      const id = req.params.id;
+      const {title,description="",pricePaise,publication="draft"} = req.body ?? {};
+      if (typeof id !== "string" || ![id,title].every(v=>typeof v==="string"&&v.trim()&&v.length<=200) || typeof description!=="string" || description.length>10000 || !Number.isSafeInteger(pricePaise) || pricePaise<0 || !["draft","marketplace","store","both"].includes(publication)) {
+        res.status(400).json({success:false,error:{code:"INVALID_PRODUCT"}}); return;
+      }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      if (!await deps.catalogueService.saveProduct(profile.id,id,title,description,pricePaise,publication)) {
+        res.status(409).json({success:false,error:{code:"PRODUCT_SAVE_DENIED"}}); return;
+      }
+      res.json({success:true,data:{productId:id,moderation:"pending"}});
+    } catch (err) { next(err); }
+  });
+
   app.post("/api/v1/seller/products", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertApprovedSeller(req.user!);
