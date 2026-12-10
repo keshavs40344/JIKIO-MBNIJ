@@ -55,7 +55,7 @@ jobs:
           PORT: "38081"
         run: |
           set -euo pipefail
-          node dist/index.js > /tmp/jikio-smoke.log 2>&1 &
+          node dist/src/index.js > /tmp/jikio-smoke.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
