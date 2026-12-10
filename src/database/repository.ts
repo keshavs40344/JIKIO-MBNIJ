@@ -1932,8 +1932,13 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
     adminUserId: string,
     bankReference: string
   ): Promise<SettlementLedgerRecord> {
-    const currentBalance = await this.getSellerBalance(sellerId);
-    if (amount <= 0) throw new Error("Payout amount must be a positive number.");
+    const currentBalance = (this.settlementLedgers.get(sellerId) || []).reduce((balance, e) => e.entryType === LedgerEntryType.SALE_CREDIT ? balance + e.amount : [LedgerEntryType.COMMISSION_DEBIT, LedgerEntryType.RETURN_DEBIT, LedgerEntryType.PAYOUT_DISBURSEMENT].includes(e.entryType) ? balance - e.amount : balance, 0);
+    const referencePrefix = `Manual bank payout reference: ${bankReference}. Authorized by admin:`;
+    const duplicate = Array.from(this.settlementLedgers.values()).some(entries => entries.some(e =>
+      e.entryType === LedgerEntryType.PAYOUT_DISBURSEMENT &&
+      (e.referenceNote?.startsWith(referencePrefix) || e.referenceNote?.startsWith(`Verified bank payout disburse ref: ${bankReference}. Authorized by admin:`))));
+    if (duplicate) throw new Error("Duplicate bank payout reference.");
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error("Payout amount must be a positive number.");
     if (amount > currentBalance) {
       throw new Error(`Insufficient accrued balance (₹${currentBalance}) for requested payout of ₹${amount}.`);
     }
@@ -1945,12 +1950,14 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
       entryType: LedgerEntryType.PAYOUT_DISBURSEMENT,
       amount,
       balanceAfter: currentBalance - amount,
-      referenceNote: `Verified bank payout disburse ref: ${bankReference}. Authorized by admin: ${adminUserId}`,
+      referenceNote: `Manual bank payout reference: ${bankReference}. Authorized by admin: ${adminUserId}`,
       status: LedgerStatus.SETTLED,
       createdAt: new Date(),
     };
 
-    await this.recordLedgerEntry(entry);
+    const entries = this.settlementLedgers.get(sellerId) || [];
+    entries.push(entry);
+    this.settlementLedgers.set(sellerId, entries);
     return entry;
   }
 
