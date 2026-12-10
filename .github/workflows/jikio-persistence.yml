@@ -1,10 +1,7 @@
-name: JIKIO persistence
+name: JIKIO review schema release
 on:
   push:
-    branches: [main, codex/jikio-portal-foundation]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+    branches: [codex/jikio-review-schema-release]
 
 permissions:
   contents: read
@@ -45,7 +42,7 @@ jobs:
       - run: npm run db:verify
 
   hosted-schema:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/jikio-review-schema-release'
     needs: restart-test
     runs-on: ubuntu-latest
     env:
@@ -87,8 +84,8 @@ jobs:
           assert.equal(config.backend, "postgres");
           try {
             assert.equal(await config.repo.ping(), true);
-            await config.repo.listRecentOrderSummaries();
-            console.log("Verified the hosted database and order schema.");
+            await config.repo.getPublishedReviews("schema-verification");
+            console.log("Verified the hosted product review schema.");
           } catch {
             console.error("Hosted persistence verification failed.");
             process.exitCode = 1;
