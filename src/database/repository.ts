@@ -733,6 +733,13 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
         user.role = UserRole.APPROVED_SELLER;
         user.updatedAt = new Date();
       }
+    } else {
+      const user = this.users.get(profile.userId);
+      if (user?.role === UserRole.APPROVED_SELLER) {
+        user.role = UserRole.SELLER_APPLICANT;
+        user.updatedAt = new Date();
+      }
+      await this.revokeAllUserSessions(profile.userId);
     }
   }
 
