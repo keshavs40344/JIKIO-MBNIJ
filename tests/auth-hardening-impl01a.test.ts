@@ -378,6 +378,32 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
     expect(sellerProducts.status).toBe(200);
     expect(sellerProducts.body.data.length).toBe(1);
 
+    // A different approved seller must not see or mutate this seller's inventory.
+    const otherSeller = await repo.createUser({
+      id: "sel_rbac_other", email: "other.rbac@example.com", passwordHash: pwdHash,
+      role: UserRole.APPROVED_SELLER, isActive: true, isMfaEnabled: false,
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    await repo.createSellerProfile({
+      id: "seller_rbac_other_prof", userId: otherSeller.id, storeName: "Other Store",
+      verificationStatus: VerificationStatus.APPROVED, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const otherLogin = await request(app).post("/api/v1/auth/seller/login")
+      .send({ email: otherSeller.email, password: pwd });
+    expect(otherLogin.status).toBe(200);
+    const otherAuth = "Bearer " + otherLogin.body.data.accessToken;
+    const otherProducts = await request(app).get("/api/v1/seller/products").set("Authorization", otherAuth);
+    expect(otherProducts.status).toBe(200);
+    expect(otherProducts.body.data).toHaveLength(0);
+    const otherToggle = await request(app).patch(`/api/v1/seller/products/${createdProductId}/status`)
+      .set("Authorization", otherAuth).send({ isActive: false });
+    expect([403, 404]).toContain(otherToggle.status);
+    const otherStock = await request(app).patch(`/api/v1/seller/variants/${createdVariantId}/stock`)
+      .set("Authorization", otherAuth).send({ availableStock: 99 });
+    expect([403, 404]).toContain(otherStock.status);
+    expect((await repo.findVariantById(createdVariantId))?.availableStock).toBe(10);
+    expect((await repo.findProductById(createdProductId))?.isActive).toBe(true);
+
     const sellerAdminAttempt = await request(app)
       .get("/api/v1/admin/sellers")
       .set("Authorization", `Bearer ${sellerToken}`);
