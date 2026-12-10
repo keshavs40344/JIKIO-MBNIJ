@@ -31,17 +31,6 @@ density.addEventListener('change', () => {
   localStorage.setItem('jikio-large-photos', String(density.value === 'large'));
 });
 
-async function fetchSellerListings(body) {
-  try {
-    const response = await fetch('/api/v1/seller/products', {headers: {Authorization: 'Bearer ' + state.sellerToken}});
-    if (!response.ok) throw new Error();
-    return (await response.json()).data;
-  } catch {
-    body.replaceChildren();
-    body.insertRow().insertCell().textContent = 'Seller listings are unavailable.';
-    return null;
-  }
-}
 async function loadOwnerOrders() {
   const body = document.getElementById('owner-order-rows');
   body.replaceChildren();

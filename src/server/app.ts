@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
+import { z } from "zod";
 import { FoundationRepository } from "../database/repository.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
@@ -45,6 +46,22 @@ export interface AppDependencies {
   paytmProvider?: PaytmPaymentProvider;
   allowSimulatedCheckout?: boolean;
 }
+
+const checkoutAddress = z.object({
+  recipientName: z.string().trim().min(1).max(120),
+  street: z.string().trim().min(1).max(240),
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().min(1).max(100),
+  postalCode: z.string().trim().regex(/^[1-9][0-9]{5}$/),
+  country: z.literal("India"),
+  phone: z.string().trim().regex(/^[0-9+ ()-]{8,20}$/),
+});
+
+const fulfillmentUpdate = z.strictObject({
+  status: z.enum(FulfilmentStatus),
+  carrierName: z.string().trim().min(1).max(100).optional(),
+  trackingNumber: z.string().trim().min(1).max(100).optional(),
+});
 
 export function createApp(deps?: Partial<AppDependencies>): express.Application {
   const repo = deps?.repo || new FoundationRepository(undefined, { seedDemoCatalog: false });
@@ -236,7 +253,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
       const result = await repo.findProductBySlug(slug);
 
-      if (!result || result.product.moderationStatus !== ProductModerationStatus.APPROVED) {
+      if (!result) {
         res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
         return;
       }
@@ -507,10 +524,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.post("/api/v1/checkout/create-order", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const { items, shippingAddress, paymentMethod } = req.body;
+      const { items, shippingAddress, paymentMethod } = req.body ?? {};
+      const address = checkoutAddress.safeParse(shippingAddress);
 
-      if (!Array.isArray(items) || items.length === 0 || !shippingAddress) {
-        res.status(400).json({ success: false, error: { message: "Items array and shippingAddress are required." } });
+      if (!Array.isArray(items) || items.length === 0 || !address.success) {
+        res.status(400).json({ success: false, error: { message: "Add items and provide a complete Indian delivery address." } });
         return;
       }
 
@@ -534,13 +552,18 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         req.user!.userId,
         req.user!.email,
         items,
-        shippingAddress,
+        address.data,
         initialStatus
       );
 
       let paymentDetails: any = null;
       if (isPaytm) {
-        paymentDetails = await paytmProvider.initiatePayment(order);
+        try {
+          paymentDetails = await paytmProvider.initiatePayment(order);
+        } catch (error) {
+          await repo.failOrderPayment(order.id, "Payment initiation failed");
+          throw error;
+        }
       }
 
       await auditLogger.logSecurityEvent({
@@ -1001,6 +1024,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       if (req.user!.role !== UserRole.SUPER_ADMIN) {
+        RbacGuard.assertApprovedSeller(req.user!);
         const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
         if (!sellerProfile || sellerProfile.id !== prod.sellerId) {
           res.status(403).json({ success: false, error: { message: "Unauthorized to update this product." } });
@@ -1019,8 +1043,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       const variantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { availableStock } = req.body;
-      if (typeof availableStock !== "number" || availableStock < 0) {
-        res.status(400).json({ success: false, error: { message: "availableStock non-negative number is required." } });
+      if (!Number.isSafeInteger(availableStock) || availableStock < 0) {
+        res.status(400).json({ success: false, error: { message: "availableStock must be a non-negative whole number." } });
         return;
       }
 
@@ -1031,6 +1055,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       if (req.user!.role !== UserRole.SUPER_ADMIN) {
+        RbacGuard.assertApprovedSeller(req.user!);
         const prod = await repo.findProductById(variant.productId);
         const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
         if (!prod || !sellerProfile || sellerProfile.id !== prod.sellerId) {
@@ -1066,7 +1091,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       RbacGuard.assertApprovedSeller(req.user!);
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { status, carrierName, trackingNumber } = req.body;
+      const change = fulfillmentUpdate.safeParse(req.body);
+      if (!change.success) {
+        res.status(400).json({ success: false, error: { message: "Choose a valid fulfillment status and check the tracking fields." } });
+        return;
+      }
+      const { status, carrierName, trackingNumber } = change.data;
 
       const subOrder = await repo.findSubOrderById(subOrderId);
       if (!subOrder) {
@@ -1074,10 +1104,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
       OwnershipGuard.assertSellerOwnership(req.user!, subOrder.sellerId, "SubOrder");
 
-      await repo.updateSubOrderStatus(subOrderId, status as FulfilmentStatus, carrierName, trackingNumber);
+      await repo.updateSubOrderStatus(subOrderId, status, carrierName, trackingNumber);
 
       res.status(200).json({ success: true, message: `Sub-order updated to ${status}.` });
     } catch (err) {
@@ -1108,7 +1137,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "FulfilmentSubOrder",
         targetId: subOrderId,
         clientIp: req.ip,
-        details: { reason, refundedAmount: updated.netSellerAmount },
+        details: { reason, sellerLedgerReversal: updated.netSellerAmount },
       });
 
       res.status(200).json({ success: true, message: "Sub-order cancelled and inventory/settlement ledger reconciled.", data: updated });
@@ -1513,6 +1542,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // PAYMENT GATEWAY (PAYTM) LIFECYCLE & CALLBACKS
   // --------------------------------------------------------------------------
+  app.use("/api/v1/payments/paytm", (_req: Request, res: Response, next: NextFunction): void => {
+    if (allowSimulatedCheckout) {
+      next();
+    } else {
+      res.status(503).json({ success: false, error: { message: "Paytm is available only in local simulation." } });
+    }
+  });
+
   app.post("/api/v1/payments/paytm/initiate", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { orderId, orderNumber } = req.body;
@@ -1541,25 +1578,42 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const payload = { ...req.query, ...req.body };
       const verification = await paytmProvider.verifyCallback(payload);
 
-      if (!verification.isValid || verification.status === OrderPaymentStatus.FAILED) {
-        const orderNum = verification.orderNumber;
-        if (orderNum && orderNum !== "UNKNOWN") {
-          await repo.failOrderPayment(orderNum, verification.failureReason || "Transaction failed");
+      if (!verification.isValid) {
+        res.status(400).json({
+          success: false,
+          error: { message: verification.failureReason || "Payment verification failed." },
+        });
+        return;
+      }
+
+      const order = await repo.findOrderByOrderNumber(verification.orderNumber);
+      if (!order || verification.currency !== "INR" || verification.amount !== order.totalAmount) {
+        res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+        return;
+      }
+
+      if (verification.status === OrderPaymentStatus.PENDING) {
+        res.status(202).json({ success: true, data: { orderNumber: order.orderNumber, status: order.paymentStatus } });
+        return;
+      }
+
+      if (verification.status === OrderPaymentStatus.FAILED) {
+        const updated = await repo.failOrderPayment(order.id, verification.failureReason || "Transaction failed");
+        if (order.paymentStatus === OrderPaymentStatus.PENDING && updated.paymentStatus === OrderPaymentStatus.FAILED) {
           await auditLogger.logSecurityEvent({
             actorId: "system_paytm_callback",
             actorRole: UserRole.CUSTOMER,
             action: "PAYMENT_TRANSACTION_FAILED",
             targetType: "CustomerOrder",
-            targetId: orderNum,
+            targetId: order.id,
             clientIp: req.ip,
             details: { reason: verification.failureReason },
           });
         }
-
         res.status(400).json({
           success: false,
-          error: { message: verification.failureReason || "Payment verification failed." },
-          data: { orderNumber: orderNum, status: OrderPaymentStatus.FAILED },
+          error: { message: verification.failureReason || "Payment was declined." },
+          data: { orderNumber: order.orderNumber, status: updated.paymentStatus },
         });
         return;
       }
@@ -1615,16 +1669,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      if (result.orderNumber && result.status === OrderPaymentStatus.PAID) {
-        const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        if (existingOrder) {
-          await repo.confirmOrderPayment(result.orderNumber, result.transactionReference || "WEBHOOK_TXN", "paytm", req.body);
-        }
-      } else if (result.orderNumber && result.status === OrderPaymentStatus.FAILED) {
-        const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        if (existingOrder) {
-          await repo.failOrderPayment(result.orderNumber, "Failed via webhook");
-        }
+      const order = result.orderNumber && await repo.findOrderByOrderNumber(result.orderNumber);
+      if (!order || result.currency !== "INR" || result.amount !== order.totalAmount) {
+        res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+        return;
+      }
+      if (result.status === OrderPaymentStatus.PAID && result.transactionReference) {
+        await repo.confirmOrderPayment(order.id, result.transactionReference, "paytm", req.body);
+      } else if (result.status === OrderPaymentStatus.FAILED) {
+        await repo.failOrderPayment(order.id, "Failed via webhook");
       }
 
       res.status(200).json({ success: true, message: result.message });

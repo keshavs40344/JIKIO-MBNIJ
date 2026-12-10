@@ -172,7 +172,7 @@ export class PaytmPaymentProvider implements IPaymentProvider {
     }
 
     const orderNumber = payload.ORDERID || payload.orderId;
-    const txnAmount = parseFloat(payload.TXNAMOUNT || payload.amount || "0");
+    const txnAmount = Number(payload.TXNAMOUNT ?? payload.amount);
     const txnId = payload.TXNID || payload.bankTxnId || `PTM_${Date.now()}`;
     const statusStr = (payload.STATUS || payload.status || "").toUpperCase();
 
@@ -198,7 +198,7 @@ export class PaytmPaymentProvider implements IPaymentProvider {
       };
     } else {
       return {
-        isValid: false,
+        isValid: statusStr === "TXN_FAILURE" || statusStr === "FAILURE",
         orderNumber,
         transactionReference: txnId,
         amount: txnAmount,
@@ -270,17 +270,31 @@ export class PaytmPaymentProvider implements IPaymentProvider {
     const txnId = payload.TXNID || payload.bankTxnId;
     const statusStr = (payload.STATUS || payload.status || "").toUpperCase();
 
-    let status = OrderPaymentStatus.FAILED;
+    const mid = payload.MID || payload.mid;
+    if (mid && mid !== this.getConfig().merchantId) {
+      return { processed: false, message: "Webhook rejected: Merchant ID mismatch." };
+    }
+
+    let status: OrderPaymentStatus;
     if (statusStr === "TXN_SUCCESS" || statusStr === "SUCCESS") {
       status = OrderPaymentStatus.PAID;
     } else if (statusStr === "PENDING") {
       status = OrderPaymentStatus.PENDING;
+    } else if (statusStr === "TXN_FAILURE" || statusStr === "FAILURE") {
+      status = OrderPaymentStatus.FAILED;
+    } else {
+      return { processed: false, message: "Webhook rejected: Unknown payment status." };
+    }
+    if (status === OrderPaymentStatus.PAID && !txnId) {
+      return { processed: false, message: "Webhook rejected: Transaction reference is missing." };
     }
 
     return {
       processed: true,
       orderNumber,
       transactionReference: txnId,
+      amount: Number(payload.TXNAMOUNT ?? payload.amount),
+      currency: payload.CURRENCY || "INR",
       status,
       message: `Webhook processed successfully for ${orderNumber}.`,
     };

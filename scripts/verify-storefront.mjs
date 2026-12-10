@@ -16,7 +16,7 @@ const server = createApp({ repo, allowSimulatedCheckout: true }).listen(0, '127.
 await once(server, 'listening');
 let browser;
 try {
-  browser = await puppeteer.launch({ headless: 'shell', pipe: true, args: ['--no-sandbox'] });
+  browser = await puppeteer.launch({ headless: 'shell', pipe: true, executablePath: process.env.PUPPETEER_EXECUTABLE_PATH, args: ['--no-sandbox'] });
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -25,7 +25,7 @@ try {
   const go = path => page.goto('http://127.0.0.1:' + server.address().port + path);
   const visible = selector => page.waitForSelector(selector, { visible: true });
   const contains = (selector, text) => page.waitForFunction(
-    (sel, value) => document.querySelector(sel)?.textContent.includes(value), {}, selector, text);
+    (sel, value) => document.querySelector(sel)?.textContent.toLowerCase().includes(value.toLowerCase()), {}, selector, text);
   const fits = async () => assert.ok(await page.evaluate(() =>
     document.documentElement.scrollWidth <= innerWidth + 1), 'Horizontal overflow at ' + page.url());
   async function signIn(email, register = false, code) {
@@ -75,18 +75,28 @@ try {
   await signIn('weaver@banaras.local');
   await visible('#seller-orders-table-body button');
   await page.click('#seller-orders-table-body button');
-  await contains('#seller-orders-table-body', 'PROCESSING');
+  await contains('#seller-orders-table-body .status-pill', 'processing');
+  await page.type('#seller-orders-table-body [name=carrier]', 'Sample carrier');
+  await page.type('#seller-orders-table-body [name=tracking]', 'DEMO-123');
+  await page.click('#seller-orders-table-body button');
+  await contains('#seller-orders-table-body .status-pill', 'dispatched');
+  await page.click('#seller-orders-table-body button');
+  await contains('#seller-orders-table-body .status-pill', 'in transit');
+  await page.click('#seller-orders-table-body button');
+  await contains('#seller-orders-table-body .status-pill', 'delivered');
+  await page.click("[onclick=\"switchSellerSubRoute('inventory')\"]");
+  await visible('#seller-inventory-table-body button');
   await fits();
   await go(orderPath);
-  await contains('#order-detail-content', 'PROCESSING');
+  await contains('#order-detail-content', 'DELIVERED');
   await go('/admin');
   await signIn('owner@vespera.local', false, MfaService.generateCurrentTotp(process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET));
   await visible('#view-admin');
   await page.click("[onclick=\"switchAdminSubRoute('orders')\"]");
-  await contains('#owner-order-rows', 'PROCESSING');
+  await contains('#owner-order-rows', 'DELIVERED');
   await fits();
   assert.deepEqual(errors, []);
-  console.log('Responsive collection controls, search, product detail, wishlist, cart, checkout, seller processing and owner order view passed.');
+  console.log('Responsive collection controls, search, product detail, wishlist, cart, checkout, seller fulfillment, seller inventory and owner order view passed.');
 } finally {
   await browser?.close();
   server.close();

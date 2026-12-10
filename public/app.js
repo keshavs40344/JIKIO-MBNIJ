@@ -2217,17 +2217,6 @@ function updateCartBadge() {
 // PAGE 9: CHECKOUT PAGE (/checkout)
 // --------------------------------------------------------------------------
 async function renderCheckoutPage() {
-  const button = document.getElementById('btn-place-order');
-  button.disabled = true;
-  try {
-    const response = await fetch('/api/v1/checkout/availability');
-    const { demo } = await response.json();
-    button.disabled = demo !== true;
-  } finally {
-    document.getElementById('checkout-availability').textContent = button.disabled
-      ? 'Checkout is currently unavailable.' : 'Demo checkout. Use sample delivery details. No payment is collected.';
-  }
-
   const mainGrid = document.getElementById('checkout-main-grid');
   const successScreen = document.getElementById('order-success-screen');
 
@@ -2239,8 +2228,20 @@ async function renderCheckoutPage() {
     return;
   }
 
-  const reprice = await repriceCartOnBackend();
+  const button = document.getElementById('btn-place-order');
+  const mode = document.getElementById('checkout-availability');
+  button.disabled = true;
+  mode.textContent = 'Checking checkout availability…';
+  const [reprice, availability] = await Promise.all([
+    repriceCartOnBackend(),
+    fetch('/api/v1/checkout/availability').then(response => response.ok ? response.json() : null).catch(() => null),
+  ]);
+  const simulation = availability?.demo === true;
+  if (!simulation) mode.textContent = 'Checkout is currently unavailable.';
+  else if (!reprice?.isValidForCheckout) mode.textContent = 'Review your bag before placing an order.';
+  else mode.textContent = 'Demo checkout. Use a sample delivery address.';
   if (!reprice) return;
+  button.disabled = !simulation || !reprice.isValidForCheckout;
 
   const itemsList = document.getElementById('checkout-items-list');
   if (itemsList) {
@@ -2248,7 +2249,7 @@ async function renderCheckoutPage() {
       .map(
         (i) => `
       <div class="summary-line">
-        <span>${i.productTitle} (${i.sizeName}) × ${i.quantity}</span>
+        <span>${escapeHtml(i.productTitle)} (${escapeHtml(i.sizeName)}) × ${i.quantity}</span>
         <strong>₹${i.lineTotal.toLocaleString('en-IN')}</strong>
       </div>
     `
@@ -2285,11 +2286,9 @@ async function submitPatronOrder(e) {
   const button = document.getElementById('btn-place-order');
   if (button.disabled) return;
   button.disabled = true;
-  const paymentMethod = 'DEMO';
-
   const payload = {
     items: state.cart,
-    paymentMethod,
+    paymentMethod: 'DEMO',
     shippingAddress: {
       recipientName: name,
       street: address,
@@ -2322,22 +2321,19 @@ async function submitPatronOrder(e) {
       document.getElementById('checkout-main-grid').style.display = 'none';
       const successScreen = document.getElementById('order-success-screen');
       successScreen.style.display = 'block';
+      successScreen.scrollIntoView({ block: 'center', behavior: 'instant' });
 
       const orderId = json.data.id || json.data.orderId || json.data.orderNumber;
-      document.getElementById('confirmed-order-id').textContent = orderId;
+      document.getElementById('confirmed-order-id').textContent = json.data.orderNumber;
       document.getElementById('btn-view-confirmed-order').href = `/account/orders/${orderId}`;
 
-      successScreen.scrollIntoView({block: 'center', behavior: 'instant'});
-      if (json.payment) {
-        showToast(`Paytm Transaction Initiated (${json.payment.status}) &bull; Order ${json.data.orderNumber}`);
-      }
     } else {
-      alert(`Order placement failed: ${json.error?.message || 'Please check stock or payment options'}`);
+      showToast(json.error?.message || 'Could not place the demo order.');
+      button.disabled = false;
     }
   } catch (err) {
     console.error('Order submission error:', err);
-    alert('Unable to confirm the order. Please check your order history.');
-  } finally {
+    showToast('Could not place the demo order. Check order history before trying again.');
     button.disabled = false;
   }
 }
@@ -2381,7 +2377,7 @@ async function renderAccountOrders() {
           <div class="order-card-header">
             <div class="order-meta-info">
               <span>Order ID</span>
-              <strong>${ord.id}</strong>
+              <strong>${escapeHtml(ord.orderNumber)}</strong>
             </div>
             <div class="order-meta-info">
               <span>Placed On</span>
@@ -2431,12 +2427,13 @@ async function renderAccountOrderDetail(orderId) {
     }
 
     const order = json.data;
-    const subOrders = order.subOrders;
+    const { subOrders } = order;
+    if (crumb) crumb.textContent = order.orderNumber;
 
     container.innerHTML = `
       <div class="order-card-header">
         <div>
-          <h2 style="font-family: var(--font-heading); margin: 0 0 4px; color: var(--color-warm-white);">Order #${order.id}</h2>
+          <h2 style="font-family: var(--font-heading); margin: 0 0 4px; color: var(--color-warm-white);">Order ${escapeHtml(order.orderNumber)}</h2>
           <span style="font-size: 0.8rem; color: var(--color-stone-muted);">Placed on ${new Date(order.createdAt).toLocaleString()}</span>
         </div>
         <span class="status-pill ${order.paymentStatus === 'PAID' ? 'paid' : 'pending'}">${order.paymentStatus}</span>
@@ -2449,13 +2446,13 @@ async function renderAccountOrderDetail(orderId) {
             (so) => `
           <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); padding: 18px; border-radius: 6px;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-              <span style="font-size: 0.8rem; color: var(--color-zari-gold); text-transform: uppercase;">Package: ${so.id}</span>
-              <span class="status-pill ${so.status.toLowerCase()}">${so.status}</span>
+              <span style="font-size: 0.8rem; color: var(--color-zari-gold); text-transform: uppercase;">Package ${escapeHtml(so.subOrderNumber)}</span>
+              <span class="status-pill ${escapeHtml(so.status.toLowerCase())}">${escapeHtml(orderStatusLabel(so.status))}</span>
             </div>
             <div style="font-size: 0.9rem; color: var(--color-warm-white); margin-bottom: 8px;">
               ${so.items.map((i) => `<div>${escapeHtml(i.productName)} (${escapeHtml(i.size)}) × ${i.quantity} — ₹${i.lineTotal.toLocaleString('en-IN')}</div>`).join('')}
             </div>
-            ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${so.trackingNumber}</strong> (${so.carrierName || 'Handloom Express'})</span>` : ''}
+            ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong>${so.carrierName ? ' (' + escapeHtml(so.carrierName) + ')' : ''}</span>` : ''}
           </div>
         `
           )
@@ -2472,7 +2469,7 @@ async function renderAccountOrderDetail(orderId) {
       </div>
     `;
   } catch (err) {
-    console.error('Error loading order detail:', err);
+    container.textContent = 'Could not load order details.';
   }
 }
 
@@ -2506,8 +2503,7 @@ function initSellerWorkspace() {
   }
   document.getElementById('seller-application-status').textContent = 'Approved seller';
   loadSellerOrders();
-  loadSellerCatalog();
-  loadSellerInventory();
+  loadSellerListings();
   loadSellerSettlements();
 }
 
@@ -2550,85 +2546,92 @@ async function submitSellerApplication(event) {
   }
 }
 
+function orderStatusLabel(status) {
+  return String(status || '').toLowerCase().replaceAll('_', ' ');
+}
+
 async function loadSellerOrders() {
-  if (!state.sellerToken) return;
+  const tbody = document.getElementById('seller-orders-table-body');
+  if (!tbody || !state.sellerToken) return;
   try {
     const res = await fetch('/api/v1/seller/orders', {
       headers: { Authorization: `Bearer ${state.sellerToken}` },
     });
     const json = await res.json();
-    const tbody = document.getElementById('seller-orders-table-body');
-    if (json.success && tbody) {
-      if (json.data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No orders currently awaiting fulfillment.</td></tr>';
-      } else {
-        tbody.innerHTML = json.data
-          .map(
-            (o) => `
-          <tr>
-            <td><code>${o.id}</code></td>
-            <td>${o.parentOrderId.substring(0, 8)}...</td>
-            <td>Domestic India</td>
-            <td><span class="status-pill ${o.status.toLowerCase()}">${o.status}</span></td>
-            <td>₹${o.netSellerAmount.toLocaleString('en-IN')}</td>
-            <td>
-              ${
-                o.status === 'PLACED'
-                  ? `<button class="btn btn-gold btn-sm" onclick="fulfillOrder('${o.id}')">Start processing</button>`
-                  : '—'
-              }
-            </td>
-          </tr>
-        `
-          )
-          .join('');
-      }
-    }
-  } catch (err) {
-    console.error('Error loading seller orders:', err);
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load orders.');
+    tbody.innerHTML = json.data.map(order => {
+      const label = orderStatusLabel(order.status);
+      const next = { PLACED: ['PROCESSING', 'Start processing'], PROCESSING: ['DISPATCHED', 'Mark dispatched'],
+        DISPATCHED: ['IN_TRANSIT', 'Mark in transit'], IN_TRANSIT: ['DELIVERED', 'Mark delivered'] }[order.status];
+      const form = order.paymentStatus === 'PAID' && next ? `<form onsubmit="fulfillOrder(event)" data-order="${escapeHtml(order.id)}" data-next="${next[0]}">
+        ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
+        <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
+      </form>` : '—';
+      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}</td>
+        <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
+        <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
+        ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
+        <td>${formatPrice(order.netSellerAmount)}</td><td>${form}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="text-center">No orders assigned.</td></tr>';
+  } catch (error) {
+    tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
   }
 }
 
-async function fulfillOrder(subOrderId) {
+async function fulfillOrder(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { order, next } = form.dataset;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const fields = new FormData(form);
+    const res = await fetch(`/api/v1/seller/orders/${encodeURIComponent(order)}/fulfill`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.sellerToken}` },
+      body: JSON.stringify({ status: next, carrierName: fields.get('carrier')?.trim() || undefined,
+        trackingNumber: fields.get('tracking')?.trim() || undefined }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not update the order.');
+    showToast('Fulfillment updated.');
+    await loadSellerOrders();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadSellerListings() {
   if (!state.sellerToken) return;
   try {
-    const res = await fetch(`/api/v1/seller/orders/${subOrderId}/fulfill`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${state.sellerToken}`,
-      },
-      body: JSON.stringify({
-        status: 'PROCESSING',
-      }),
-    });
-    if (res.ok) {
-      showToast('Order marked as processing.');
-      loadSellerOrders();
-    }
-  } catch (err) {
-    console.error('Fulfill order error:', err);
+    const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${state.sellerToken}` } });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load seller listings.');
+    renderSellerCatalog(json.data);
+    renderSellerInventory(json.data);
+  } catch (error) {
+    document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
+    document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
   }
 }
 
-async function loadSellerCatalog() {
+function renderSellerCatalog(products) {
   const tbody = document.getElementById('seller-catalog-table-body');
   if (tbody) {
-    const listings = await fetchSellerListings(tbody);
-    if (!listings) return;
     const catMap = {};
     (state.categories || []).forEach((c) => {
       catMap[c.id] = c.name;
     });
 
-    tbody.innerHTML = listings
-      .map(
+    tbody.innerHTML = products.map(
         (p) => `
       <tr>
-        <td><strong>${p.product.title}</strong></td>
-        <td>${catMap[p.product.categoryId] || p.product.categoryId}</td>
-        <td>${p.product.fabricMaterial}</td>
-        <td><span class="status-pill paid">${p.product.moderationStatus}</span></td>
+        <td><strong>${escapeHtml(p.product.title)}</strong></td>
+        <td>${escapeHtml(catMap[p.product.categoryId] || p.product.categoryId)}</td>
+        <td>${escapeHtml(p.product.fabricMaterial)}</td>
+        <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
         <td>${p.product.isActive ? 'Active' : 'Unpublished'}</td>
         <td>
           <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
@@ -2638,18 +2641,16 @@ async function loadSellerCatalog() {
       </tr>
     `
       )
-      .join('');
+      .join('') || '<tr><td colspan="6" class="text-center">No seller listings yet.</td></tr>';
   }
 }
 
-async function loadSellerInventory() {
+function renderSellerInventory(products) {
   const tbody = document.getElementById('seller-inventory-table-body');
   if (!tbody) return;
 
-  const listings = await fetchSellerListings(tbody);
-  if (!listings) return;
   const allVariants = [];
-  listings.forEach((p) => {
+  products.forEach((p) => {
     (p.variants || []).forEach((v) => {
       allVariants.push({
         ...v,
@@ -2667,9 +2668,9 @@ async function loadSellerInventory() {
     .map(
       (v) => `
     <tr>
-      <td><code>${v.sku}</code></td>
-      <td>${v.colorName}</td>
-      <td><strong>${v.sizeName}</strong></td>
+      <td><code>${escapeHtml(v.sku)}</code></td>
+      <td>${escapeHtml(v.colorName)}</td>
+      <td><strong>${escapeHtml(v.sizeName)}</strong></td>
       <td>₹${v.price.toLocaleString('en-IN')}</td>
       <td>
         <span class="${v.availableStock > 0 ? 'text-success' : 'text-danger'}" style="font-weight: 600;">
@@ -2758,10 +2759,10 @@ async function submitSellerProduct(event) {
   const price = Number(document.getElementById('var-price')?.value) || 12000;
   const costPriceRaw = document.getElementById('var-cost')?.value;
   const costPrice = costPriceRaw ? Number(costPriceRaw) : undefined;
-  const availableStock = Number(document.getElementById('var-stock')?.value) || 5;
+  const availableStock = Number(document.getElementById('var-stock')?.value ?? 0);
 
   const proposedHsn = document.getElementById('prod-hsn')?.value.trim() || undefined;
-  const proposedGstRate = Number(document.getElementById('prod-gst-rate')?.value) || 0.05;
+  const proposedGstRate = Number(document.getElementById('prod-gst-rate')?.value ?? 0.05);
   const taxClassificationNotes = document.getElementById('prod-tax-notes')?.value.trim() || undefined;
   const shippingMethod = document.getElementById('prod-shipping-method')?.value || 'PLATFORM_STANDARD';
   const sellerDeliveryCharge = Number(document.getElementById('prod-delivery-charge')?.value) || 0;
@@ -2818,8 +2819,8 @@ async function submitSellerProduct(event) {
       document.getElementById('seller-add-product-form')?.reset();
       await loadAllProducts();
       await loadCategories();
-      loadSellerCatalog();
-      loadSellerInventory();
+      loadSellerListings();
+      loadSellerListings();
       if (state.currentPath === '/' || state.currentPath === '') {
         renderHeaderSubbar();
         renderMobileQuickCategories();
@@ -2900,7 +2901,7 @@ async function toggleProductActive(productId, newStatus) {
       showToast(`Product ${newStatus ? 'published' : 'unpublished'}.`);
       await loadAllProducts();
       await loadCategories();
-      loadSellerCatalog();
+      loadSellerListings();
       if (state.currentPath === '/' || state.currentPath === '') {
         renderHeaderSubbar();
         renderMobileQuickCategories();
@@ -2917,8 +2918,8 @@ async function promptUpdateStock(variantId, currentStock) {
   const input = prompt(`Update available inventory stock (current: ${currentStock}):`, currentStock);
   if (input === null) return;
   const newStock = Number(input);
-  if (isNaN(newStock) || newStock < 0) {
-    alert('Please enter a valid non-negative number for stock.');
+  if (!input.trim() || !Number.isSafeInteger(newStock) || newStock < 0) {
+    showToast('Enter a non-negative whole stock quantity.');
     return;
   }
 
@@ -2941,7 +2942,7 @@ async function promptUpdateStock(variantId, currentStock) {
       showToast(`Stock updated to ${newStock} units.`);
       await loadAllProducts();
       await loadCategories();
-      loadSellerInventory();
+      loadSellerListings();
       if (state.currentPath === '/' || state.currentPath === '') {
         renderHeaderSubbar();
         renderMobileQuickCategories();
@@ -2962,10 +2963,8 @@ async function loadSellerSettlements() {
     });
     const json = await res.json();
     if (json.success && json.data) {
-      const settledEl = document.getElementById('seller-balance-settled');
-      const pendingEl = document.getElementById('seller-balance-pending');
-      if (settledEl) settledEl.textContent = `₹${(json.data.currentBalance).toLocaleString('en-IN')}`;
-      if (pendingEl) pendingEl.textContent = `₹${(json.data.balance?.unearnedEscrowBalance || 0).toLocaleString('en-IN')}`;
+      const balance = document.getElementById('seller-current-balance');
+      if (balance) balance.textContent = formatPrice(json.data.currentBalance);
 
       const tbody = document.getElementById('seller-ledger-table-body');
       if (tbody) {
@@ -2981,8 +2980,10 @@ async function loadSellerSettlements() {
           </tr>
         `
           )
-          .join('');
+          .join('') || '<tr><td colspan="5" class="text-center">No ledger entries yet.</td></tr>';
       }
+    } else {
+      showToast(json.error?.message || 'Could not load the seller ledger.');
     }
   } catch (err) {
     console.error('Error loading settlements:', err);

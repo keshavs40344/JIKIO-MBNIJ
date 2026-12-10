@@ -471,18 +471,23 @@ describe("Admin API & Integrations Control Center Test Suite (14 Compliance Test
       .send({ ORDERID: "VA-TEST-999", STATUS: "TXN_SUCCESS" });
     expect(unverified.status).toBe(400);
 
-    // Webhook with valid signature accepted
-    const body: Record<string, any> = { ORDERID: "VA-TEST-999", STATUS: "TXN_SUCCESS", TXNID: "WH_TXN_001" };
+    const order = await repo.createCustomerOrder(
+      "customer_webhook_test", "buyer@example.test", [{ variantId: testVariantId, quantity: 1 }],
+      { recipientName: "Sample Buyer", street: "Sample Street", city: "Delhi", state: "Delhi",
+        postalCode: "110001", country: "India", phone: "1111111111" }, OrderPaymentStatus.PENDING
+    );
+    const body = { ORDERID: order.orderNumber, STATUS: "TXN_SUCCESS", TXNID: "WH_TXN_001",
+      MID: TEST_MID, TXNAMOUNT: order.totalAmount.toFixed(2), CURRENCY: "INR" };
     const { PaytmChecksum } = await import("../src/payments/paytm-checksum.js");
     const sig = PaytmChecksum.generateSignature(body, TEST_KEY);
 
-    const verified = await request(app)
-      .post("/api/v1/payments/paytm/webhook")
-      .set("x-paytm-signature", sig)
-      .send(body);
-
-    expect(verified.status).toBe(200);
-    expect(verified.body.message).toContain("Webhook processed successfully");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await request(app).post("/api/v1/payments/paytm/webhook")
+        .set("x-paytm-signature", sig).send(body);
+      expect(response.status).toBe(200);
+    }
+    expect((await repo.findCustomerOrderById(order.id))?.paymentStatus).toBe(OrderPaymentStatus.PAID);
+    expect(await repo.listPaymentTransactions(order.id)).toHaveLength(1);
   });
 
   it("13. Selected provider is actually used by the checkout backend", async () => {

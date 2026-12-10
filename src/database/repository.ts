@@ -43,6 +43,17 @@ export interface MarketplacePolicyConfig {
   standardCommissionRate: number;
 }
 
+class OrderStateError extends Error {
+  readonly statusCode = 409;
+}
+
+const fulfillmentTransitions: Partial<Record<FulfilmentStatus, FulfilmentStatus[]>> = {
+  [FulfilmentStatus.PLACED]: [FulfilmentStatus.PROCESSING, FulfilmentStatus.DISPATCHED],
+  [FulfilmentStatus.PROCESSING]: [FulfilmentStatus.DISPATCHED],
+  [FulfilmentStatus.DISPATCHED]: [FulfilmentStatus.IN_TRANSIT, FulfilmentStatus.DELIVERED],
+  [FulfilmentStatus.IN_TRANSIT]: [FulfilmentStatus.DELIVERED],
+};
+
 export class FoundationRepository implements ISessionRepository, IAuditRepository {
   private users: Map<string, UserRecord> = new Map();
   private sessions: Map<string, SessionRecord> = new Map();
@@ -633,13 +644,14 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     profile.rejectionReason = reason || null;
     profile.updatedAt = new Date();
 
-    // If approved, promote user role to APPROVED_SELLER
-    if (status === VerificationStatus.APPROVED) {
-      const user = this.users.get(profile.userId);
-      if (user && user.role === UserRole.SELLER_APPLICANT) {
-        user.role = UserRole.APPROVED_SELLER;
-        user.updatedAt = new Date();
-      }
+    const user = this.users.get(profile.userId);
+    if (user?.role === UserRole.SELLER_APPLICANT && status === VerificationStatus.APPROVED) {
+      user.role = UserRole.APPROVED_SELLER;
+      user.updatedAt = new Date();
+    } else if (user?.role === UserRole.APPROVED_SELLER && status !== VerificationStatus.APPROVED) {
+      user.role = UserRole.SELLER_APPLICANT;
+      user.updatedAt = new Date();
+      await this.revokeAllUserSessions(user.id);
     }
   }
 
@@ -683,9 +695,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
 
     for (const prod of this.products.values()) {
-      if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive) {
-        continue;
-      }
+      if (!this.isProductPublished(prod)) continue;
       const prodVariants = this.findVariantsByProductId(prod.id);
       const totalStock = prodVariants.reduce((sum, v) => sum + v.availableStock, 0);
       if (totalStock <= 0) continue;
@@ -1058,7 +1068,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   public async findProductBySlug(slug: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
     for (const prod of this.products.values()) {
-      if (prod.slug === slug) {
+      if (prod.slug === slug && this.isProductPublished(prod)) {
         const productVariants = this.findVariantsByProductId(prod.id);
         return { product: { ...prod }, variants: productVariants };
       }
@@ -1096,9 +1106,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
     for (const prod of this.products.values()) {
-      if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive) {
-        continue;
-      }
+      if (!this.isProductPublished(prod)) continue;
 
       if (filter?.categoryId) {
         let catMatches = prod.categoryId === filter.categoryId;
@@ -1142,10 +1150,6 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       // Requirement 2: Exclude products when out of stock
       const totalStock = prodVariants.reduce((sum, v) => sum + v.availableStock, 0);
       if (totalStock <= 0) continue;
-
-      // Requirement 2: Exclude products if their category has been deactivated
-      const category = this.categories.get(prod.categoryId);
-      if (category && category.isActive === false) continue;
 
       // Price filtering
       if (filter?.minPrice !== undefined || filter?.maxPrice !== undefined) {
@@ -1227,15 +1231,38 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   // ------------------- CART REPRICING ENGINE -------------------
   public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
+    return this.priceCart(rawItems);
+  }
+
+  private isProductPublished(product: ProductRecord): boolean {
+    return product.moderationStatus === ProductModerationStatus.APPROVED && product.isActive &&
+      this.sellerProfiles.get(product.sellerId)?.verificationStatus === VerificationStatus.APPROVED &&
+      this.categories.get(product.categoryId)?.isActive !== false;
+  }
+
+  private priceCart(rawItems: { variantId: string; quantity: number }[]): RepricedCart {
     const repricedItems: RepricedCartItem[] = [];
     const validationErrors: string[] = [];
     let subtotal = 0;
     let totalTaxAmount = 0;
 
-    // Track shipping by seller
-    const sellerShippingGroups = new Map<string, { method: ShippingMethod; charge: number; itemsSubtotal: number }>();
-
+    const quantities = new Map<string, number>();
     for (const item of rawItems) {
+      if (!item || typeof item.variantId !== "string" || !item.variantId.trim() ||
+        !Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+        validationErrors.push("Each item requires a variant and a positive whole quantity.");
+        continue;
+      }
+      const quantity = (quantities.get(item.variantId) ?? 0) + item.quantity;
+      if (!Number.isSafeInteger(quantity)) {
+        validationErrors.push("The requested quantity is too large.");
+        continue;
+      }
+      quantities.set(item.variantId, quantity);
+    }
+
+    for (const [variantId, quantity] of quantities) {
+      const item = { variantId, quantity };
       const variant = this.variants.get(item.variantId);
       if (!variant) {
         validationErrors.push(`Item variant ID '${item.variantId}' is no longer available.`);
@@ -1243,7 +1270,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
 
       const product = this.products.get(variant.productId);
-      if (!product || product.moderationStatus !== ProductModerationStatus.APPROVED || !product.isActive) {
+      if (!product || !this.isProductPublished(product)) {
         validationErrors.push(`Product '${product?.title || item.variantId}' is currently unavailable.`);
         continue;
       }
@@ -1287,23 +1314,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       const itemTaxAmount = Math.round(lineTotal * appliedTaxRate);
       totalTaxAmount += itemTaxAmount;
 
-      // Shipping track
       const shippingMethod = product.shippingMethod || ShippingMethod.PLATFORM_STANDARD;
       const sellerDeliveryCharge = product.sellerDeliveryCharge || 0;
-
-      if (!sellerShippingGroups.has(product.sellerId)) {
-        sellerShippingGroups.set(product.sellerId, {
-          method: shippingMethod,
-          charge: sellerDeliveryCharge,
-          itemsSubtotal: lineTotal,
-        });
-      } else {
-        const group = sellerShippingGroups.get(product.sellerId)!;
-        group.itemsSubtotal += lineTotal;
-        if (shippingMethod === ShippingMethod.SELLER_MANAGED && sellerDeliveryCharge > group.charge) {
-          group.charge = sellerDeliveryCharge;
-        }
-      }
 
       repricedItems.push({
         variantId: variant.id,
@@ -1328,32 +1340,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       });
     }
 
-    // Shipping Fee Calculation (supporting mixed shipping modes)
-    let sellerManagedShippingFee = 0;
-    let standardItemsSubtotal = 0;
-    let hasStandardItems = false;
-
-    for (const item of repricedItems) {
-      if (item.shippingMethod === ShippingMethod.PLATFORM_STANDARD) {
-        standardItemsSubtotal += item.lineTotal;
-        hasStandardItems = true;
-      }
-    }
-
-    for (const [, group] of sellerShippingGroups.entries()) {
-      if (group.method === ShippingMethod.SELLER_MANAGED && group.charge > 0) {
-        sellerManagedShippingFee += group.charge;
-      }
-    }
-
-    let platformShippingFee = 0;
-    if (hasStandardItems) {
-      platformShippingFee = standardItemsSubtotal >= this.policyConfig.freeShippingThreshold
-        ? 0
-        : this.policyConfig.standardShippingFee;
-    }
-
-    const shippingFee = sellerManagedShippingFee + platformShippingFee;
+    const shippingFee = [...this.allocateShipping(repricedItems).values()]
+      .reduce((sum, fee) => sum + fee.managedPaise + fee.platformPaise, 0) / 100;
     const totalAmount = subtotal + totalTaxAmount + shippingFee;
 
     return {
@@ -1368,6 +1356,31 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     };
   }
 
+  private allocateShipping(items: RepricedCartItem[]) {
+    const fees = new Map<string, { managedPaise: number; platformPaise: number }>();
+    const platformSellers = new Set<string>();
+    let platformSubtotal = 0;
+    for (const item of items) {
+      const seller = fees.get(item.sellerId) ?? { managedPaise: 0, platformPaise: 0 };
+      if (item.shippingMethod === ShippingMethod.SELLER_MANAGED) {
+        seller.managedPaise = Math.max(seller.managedPaise, Math.round((item.sellerDeliveryCharge ?? 0) * 100));
+      } else {
+        platformSellers.add(item.sellerId);
+        platformSubtotal += item.lineTotal;
+      }
+      fees.set(item.sellerId, seller);
+    }
+    if (platformSellers.size && platformSubtotal < this.policyConfig.freeShippingThreshold) {
+      const platformPaise = Math.round(this.policyConfig.standardShippingFee * 100);
+      const base = Math.floor(platformPaise / platformSellers.size);
+      let remainder = platformPaise % platformSellers.size;
+      for (const sellerId of platformSellers) {
+        fees.get(sellerId)!.platformPaise = base + (remainder-- > 0 ? 1 : 0);
+      }
+    }
+    return fees;
+  }
+
   // ------------------- CHECKOUT & ORDER SPLITTING -------------------
   public async createCustomerOrder(
     customerId: string,
@@ -1376,28 +1389,16 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     shippingAddress: OrderAddress,
     initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID
   ): Promise<CustomerOrderRecord> {
-    // 1. Authoritative Repricing & Stock Verification
-    const repriced = await this.repriceCart(rawItems);
+    // Reprice against the inventory and approved catalogue.
+    const repriced = this.priceCart(rawItems);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
     }
 
-    // 2. Transactional Stock Reservation
-    for (const item of repriced.items) {
-      const v = this.variants.get(item.variantId)!;
-      if (v.availableStock < item.quantity) {
-        throw new Error(`Inventory race: Variant '${v.sku}' ran out of stock.`);
-      }
-      v.availableStock -= item.quantity;
-      if (initialPaymentStatus === OrderPaymentStatus.PENDING) {
-        v.reservedStock += item.quantity;
-      }
-    }
-
     const parentOrderId = crypto.randomUUID();
-    const orderNumber = `VA-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
+    const orderNumber = `VA-${parentOrderId.replaceAll("-", "").slice(0, 16).toUpperCase()}`;
 
-    // 3. Group by Seller to generate Fulfillment Sub-Orders
+    // Split the order by seller.
     const sellerGroups = new Map<string, RepricedCartItem[]>();
     for (const item of repriced.items) {
       const list = sellerGroups.get(item.sellerId) || [];
@@ -1405,7 +1406,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       sellerGroups.set(item.sellerId, list);
     }
 
+    const shippingBySeller = this.allocateShipping(repriced.items);
     const subOrdersList: FulfilmentSubOrderRecord[] = [];
+    const ledgerEntries: SettlementLedgerRecord[] = [];
     let subOrderIndex = 1;
 
     for (const [sellerId, items] of sellerGroups.entries()) {
@@ -1413,14 +1416,11 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       const subOrderNumber = `${orderNumber}-S${subOrderIndex++}`;
       const subtotal = items.reduce((sum, it) => sum + it.lineTotal, 0);
       const subOrderTax = items.reduce((sum, it) => sum + (it.itemTaxAmount || 0), 0);
-      const isSellerManaged = items.some((it) => it.shippingMethod === ShippingMethod.SELLER_MANAGED);
-      const subOrderShipping = isSellerManaged
-        ? Math.max(...items.map((it) => it.sellerDeliveryCharge || 0))
-        : (repriced.shippingFee > 0 ? Math.round(repriced.shippingFee / sellerGroups.size) : 0);
-
-      const commissionRate = this.policyConfig.standardCommissionRate; // Configurable platform commission rate
+      const shipping = shippingBySeller.get(sellerId)!;
+      const subOrderShipping = (shipping.managedPaise + shipping.platformPaise) / 100;
+      const commissionRate = this.policyConfig.standardCommissionRate;
       const commissionAmount = Math.round(subtotal * commissionRate);
-      const shippingReimbursement = isSellerManaged ? subOrderShipping : 0;
+      const shippingReimbursement = shipping.managedPaise / 100;
       const netSellerAmount = subtotal - commissionAmount + shippingReimbursement;
 
       const orderItems: OrderItemRecord[] = items.map((it) => ({
@@ -1461,18 +1461,17 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         updatedAt: new Date(),
       };
 
-      this.subOrders.set(subOrderId, subOrder);
       subOrdersList.push(subOrder);
 
       // Record accrual in seller settlement ledger only if payment is confirmed
       if (initialPaymentStatus === OrderPaymentStatus.PAID) {
-        await this.recordLedgerEntry({
+        ledgerEntries.push({
           id: crypto.randomUUID(),
           sellerId,
           subOrderId,
           entryType: LedgerEntryType.SALE_CREDIT,
           amount: netSellerAmount,
-          balanceAfter: (await this.getSellerBalance(sellerId)) + netSellerAmount,
+          balanceAfter: this.calculateSellerBalance(sellerId) + netSellerAmount,
           referenceNote: `Net settlement for order ${subOrderNumber} (Subtotal ₹${subtotal} - ${commissionRate * 100}% commission ₹${commissionAmount})`,
           status: LedgerStatus.ACCRUED,
           createdAt: new Date(),
@@ -1495,6 +1494,17 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       updatedAt: new Date(),
     };
 
+    // Apply the validated sale and its inventory updates without yielding.
+    for (const item of repriced.items) {
+      const v = this.variants.get(item.variantId)!;
+      v.availableStock -= item.quantity;
+      if (initialPaymentStatus === OrderPaymentStatus.PENDING) {
+        v.reservedStock += item.quantity;
+      }
+    }
+
+    for (const subOrder of subOrdersList) this.subOrders.set(subOrder.id, subOrder);
+    for (const entry of ledgerEntries) this.appendLedgerEntry(entry);
     this.orders.set(parentOrderId, customerOrder);
     return customerOrder;
   }
@@ -1524,6 +1534,10 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       return { order: { ...order }, isDuplicate: true };
     }
 
+    if (order.paymentStatus !== OrderPaymentStatus.PENDING) {
+      throw new OrderStateError("Only a pending order can be confirmed. Review the transaction before retrying.");
+    }
+
     order.paymentStatus = OrderPaymentStatus.PAID;
     order.updatedAt = new Date();
 
@@ -1539,13 +1553,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
     // 2. Accrue seller settlements
     for (const sub of order.subOrders) {
-      await this.recordLedgerEntry({
+      this.appendLedgerEntry({
         id: crypto.randomUUID(),
         sellerId: sub.sellerId,
         subOrderId: sub.id,
         entryType: LedgerEntryType.SALE_CREDIT,
         amount: sub.netSellerAmount,
-        balanceAfter: (await this.getSellerBalance(sub.sellerId)) + sub.netSellerAmount,
+        balanceAfter: this.calculateSellerBalance(sub.sellerId) + sub.netSellerAmount,
         referenceNote: `Net settlement for verified order ${sub.subOrderNumber} (Subtotal ₹${sub.subtotal} - ${sub.commissionRate * 100}% commission ₹${sub.commissionAmount})`,
         status: LedgerStatus.ACCRUED,
         createdAt: new Date(),
@@ -1589,8 +1603,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
     }
 
-    if (order.paymentStatus === OrderPaymentStatus.PAID) {
-      return { ...order }; // Cannot fail a paid order
+    if (order.paymentStatus !== OrderPaymentStatus.PENDING) {
+      return { ...order };
     }
 
     order.paymentStatus = OrderPaymentStatus.FAILED;
@@ -1660,11 +1674,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return sub ? { ...sub } : null;
   }
 
-  public async listSellerSubOrders(sellerId: string): Promise<FulfilmentSubOrderRecord[]> {
-    const list: FulfilmentSubOrderRecord[] = [];
+  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string })[]> {
+    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string })[] = [];
     for (const sub of this.subOrders.values()) {
       if (sub.sellerId === sellerId) {
-        list.push({ ...sub });
+        const order = this.orders.get(sub.parentOrderId);
+        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber });
       }
     }
     return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -1678,6 +1693,14 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   ): Promise<void> {
     const sub = this.subOrders.get(subOrderId);
     if (!sub) throw new Error("Sub-order not found.");
+    const order = this.orders.get(sub.parentOrderId);
+    if (order?.paymentStatus !== OrderPaymentStatus.PAID) {
+      throw new OrderStateError("Fulfillment requires a confirmed payment.");
+    }
+    if (sub.status === status) return;
+    if (!fulfillmentTransitions[sub.status]?.includes(status)) {
+      throw new OrderStateError(`Cannot move fulfillment from ${sub.status} to ${status}.`);
+    }
     sub.status = status;
     if (carrierName) sub.carrierName = carrierName;
     if (trackingNumber) sub.trackingNumber = trackingNumber;
@@ -1692,30 +1715,23 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   ): Promise<FulfilmentSubOrderRecord> {
     const sub = this.subOrders.get(subOrderId);
     if (!sub) throw new Error("Sub-order not found.");
-    if (sub.status === FulfilmentStatus.CANCELLED) {
-      throw new Error("Sub-order is already cancelled.");
+    if (![FulfilmentStatus.PLACED, FulfilmentStatus.PROCESSING].includes(sub.status)) {
+      throw new OrderStateError("Only orders awaiting dispatch can be cancelled.");
     }
-    if (sub.status === FulfilmentStatus.DELIVERED) {
-      throw new Error("Delivered sub-orders cannot be directly cancelled. Returns process must be initiated.");
+    if (this.orders.get(sub.parentOrderId)?.paymentStatus !== OrderPaymentStatus.PAID) {
+      throw new OrderStateError("Only paid orders can use seller cancellation.");
     }
 
     sub.status = FulfilmentStatus.CANCELLED;
     sub.updatedAt = new Date();
 
-    // 1. Restore reserved/available inventory
     for (const item of sub.items) {
-      const v = this.variants.get(item.variantId);
-      if (v) {
-        v.availableStock += item.quantity;
-        if (v.reservedStock >= item.quantity) {
-          v.reservedStock -= item.quantity;
-        }
-      }
+      const variant = this.variants.get(item.variantId)!;
+      variant.availableStock += item.quantity;
     }
 
-    // 2. Reverse seller accrual in settlement ledger
-    const balanceBefore = await this.getSellerBalance(sub.sellerId);
-    await this.recordLedgerEntry({
+    const balanceBefore = this.calculateSellerBalance(sub.sellerId);
+    this.appendLedgerEntry({
       id: crypto.randomUUID(),
       sellerId: sub.sellerId,
       subOrderId,
@@ -1736,7 +1752,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     adminUserId: string,
     bankReference: string
   ): Promise<SettlementLedgerRecord> {
-    const currentBalance = await this.getSellerBalance(sellerId);
+    const currentBalance = this.calculateSellerBalance(sellerId);
     if (amount <= 0) throw new Error("Payout amount must be a positive number.");
     if (amount > currentBalance) {
       throw new Error(`Insufficient accrued balance (₹${currentBalance}) for requested payout of ₹${amount}.`);
@@ -1754,18 +1770,26 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       createdAt: new Date(),
     };
 
-    await this.recordLedgerEntry(entry);
+    this.appendLedgerEntry(entry);
     return entry;
   }
 
   // ------------------- SETTLEMENT LEDGER -------------------
   public async recordLedgerEntry(entry: SettlementLedgerRecord): Promise<void> {
+    this.appendLedgerEntry(entry);
+  }
+
+  private appendLedgerEntry(entry: SettlementLedgerRecord): void {
     const list = this.settlementLedgers.get(entry.sellerId) || [];
     list.push(entry);
     this.settlementLedgers.set(entry.sellerId, list);
   }
 
   public async getSellerBalance(sellerId: string): Promise<number> {
+    return this.calculateSellerBalance(sellerId);
+  }
+
+  private calculateSellerBalance(sellerId: string): number {
     const list = this.settlementLedgers.get(sellerId) || [];
     return list.reduce((bal, e) => {
       if (e.entryType === LedgerEntryType.SALE_CREDIT) return bal + e.amount;

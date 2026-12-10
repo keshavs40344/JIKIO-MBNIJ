@@ -868,7 +868,7 @@
             </div>
 
             <div class="summary-line">
-              <span>Estimated GST <span class="tax-info-tooltip" title="Calculated at the standard marketplace configured tax rate (5%) on merchandise." aria-label="Tax policy information">ℹ</span></span>
+              <span>Estimated GST <span class="tax-info-tooltip" title="Calculated from the approved tax configuration for each item." aria-label="Tax policy information">ℹ</span></span>
               <span id="cart-tax-val">₹0</span>
             </div>
 
@@ -953,10 +953,11 @@
             </div>
 
             <div class="checkout-section-block">
-              <h3 class="checkout-section-title">2. Payment Method</h3>
-              <p id="checkout-availability" role="status"></p>
+              <h3 class="checkout-section-title">2. Payment</h3>
+              <p id="checkout-availability" role="status">Checking checkout availability…</p>
             </div>
-            <button type="submit" class="btn btn-gold btn-lg w-100" id="btn-place-order">
+
+            <button type="submit" class="btn btn-gold btn-lg w-100" id="btn-place-order" disabled>
               Place demo order
             </button>
           </form>
@@ -973,7 +974,7 @@
               <span id="chk-subtotal-val">₹0</span>
             </div>
             <div class="summary-line">
-              <span>Estimated GST <span class="tax-info-tooltip" title="Calculated at the standard marketplace configured tax rate (5%) on merchandise." aria-label="Tax policy information">ℹ</span></span>
+              <span>Estimated GST <span class="tax-info-tooltip" title="Calculated from the approved tax configuration for each item." aria-label="Tax policy information">ℹ</span></span>
               <span id="chk-tax-val">₹0</span>
             </div>
             <div class="summary-line">
@@ -991,9 +992,9 @@
       <!-- Order Confirmation Screen (Hidden until order completes) -->
       <div class="order-confirmation-card" id="order-success-screen" style="display: none;">
         <div class="success-icon">✓</div>
-        <h2>Demo order recorded</h2>
+        <h2>Demo order placed</h2>
         <p class="order-success-lead">
-          You can track this test order in your account. No payment was collected.
+          You can track this simulated order in your account. No money was charged.
         </p>
         <div class="order-id-box">
           <span>Order Reference ID:</span>
@@ -1181,9 +1182,9 @@
               <tr>
                 <th>Sub-Order ID</th>
                 <th>Parent Order</th>
-                <th>Destination</th>
+                <th>Tracking</th>
                 <th>Status</th>
-                <th>Total Value</th>
+                <th>Seller amount</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -1254,10 +1255,12 @@
       <div id="seller-tab-settlements" class="seller-sub-tab" style="display: none;">
         <div class="settlement-overview-card">
           <div class="settle-metric">
-            <span class="metric-label">Current ledger balance</span><span class="metric-val" id="seller-balance-settled"></span>
+            <span class="metric-label">Current seller balance</span>
+            <span class="metric-val" id="seller-current-balance">—</span>
           </div>
         </div>
-        <h3 style="margin-top: 30px;">Double-Entry Ledger Transactions</h3>
+
+        <h3 style="margin-top: 30px;">Seller ledger</h3>
         <div class="table-responsive">
           <table class="data-table">
             <thead>
