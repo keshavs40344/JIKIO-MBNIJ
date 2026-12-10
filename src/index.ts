@@ -29,7 +29,7 @@ const app = createApp({ repo, catalogueService });
 
 app.listen(PORT, () => {
   console.log(`================================================================`);
-  console.log(`  VESPERA ATELIER — FASHION MARKETPLACE ENGINE ACTIVE`);
+  console.log(`  JIKIO — MARKETPLACE ENGINE ACTIVE`);
   console.log(`  Storefront & Portals: http://localhost:${PORT}`);
   console.log(`  API Base URL:         http://localhost:${PORT}/api/v1`);
   console.log(`  Health Check:         http://localhost:${PORT}/api/v1/health`);
