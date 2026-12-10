@@ -484,8 +484,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/auth/customer/register", customerRegisterLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password, phone } = req.body;
-      if (!email || !password) {
+      const { email: rawEmail, password, phone } = req.body ?? {};
+      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+      if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== "string" || !password || (phone != null && typeof phone !== "string")) {
         res.status(400).json({ success: false, error: { message: "Email and password are required." } });
         return;
       }
@@ -527,8 +528,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.post("/api/v1/auth/customer/login", customerLoginLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password } = req.body;
-      const user = await repo.findUserByEmail(email || "");
+      const { email: rawEmail, password } = req.body ?? {};
+      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+      if (!email || email.length > 254 || typeof password !== "string" || !password) {
+        res.status(401).json({ success: false, error: { message: "Invalid email or password." } });
+        return;
+      }
+      const user = await repo.findUserByEmail(email);
 
       if (!user || !(await PasswordService.verify(password || "", user.passwordHash))) {
         await auditLogger.logSecurityEvent({
