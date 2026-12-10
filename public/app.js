@@ -1813,14 +1813,14 @@ async function renderProductDetailPage(slug) {
   const relatedSection = document.getElementById('pdp-related-section');
 
   try {
-    const res = await fetch(`/api/v1/products/${slug}`);
+    const res = await fetch(`/api/v1/products/${encodeURIComponent(slug)}`);
     const json = await res.json();
 
     if (!json.success || !json.data) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
       if (notFoundState) notFoundState.style.display = 'block';
-      document.title = 'Garment Not Found — ICM Madhubani';
+      document.title = 'Product Not Found — JIKIO';
       return;
     }
 
@@ -1830,16 +1830,17 @@ async function renderProductDetailPage(slug) {
 
     const item = json.data;
     const prod = item.product;
-    const variants = item.variants;
+    const variants = Array.isArray(item.variants) ? item.variants : [];
     state.activePdpProduct = prod;
     state.activePdpVariants = variants;
-    state.selectedVariant = variants[0] || null;
+    state.selectedVariant = variants.find(v => v.availableStock > 0) || variants[0] || null;
     state.pdpQuantity = 1;
+    document.getElementById("pdp-qty-val").textContent = "1";
 
     // Track in recently viewed
     trackRecentlyViewed(prod.id);
 
-    document.title = `${prod.title} — ICM Madhubani Handcrafted Luxury`;
+    document.title = `${prod.title} — JIKIO`;
 
     // Hierarchical Breadcrumbs
     const breadcrumbsNav = document.getElementById('pdp-breadcrumbs');
@@ -1848,29 +1849,29 @@ async function renderProductDetailPage(slug) {
       const sub = cat?.subcategories?.find((s) => s.id === prod.subcategoryId || s.slug === prod.subcategoryId);
       let bHtml = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a>`;
       if (cat) {
-        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${cat.name}</a>`;
+        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${escapeHtml(cat.name)}</a>`;
         if (sub) {
-          bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
+          bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${escapeHtml(sub.name)}</a>`;
         }
       }
-      bHtml += ` <span>/</span> <span class="current">${prod.title}</span>`;
+      bHtml += ` <span>/</span> <span class="current">${escapeHtml(prod.title)}</span>`;
       breadcrumbsNav.innerHTML = bHtml;
     }
 
     // Gallery & Weave Inspection Zoom
     const mainImg = document.getElementById('pdp-main-img');
     const thumbStrip = document.getElementById('pdp-thumbnails');
-    if (mainImg && prod.images.length) {
-      mainImg.src = prod.images[0];
+    if (mainImg) {
+      mainImg.src = safeMediaUrl(prod.images?.[0] || "/assets/campaigns/campaign-sarees.jpg");
       mainImg.alt = prod.title;
     }
     if (thumbStrip) {
-      thumbStrip.innerHTML = prod.images
+      thumbStrip.innerHTML = (prod.images || [])
         .map(
           (img, idx) => `
-        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-jikio-dynamic="switchPdpImage" data-jikio-arg="${escapeHtml(String(img))}">
-          <img src="${img}" alt="${prod.title} thumbnail">
-        </div>
+        <button type="button" class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-jikio-dynamic="switchPdpImage" data-jikio-arg="${escapeHtml(String(img))}">
+          <img src="${safeMediaUrl(img)}" alt="${escapeHtml(prod.title)} thumbnail">
+        </button>
       `
         )
         .join('');
@@ -1909,7 +1910,7 @@ async function renderProductDetailPage(slug) {
 
 function switchPdpImage(src, thumbEl) {
   const mainImg = document.getElementById('pdp-main-img');
-  if (mainImg) mainImg.src = src;
+  if (mainImg) mainImg.src = safeMediaUrl(src);
   document.querySelectorAll('.pdp-thumb').forEach((el) => el.classList.remove('active'));
   if (thumbEl) thumbEl.classList.add('active');
 }
@@ -1936,7 +1937,13 @@ function initPdpZoom() {
 function renderPdpVariants() {
   const variants = state.activePdpVariants;
   const current = state.selectedVariant;
-  if (!variants.length || !current) return;
+  if (!variants.length || !current) {
+    for (const id of ["pdp-btn-add-bag", "pdp-btn-buy-now"]) { const el = document.getElementById(id); if (el) el.disabled = true; }
+    document.getElementById("pdp-stock-text").textContent = "Unavailable";
+    return;
+  }
+  state.pdpQuantity = Math.max(1, Math.min(state.pdpQuantity || 1, current.availableStock || 1));
+  document.getElementById("pdp-qty-val").textContent = state.pdpQuantity;
 
   // Colors
   const colorsSection = document.getElementById('pdp-colors-section');
@@ -1958,9 +1965,9 @@ function renderPdpVariants() {
       .map(
         (v) => `
       <button class="color-swatch-btn ${v.colorHex === current.colorHex ? 'active' : ''}" 
-        style="background: ${v.colorHex};" 
-        title="${v.colorName}"
-        aria-label="${v.colorName}"
+        style="background: ${/^#[0-9a-f]{6}$/i.test(v.colorHex) ? v.colorHex : "#ddd"};" 
+        title="${escapeHtml(String(v.colorName || ""))}"
+        aria-label="${escapeHtml(String(v.colorName || ""))}"
         data-jikio-dynamic="selectPdpColor" data-jikio-arg="${escapeHtml(String(v.colorHex))}">
       </button>
     `
@@ -1988,9 +1995,9 @@ function renderPdpVariants() {
         return `
         <button type="button" class="size-pill-btn ${isSelected ? 'active' : ''} ${isOutOfStock ? 'disabled' : ''}"
           ${isOutOfStock ? 'disabled' : ''}
-          aria-label="${v.sizeName} ${isOutOfStock ? '(Out of stock)' : ''}"
+          aria-label="${escapeHtml(String(v.sizeName || v.size || ""))} ${isOutOfStock ? '(Out of stock)' : ''}"
           data-jikio-dynamic="selectPdpVariant" data-jikio-arg="${escapeHtml(String(v.id))}">
-          ${v.sizeName}
+          ${escapeHtml(String(v.sizeName || v.size || ""))}
         </button>
       `;
       })
@@ -2003,10 +2010,10 @@ function renderPdpVariants() {
   const discountEl = document.getElementById('pdp-discount');
 
   if (priceEl) priceEl.textContent = `₹${current.price.toLocaleString('en-IN')}`;
-  if (mrpEl) mrpEl.textContent = `₹${current.mrp.toLocaleString('en-IN')}`;
+  if (mrpEl) mrpEl.textContent = current.mrp > current.price ? formatPrice(current.mrp) : "";
   if (discountEl) {
     const pct = Math.round(((current.mrp - current.price) / current.mrp) * 100);
-    discountEl.textContent = `${pct}% OFF`;
+    discountEl.textContent = Number.isFinite(pct) && pct > 0 ? `${pct}% OFF` : "";
   }
 
   // Stock Status Indicator
@@ -2075,7 +2082,7 @@ function decrementPdpQty() {
 let isPdpAddingToBag = false;
 
 async function handlePdpAddToBag() {
-  if (isPdpAddingToBag || !state.selectedVariant) return;
+  if (isPdpAddingToBag || !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity) return;
   const btn = document.getElementById('pdp-btn-add-bag');
   try {
     isPdpAddingToBag = true;
@@ -2091,14 +2098,14 @@ async function handlePdpAddToBag() {
   } finally {
     isPdpAddingToBag = false;
     if (btn) {
-      btn.disabled = false;
+      btn.disabled = !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity;
       btn.style.opacity = '1';
     }
   }
 }
 
 async function handlePdpBuyNow() {
-  if (isPdpAddingToBag || !state.selectedVariant) return;
+  if (isPdpAddingToBag || !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity) return;
   const btn = document.getElementById('pdp-btn-buy-now');
   try {
     isPdpAddingToBag = true;
@@ -2114,7 +2121,7 @@ async function handlePdpBuyNow() {
   } finally {
     isPdpAddingToBag = false;
     if (btn) {
-      btn.disabled = false;
+      btn.disabled = !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity;
       btn.style.opacity = '1';
     }
   }
