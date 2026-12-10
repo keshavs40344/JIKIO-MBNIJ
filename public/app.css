@@ -7646,3 +7646,23 @@ a.btn.w-100 {
 :where(.btn,.tab-btn):disabled { opacity: .55; cursor: not-allowed; }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) { .product-card-media img { transition: transform 240ms ease; } .product-card:hover .product-card-media img { transform: scale(1.025); } }
 @media (max-width:600px) { .portal-auth-card { padding: 20px 16px; } .checkout-auth-banner { padding: 14px; } .cart-item-actions { gap: 6px; } .order-card-header { flex-wrap: wrap; gap: 12px; } .summary-line { gap: 12px; } .summary-line > span { min-width: 0; overflow-wrap: anywhere; } .summary-line > strong { flex-shrink: 0; } }
+
+/* Mobile commerce layout: single-column checkout and contained portal tables */
+@media (max-width: 768px) {
+  .cart-layout-grid, .checkout-layout-grid { grid-template-columns: minmax(0,1fr) !important; gap: 20px; }
+  .cart-layout-grid > *, .checkout-layout-grid > * { min-width: 0; max-width: 100%; }
+  .cart-summary-col { position: static; width: 100%; }
+  .form-grid-2 { grid-template-columns: minmax(0,1fr); }
+  .mobile-drawer { max-width: min(360px, 92vw); height: 100dvh; }
+  .mobile-drawer-scrollable { overscroll-behavior: contain; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .mobile-drawer :where(a,button) { min-height: 44px; }
+  #catalog-toolbar.mobile-open { max-width: 100%; padding: 14px; border: 1px solid var(--jikio-line); border-radius: 8px; }
+  #catalog-toolbar :where(select,input,button) { max-width: 100%; min-height: 44px; }
+  :where(#view-seller,#view-admin) .table-responsive { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+  :where(#view-seller,#view-admin) .table-responsive table { min-width: 640px; }
+  :where(#view-seller,#view-admin) .tab-btn { white-space: normal; }
+  #btn-place-order { width: 100%; min-height: 48px; }
+  .discovery-tabs-scroll { justify-content: flex-start; }
+  .discovery-tab { min-height: 44px; }
+}
+@media (max-width: 360px) { .brand-link .brand-sub { display: none; } .header-main-row { gap: 4px; } .header-right-actions { gap: 0; } }
