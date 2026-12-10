@@ -32,7 +32,7 @@ export function bootstrapServerApplication(
   const rateLimitConfig = resolveRateLimitConfig(env);
   if (configSummary.isProduction && !rateLimitConfig.hasSharedStoreConfigured && !options?.integrationStoragePath) {
     console.warn(
-      "[SECURITY WARNING] InMemoryRateLimitStore is active in production without a distributed shared store (REDIS_URL / RATE_LIMIT_SHARED_STORE_URL). Cross-instance brute-force protection requires injecting a shared IRateLimitStore."
+      "[SECURITY WARNING] InMemoryRateLimitStore is active in production without a distributed shared store (RATE_LIMIT_REDIS_REST_URL / RATE_LIMIT_REDIS_REST_TOKEN). Cross-instance brute-force protection requires injecting a shared IRateLimitStore."
     );
   }
 
@@ -77,7 +77,10 @@ const currentModulePath = path.resolve(fileURLToPath(import.meta.url));
 const entryArgPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
 
 if (entryArgPath === currentModulePath && !isTestRuntime) {
-  const PORT = process.env.PORT || 3000;
+  const PORT = Number(process.env.PORT ?? "3000");
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error("PORT must be an integer between 1 and 65535.");
+  }
   const { app, repo, backend, configSummary } = bootstrapServerApplication(process.env);
 
   (async () => {
@@ -88,7 +91,7 @@ if (entryArgPath === currentModulePath && !isTestRuntime) {
 
     const server = app.listen(PORT, () => {
       console.log("================================================================");
-      console.log("  VESPERA ATELIER ? FASHION MARKETPLACE ENGINE ACTIVE");
+      console.log("  JIKIO MARKETPLACE ENGINE ACTIVE");
       console.log(`  Environment:          ${configSummary.environment}`);
       console.log(`  Persistence Backend:  ${backend === "postgres" ? "PostgreSQL (Prisma)" : "In-Memory (Dev Only)"}`);
       console.log(`  Storefront & Portals: http://localhost:${PORT}`);
@@ -103,12 +106,16 @@ if (entryArgPath === currentModulePath && !isTestRuntime) {
     server.headersTimeout = 15_000;
     server.keepAliveTimeout = 5_000;
 
+    let shuttingDown = false;
     const shutdown = (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       console.log(`[SHUTDOWN] Received ${signal}. Closing HTTP server gracefully...`);
       server.close(async (err) => {
         try {
           await repo.disconnect?.();
         } catch (disconnectErr: any) {
+          process.exitCode = 1;
           console.error(
             "[SHUTDOWN] Error disconnecting repository:",
             redactDatabaseCredentials(disconnectErr?.message || String(disconnectErr))
@@ -118,7 +125,7 @@ if (entryArgPath === currentModulePath && !isTestRuntime) {
           console.error("[SHUTDOWN] Error during server close:", err.message);
           process.exit(1);
         }
-        process.exit(0);
+        process.exit(process.exitCode || 0);
       });
       setTimeout(() => process.exit(1), 10_000).unref();
     };
