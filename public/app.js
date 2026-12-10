@@ -39,11 +39,12 @@ async function quickAddSelectedQuickViewVariant() {
 // ==========================================================================
 // PHASE 3: CATALOG & PDP ENHANCEMENTS (Filters, Sizing & Modals)
 // ==========================================================================
-function toggleCatalogFilters() {
+function toggleCatalogFilters(forceState) {
   const toolbar = document.getElementById('catalog-toolbar');
   const btn = document.getElementById('btn-toggle-filters');
   if (!toolbar) return;
-  const isOpen = toolbar.classList.toggle('mobile-open');
+  const isOpen = typeof forceState === 'boolean' ? forceState : !toolbar.classList.contains('mobile-open');
+  toolbar.classList.toggle('mobile-open', isOpen);
   if (btn) {
     btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     btn.classList.toggle('active', isOpen);
@@ -4648,6 +4649,8 @@ function toggleMobileNav(forceState) {
   const shouldOpen = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('active');
   if (shouldOpen) {
     drawer.classList.add('active');
+    drawer.inert = false;
+    drawer.setAttribute('aria-hidden', 'false');
     if (backdrop) backdrop.classList.add('active');
     document.body.classList.add('nav-drawer-open');
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
@@ -4655,11 +4658,13 @@ function toggleMobileNav(forceState) {
     if (firstFocusable) firstFocusable.focus();
   } else {
     drawer.classList.remove('active');
+    drawer.inert = true;
+    drawer.setAttribute('aria-hidden', 'true');
     if (backdrop) backdrop.classList.remove('active');
     document.body.classList.remove('nav-drawer-open');
     if (toggleBtn) {
       toggleBtn.setAttribute('aria-expanded', 'false');
-      toggleBtn.focus();
+      if (toggleBtn.getClientRects().length) toggleBtn.focus();
     }
   }
 }
@@ -5213,3 +5218,23 @@ document.addEventListener("error", event => {
     img.src = "/assets/campaigns/campaign-sarees.jpg";
   }
 }, true);
+
+// Mobile navigation keyboard and breakpoint handling.
+document.addEventListener('keydown', (event) => {
+  const drawer = document.getElementById('mobile-drawer');
+  if (event.key === 'Escape' && document.getElementById('catalog-toolbar')?.classList.contains('mobile-open')) {
+    toggleCatalogFilters(false);
+    document.getElementById('btn-toggle-filters')?.focus();
+  }
+  if (event.key !== 'Tab' || !drawer?.classList.contains('active')) return;
+  const items = Array.from(drawer.querySelectorAll('a[href],button:not([disabled]),input:not([disabled])')).filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (!drawer.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+    event.preventDefault(); (event.shiftKey ? last : first).focus();
+  }
+});
+window.addEventListener('resize', () => {
+  const toggle = document.getElementById('mobile-menu-toggle');
+  if (toggle && !toggle.getClientRects().length && document.getElementById('mobile-drawer')?.classList.contains('active')) toggleMobileNav(false);
+});
