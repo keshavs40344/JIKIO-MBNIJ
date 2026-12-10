@@ -2299,7 +2299,9 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       if (!order) {
         throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
       }
-      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+      // Treat failure as a terminal state to avoid duplicate inventory release,
+      // status history and payment records on webhook retries.
+      if (order.paymentStatus === OrderPaymentStatus.PAID || order.paymentStatus === OrderPaymentStatus.FAILED) {
         return order;
       }
 
