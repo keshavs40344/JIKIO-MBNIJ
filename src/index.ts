@@ -1,3 +1,4 @@
+import { CatalogueService } from "./database/catalogue-service.js";
 import { createApp } from "./server/app.js";
 import { FoundationRepository } from "./database/repository.js";
 
@@ -8,7 +9,23 @@ if (process.env.NODE_ENV === "production") {
 const PORT = process.env.PORT || 3000;
 const repo = new FoundationRepository();
 if (process.env.JIKIO_ENABLE_DEMO_USERS === "true") repo.seedDemoUsers();
-const app = createApp({ repo });
+const databaseUrl = process.env.DATABASE_URL;
+let catalogueService: CatalogueService | undefined;
+if (databaseUrl) {
+  // Node's built-in fetch is not a PostgreSQL driver; load the installed pg driver.
+  const driverName = "pg";
+  const { Pool } = await import(driverName);
+  const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: 5000, max: 5 });
+  try {
+    await pool.query("SELECT 1 FROM jikio_marketplace_catalogue LIMIT 1");
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+  catalogueService = new CatalogueService({ query: (sql, values) => pool.query(sql, values) });
+  process.once("SIGTERM", () => { void pool.end().finally(() => process.exit(0)); });
+}
+const app = createApp({ repo, catalogueService });
 
 app.listen(PORT, () => {
   console.log(`================================================================`);
