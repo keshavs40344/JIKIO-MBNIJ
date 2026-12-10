@@ -2388,7 +2388,9 @@ function updateWishlistBadge() {
 // --------------------------------------------------------------------------
 // PAGE 8: SHOPPING BAG / CART (/cart)
 // --------------------------------------------------------------------------
+let cartRenderVersion = 0;
 async function renderCartPage() {
+  const version = ++cartRenderVersion;
   const container = document.getElementById('cart-items-container');
   const emptyState = document.getElementById('cart-empty-state');
   const contentGrid = document.getElementById('cart-content-grid');
@@ -2403,10 +2405,14 @@ async function renderCartPage() {
   if (contentGrid) contentGrid.style.display = 'grid';
 
   // Request Authoritative Repricing from Backend
+  if (container) container.setAttribute('aria-busy', 'true');
   const repriceData = await repriceCartOnBackend();
+  if (version !== cartRenderVersion) return;
+  if (container) container.setAttribute('aria-busy', 'false');
 
   if (!repriceData || !repriceData.items) {
-    if (container) container.innerHTML = '<p>Error loading cart details.</p>';
+    if (container) container.textContent = 'Unable to refresh cart prices. Please reload and try again.';
+    for (const id of ['cart-subtotal-val','cart-tax-val','cart-shipping-val','cart-total-val']) { const el = document.getElementById(id); if (el) el.textContent = '—'; }
     return;
   }
 
@@ -2417,7 +2423,7 @@ async function renderCartPage() {
         (item) => `
       <div class="cart-item-row">
         <div class="cart-item-thumb">
-          <img src="${safeMediaUrl(item.imageUrl || item.productImage, 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=300&q=80')}" alt="${escapeHtml(item.productTitle)}">
+          <img src="${safeMediaUrl(item.imageUrl || item.productImage)}" alt="${escapeHtml(item.productTitle)}">
         </div>
         <div class="cart-item-info">
           <h4 class="cart-item-title">${escapeHtml(item.productTitle)}</h4>
@@ -2425,7 +2431,7 @@ async function renderCartPage() {
           <span class="cart-item-meta">SKU: ${escapeHtml(item.sku)}</span>
           <div class="cart-item-actions">
             <div class="pdp-quantity-stepper">
-              <button data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity - 1))}">−</button>
+              <button type="button" aria-label="Decrease quantity" data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity - 1))}">−</button>
               <span>${item.quantity}</span>
               <button data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity + 1))}">+</button>
             </div>
@@ -2456,26 +2462,22 @@ async function renderCartPage() {
   // Shipping Progress
   const progressText = document.getElementById('shipping-progress-text');
   const progressFill = document.getElementById('shipping-progress-fill');
-  if (repriceData.subtotal >= 2999) {
-    if (progressText) progressText.textContent = '✓ You qualify for Complimentary Secure Express Delivery';
-    if (progressFill) progressFill.style.width = '100%';
-  } else {
-    const diff = 2999 - repriceData.subtotal;
-    if (progressText) progressText.textContent = `Add ₹${diff.toLocaleString('en-IN')} more for Complimentary Secure Delivery`;
-    if (progressFill) progressFill.style.width = `${Math.min(100, Math.round((repriceData.subtotal / 2999) * 100))}%`;
-  }
+  if (progressText) progressText.textContent = shipping === 0 ? 'No delivery charge in current estimate' : 'Delivery charge included in current estimate';
+  if (progressFill) progressFill.style.width = shipping === 0 ? '100%' : '0%';
 }
 
 async function repriceCartOnBackend() {
+  state.repricedCart = null;
   if (state.cart.length === 0) return null;
+  const snapshot = JSON.stringify(state.cart);
   try {
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: state.cart }),
+      body: JSON.stringify({ items: JSON.parse(snapshot) }),
     });
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success && Array.isArray(json.data?.items) && snapshot === JSON.stringify(state.cart)) {
       state.repricedCart = json.data;
       return json.data;
     }
@@ -2486,6 +2488,7 @@ async function repriceCartOnBackend() {
 }
 
 async function addVariantToCart(variantId, qty = 1) {
+  if (typeof variantId !== 'string' || !variantId || !Number.isSafeInteger(qty) || qty < 1) throw new Error('Invalid cart item');
   const existing = state.cart.find((i) => i.variantId === variantId);
   if (existing) {
     existing.quantity += qty;
@@ -2494,7 +2497,7 @@ async function addVariantToCart(variantId, qty = 1) {
   }
   localStorage.setItem('icm_cart', JSON.stringify(state.cart));
   updateCartBadge();
-  await repriceCartOnBackend();
+  if (!await repriceCartOnBackend()) throw new Error('Cart price could not be verified');
 }
 
 let isQuickAddingToBag = false;
@@ -2513,6 +2516,7 @@ async function quickAddProductToCart(variantId) {
 }
 
 async function updateCartItemQty(variantId, newQty) {
+  if (!Number.isSafeInteger(newQty)) return;
   if (newQty <= 0) {
     removeCartItem(variantId);
     return;
