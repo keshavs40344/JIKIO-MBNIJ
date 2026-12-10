@@ -2542,7 +2542,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     carrierName?: string,
     trackingNumber?: string
   ): Promise<void> {
-    const sub = await this.prisma.fulfilmentSubOrder.findUnique({ where: { id: subOrderId } });
+    await this.runSerializableTransaction(async (tx: any) => {
+    const sub = await tx.fulfilmentSubOrder.findUnique({ where: { id: subOrderId } });
     if (!sub) throw new Error("Sub-order not found.");
 
     assertFulfilmentTransition(sub.status as FulfilmentStatus, status);
@@ -2550,7 +2551,6 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const safeCarrier = carrierName ? String(carrierName).slice(0, 80) : sub.carrierName;
     const safeTracking = trackingNumber ? String(trackingNumber).slice(0, 80) : sub.trackingNumber;
 
-    await this.runTransaction(async (tx: any) => {
       await tx.fulfilmentSubOrder.update({
         where: { id: subOrderId },
         data: {
