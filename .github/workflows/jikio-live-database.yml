@@ -1,0 +1,21 @@
+name: JIKIO live database
+on:
+  push:
+    branches: [feat/open-source-platform-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  connectivity:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - name: Verify configured database
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "Database secret missing"; exit 1; }
+          export PGSSLMODE=require PGCONNECT_TIMEOUT=10
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM public.jikio_search_catalogue('');" >/dev/null
+          echo "JIKIO live catalogue query succeeded."
