@@ -2418,26 +2418,19 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const payload = { ...req.query, ...req.body };
       const verification = await paytmProvider.verifyCallback(payload);
 
-      if (!verification.isValid || verification.status === OrderPaymentStatus.FAILED) {
-        const orderNum = verification.orderNumber;
-        if (orderNum && orderNum !== "UNKNOWN") {
-          await repo.failOrderPayment(orderNum, verification.failureReason || "Transaction failed");
-          await auditLogger.logSecurityEvent({
-            actorId: "system_paytm_callback",
-            actorRole: UserRole.CUSTOMER,
-            action: "PAYMENT_TRANSACTION_FAILED",
-            targetType: "CustomerOrder",
-            targetId: orderNum,
-            clientIp: req.ip,
-            details: { reason: verification.failureReason },
-          });
-        }
-
-        res.status(400).json({
-          success: false,
-          error: { message: verification.failureReason || "Payment verification failed." },
-          data: { orderNumber: orderNum, status: OrderPaymentStatus.FAILED },
-        });
+      if (!verification.isValid) {
+        res.status(400).json({ success: false, error: { message: "Payment verification failed." } });
+        return;
+      }
+      if (verification.status !== OrderPaymentStatus.PAID) {
+        res.status(202).json({ success: true, data: { status: verification.status } });
+        return;
+      }
+      const order = await repo.findOrderByOrderNumber(verification.orderNumber);
+      if (!order || verification.currency !== "INR" ||
+          !Number.isFinite(verification.amount) ||
+          Math.round(verification.amount * 100) !== Math.round(Number(order.totalAmount) * 100)) {
+        res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
         return;
       }
 
@@ -2494,14 +2487,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       if (result.orderNumber && result.status === OrderPaymentStatus.PAID) {
         const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        if (existingOrder) {
-          await repo.confirmOrderPayment(result.orderNumber, result.transactionReference || "WEBHOOK_TXN", "paytm", req.body);
+        const amount = Number(req.body.TXNAMOUNT ?? req.body.amount);
+        if (!existingOrder || !result.transactionReference || req.body.CURRENCY !== "INR" ||
+            !Number.isFinite(amount) || Math.round(amount * 100) !== Math.round(Number(existingOrder.totalAmount) * 100)) {
+          res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+          return;
         }
-      } else if (result.orderNumber && result.status === OrderPaymentStatus.FAILED) {
-        const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        if (existingOrder) {
-          await repo.failOrderPayment(result.orderNumber, "Failed via webhook");
-        }
+        await repo.confirmOrderPayment(result.orderNumber, result.transactionReference, "paytm", req.body);
       }
 
       res.status(200).json({ success: true, message: result.message });
