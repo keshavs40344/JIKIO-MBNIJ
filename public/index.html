@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/storefront.css">
   <link rel="stylesheet" href="/reviews.css">
+  <link rel="stylesheet" href="/returns.css">
 </head>
 <body>
 
@@ -363,7 +364,7 @@
         <div class="drawer-links-stack">
           <a href="/account" onclick="toggleMobileNav(false)">Patron Profile &amp; Dashboard</a>
           <a href="/account/orders" onclick="toggleMobileNav(false)">Track Orders &amp; History</a>
-          <a href="/account/returns" onclick="toggleMobileNav(false)">Artisanal Exchanges &amp; Returns</a>
+          <a href="/account/returns" onclick="toggleMobileNav(false)">Returns</a>
           <a href="/wishlist" onclick="toggleMobileNav(false)">Saved Wishlist</a>
           <a href="/cart" onclick="toggleMobileNav(false)">Shopping Bag</a>
         </div>
@@ -1104,8 +1105,8 @@
 
           <a href="/account/returns" class="account-nav-tile">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-            <h4>Returns & Claims</h4>
-            <p>Check whether online return requests are available.</p>
+            <h4>Returns</h4>
+            <p>Track your requests and view responses.</p>
           </a>
         </div>
       </div>
@@ -1160,12 +1161,21 @@
   <main id="view-account-returns" class="page-view">
     <div class="section-wrapper page-container">
       <nav class="atelier-breadcrumbs">
-        <a href="/">Home</a> <span>/</span> <a href="/account">Account</a> <span>/</span> <span class="current">Returns & Claims</span>
+        <a href="/">Home</a> <span>/</span> <a href="/account">Account</a> <span>/</span> <span class="current">Returns</span>
       </nav>
 
-      <h1 class="page-main-title">Returns & Exchanges</h1>
-      <p class="page-main-desc">Online return requests are currently unavailable.</p>
-      <a href="/account/orders" class="btn btn-outline-gold">View my orders</a>
+      <section class="returns-panel" aria-labelledby="customer-returns-title" data-return-list="customer">
+        <div class="return-list-header">
+          <h1 id="customer-returns-title" tabindex="-1">Your returns</h1>
+          <a href="/account/orders" class="btn btn-outline-dark btn-sm">View orders</a>
+        </div>
+        <p class="return-list-message" role="status"></p>
+        <div class="return-list-rows"></div>
+        <div class="return-list-pages" hidden>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="prev">Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="next">Next</button>
+        </div>
+      </section>
     </div>
     <div id="footer-returns-container"></div>
   </main>
@@ -1329,6 +1339,7 @@
         <div class="portal-nav-tabs">
           <button class="tab-btn active" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('orders')">Orders</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('returns')">Returns</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('reviews')">Reviews</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('categories')">Taxonomy &amp; Merchandising</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('sellers')">Seller Verification</button>
@@ -1357,6 +1368,25 @@
         <div class="review-queue-actions" id="review-queue-pagination" hidden>
           <button type="button" class="btn btn-outline-dark btn-sm" id="review-queue-prev">Previous</button>
           <button type="button" class="btn btn-outline-dark btn-sm" id="review-queue-next">Next</button>
+        </div>
+      </section>
+      <section id="admin-tab-returns" class="admin-sub-tab returns-panel" style="display:none" aria-labelledby="owner-returns-title" data-return-list="admin">
+        <div class="return-list-header">
+          <h2 id="owner-returns-title">Return requests</h2>
+          <label>Status
+            <select id="return-queue-filter">
+              <option value="REQUESTED">Pending review</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Declined</option>
+              <option value="ALL">All requests</option>
+            </select>
+          </label>
+        </div>
+        <p class="return-list-message" role="status"></p>
+        <div class="return-list-rows"></div>
+        <div class="return-list-pages" hidden>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="prev">Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="next">Next</button>
         </div>
       </section>
       <!-- Admin Tab 1: Product Moderation -->
@@ -2095,7 +2125,7 @@
           <li><a href="/cart">View Shopping Bag</a></li>
           <li><a href="/wishlist">Saved Heirlooms</a></li>
           <li><a href="/account/orders">Track Shipment</a></li>
-          <li><a href="/account/returns">Returns & Exchanges</a></li>
+          <li><a href="/account/returns">Returns</a></li>
         </ul>
       </div>
     </div>
@@ -2130,6 +2160,7 @@
 
   <script src="/storefront.js"></script>
   <script src="/reviews.js"></script>
+  <script src="/returns.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -6,6 +6,16 @@ export interface IAuditRepository {
   queryEvents(filter: { actorId?: string; action?: string; limit?: number }): Promise<SecurityAuditEventRecord[]>;
 }
 
+interface SecurityEventInput {
+  actorId: string | null;
+  actorRole: UserRole | string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  clientIp?: string;
+  details?: Record<string, unknown>;
+}
+
 // Sensitive keys that must NEVER be written to audit logs
 const SENSITIVE_PATTERNS = [
   /password/i,
@@ -65,19 +75,8 @@ export class AuditLogger {
     return crypto.createHash("sha256").update(ip + "vespera_salt").digest("hex").substring(0, 16);
   }
 
-  /**
-   * Records an audit event with sanitized details.
-   */
-  public async logSecurityEvent(params: {
-    actorId: string | null;
-    actorRole: UserRole | string;
-    action: string;
-    targetType: string;
-    targetId: string | null;
-    clientIp?: string;
-    details?: Record<string, unknown>;
-  }): Promise<SecurityAuditEventRecord> {
-    const record: SecurityAuditEventRecord = {
+  public static createSecurityEvent(params: SecurityEventInput): SecurityAuditEventRecord {
+    return {
       id: crypto.randomUUID(),
       actorId: params.actorId,
       actorRole: params.actorRole,
@@ -88,7 +87,10 @@ export class AuditLogger {
       detailsSanitized: AuditLogger.sanitizePayload(params.details),
       createdAt: new Date(),
     };
+  }
 
+  public async logSecurityEvent(params: SecurityEventInput): Promise<SecurityAuditEventRecord> {
+    const record = AuditLogger.createSecurityEvent(params);
     await this.auditRepo.recordEvent(record);
     return record;
   }

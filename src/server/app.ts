@@ -5,6 +5,7 @@ import { z } from "zod";
 import { FoundationRepository } from "../database/repository.js";
 import type { MarketplaceRepository } from "../database/repository.interface.js";
 import { reviewPageSize } from "../types/product-review.js";
+import { returnDecisions, returnPageSize, returnReasons } from "../types/order-return.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
 import { PasswordService } from "../auth/password.service.js";
@@ -61,6 +62,21 @@ const reviewQueueFilter = z.object({
 });
 
 const reviewModeration = z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]) });
+
+const returnSubmission = z.strictObject({
+  orderItemId: z.string().min(1).max(100),
+  quantity: z.number().int().min(1).max(2147483647),
+  reason: z.enum(returnReasons),
+  notes: z.string().trim().max(600).optional(),
+});
+const returnDecision = z.strictObject({
+  decision: z.enum(returnDecisions),
+  response: z.string().trim().max(600).optional(),
+}).refine(input => input.decision === "APPROVED" || Boolean(input.response));
+const returnPaging = z.object({ offset: z.coerce.number().int().min(0).max(10000).default(0) });
+const returnQueueFilter = returnPaging.extend({
+  status: z.enum(["REQUESTED", "APPROVED", "REJECTED", "ALL"]).default("REQUESTED"),
+});
 
 const checkoutAddress = z.object({
   recipientName: z.string().trim().min(1).max(120),
@@ -700,10 +716,85 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       // Customer ownership enforcement
       OwnershipGuard.assertCustomerOwnership(req.user!, order.customerId, "Order");
 
-      res.status(200).json({ success: true, data: order });
+      res.set("Cache-Control", "private, no-store");
+      const returnableQuantities: Record<string, number> = {};
+      const delivered = order.subOrders.filter(part => part.status === FulfilmentStatus.DELIVERED);
+      if (req.user!.role === UserRole.CUSTOMER && order.paymentStatus === OrderPaymentStatus.PAID && delivered.length) {
+        const requested = await repo.listRequestedReturnQuantities(order.id);
+        for (const part of delivered) {
+          for (const item of part.items) {
+            returnableQuantities[item.id] = Math.max(0, item.quantity - (requested[item.id] ?? 0));
+          }
+        }
+      }
+      res.status(200).json({ success: true, data: { ...order, returnableQuantities } });
     } catch (err) {
       next(err);
     }
+  });
+
+  app.get("/api/v1/customer/returns", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+    res.set("Cache-Control", "private, no-store");
+    const paging = returnPaging.safeParse(req.query);
+    if (!paging.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid page." } });
+      return;
+    }
+    const rows = await repo.listOrderReturns({ customerId: req.user!.userId }, paging.data.offset);
+    res.json({ success: true, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+  });
+
+  app.post("/api/v1/customer/orders/:id/returns", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+    const input = returnSubmission.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a quantity and reason. Keep details under 600 characters." } });
+      return;
+    }
+    const result = await repo.requestOrderReturn(req.user!.userId, String(req.params.id), input.data);
+    if (result === "NOT_FOUND") throw new ResourceNotFoundError("Order item not found.");
+    if (result === "NOT_DELIVERED") {
+      res.status(409).json({ success: false, error: { message: "You can request a return after your paid item is delivered." } });
+      return;
+    }
+    if (result === "QUANTITY_UNAVAILABLE") {
+      res.status(409).json({ success: false, error: { message: "That quantity is unavailable for return. Check your existing requests and reload the order for the latest quantities." } });
+      return;
+    }
+    res.status(201).json({ success: true, data: { status: "REQUESTED" } });
+  });
+
+  app.get("/api/v1/admin/returns", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.set("Cache-Control", "private, no-store");
+    const filter = returnQueueFilter.safeParse(req.query);
+    if (!filter.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid return status or page." } });
+      return;
+    }
+    const { status, offset } = filter.data;
+    const rows = await repo.listOrderReturns({ status: status === "ALL" ? undefined : status }, offset);
+    res.json({ success: true, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+  });
+
+  app.patch("/api/v1/admin/returns/:id", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input = returnDecision.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a decision and explain any decline in 600 characters or fewer." } });
+      return;
+    }
+    const id = String(req.params.id);
+    const audit = AuditLogger.createSecurityEvent({
+      actorId: req.user!.userId, actorRole: req.user!.role, action: "RETURN_REQUEST_DECIDED",
+      targetType: "ReturnRequest", targetId: id, clientIp: req.ip, details: { decision: input.data.decision },
+    });
+    if (!await repo.resolveOrderReturn(id, input.data, audit)) {
+      res.status(409).json({ success: false, error: { message: "This request has already been reviewed or is unavailable." } });
+      return;
+    }
+    res.json({ success: true });
   });
 
   // --------------------------------------------------------------------------

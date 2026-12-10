@@ -1,4 +1,5 @@
 import type { ProductReviewRepository } from "../types/product-review.js";
+import type { OrderReturnRepository } from "../types/order-return.js";
 import {
   SellerDocumentRecord,
   SellerProfileRecord,
@@ -218,7 +219,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
 
 export type MarketplaceRepository = Pick<IMarketplaceRepository, Exclude<keyof IMarketplaceRepository,
   "seedDemoUsers" | "findVariantsByProductId" | "updateCustomerProfile" | "updateUserMfaConfig" | "findSellerDocumentByStorageKey" | "listSellerDocuments"
->> & ProductReviewRepository & {
+>> & ProductReviewRepository & OrderReturnRepository & {
   listRecentOrderSummaries(): OrderSummary[] | Promise<OrderSummary[]>;
 };
 
