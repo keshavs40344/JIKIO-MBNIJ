@@ -1211,6 +1211,27 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.get("/api/v1/admin/live-catalogue/moderation-queue", authenticate, async (req, res, next) => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      res.json({success:true,data:await deps.catalogueService.moderationQueue()});
+    } catch (err) { next(err); }
+  });
+  app.post("/api/v1/admin/live-catalogue/products/:id/moderation", authenticate, async (req, res, next) => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      const id = req.params.id;
+      const decision = req.body?.decision;
+      if (typeof id !== "string" || !id.trim() || id.length > 200 || !["approved","rejected"].includes(decision)) {
+        res.status(400).json({success:false,error:{code:"INVALID_MODERATION"}}); return;
+      }
+      if (!deps?.catalogueService) { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return; }
+      if (!await deps.catalogueService.moderate(id,decision)) { res.status(409).json({success:false,error:{code:"PRODUCT_NOT_PENDING"}}); return; }
+      res.json({success:true,data:{productId:id,decision}});
+    } catch (err) { next(err); }
+  });
+
   app.get("/api/v1/admin/products/moderation-queue", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
