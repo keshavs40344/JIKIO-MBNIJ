@@ -437,7 +437,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
       const result = await repo.findProductBySlug(slug);
 
-      if (!result || result.product.moderationStatus !== ProductModerationStatus.APPROVED) {
+      if (!result || !result.product.isActive || result.product.moderationStatus !== ProductModerationStatus.APPROVED) {
         res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
         return;
       }
@@ -1226,7 +1226,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   async function resolveAuthorizedSellerIdForUser(user: AuthenticatedUser): Promise<string | null> {
     if (user.role === UserRole.SUPER_ADMIN) return null;
     const profile = await repo.findSellerProfileByUserId(user.userId);
-    return profile?.id || user.sellerId || null;
+    return profile?.id || null;
   }
 
   async function streamAuthorizedKycDocument(
@@ -1849,8 +1849,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.assertApprovedSeller(req.user!);
       const variantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { availableStock } = req.body;
-      if (typeof availableStock !== "number" || availableStock < 0) {
-        res.status(400).json({ success: false, error: { message: "availableStock non-negative number is required." } });
+      if (typeof availableStock !== "number" || !Number.isSafeInteger(availableStock) || availableStock < 0) {
+        res.status(400).json({ success: false, error: { message: "availableStock non-negative integer is required." } });
         return;
       }
 
