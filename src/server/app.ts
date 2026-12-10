@@ -1167,6 +1167,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/seller/onboard", authenticate, sellerOnboardLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT]);
       MassAssignmentGuard.assertNoPrivilegedFields(req.body);
       const sanitized = MassAssignmentGuard.sanitizeSellerOnboarding(req.body);
 
@@ -1286,7 +1287,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
       const { documentType, base64Content, fileName, declaredMimeType } = req.body;
 
-      if (!base64Content || !fileName || !declaredMimeType || !documentType) {
+      if (typeof base64Content !== "string" || !base64Content || typeof fileName !== "string" || !fileName || typeof declaredMimeType !== "string" || !declaredMimeType || typeof documentType !== "string" || !documentType) {
         res.status(400).json({ success: false, error: { message: "Missing required document upload fields." } });
         return;
       }
@@ -1298,7 +1299,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       const buffer = Buffer.from(base64Content, "base64");
       const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
-      const sellerId = sellerProfile?.id || req.user!.sellerId || req.user!.userId;
+      if (!sellerProfile) {
+        res.status(403).json({ success: false, error: { code: "SELLER_PROFILE_REQUIRED", message: "Seller profile required before uploading documents." } });
+        return;
+      }
+      const sellerId = sellerProfile.id;
 
       const uploadResult = await storageService.uploadPrivateKycDocument(
         sellerId,
