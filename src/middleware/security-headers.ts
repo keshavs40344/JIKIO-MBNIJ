@@ -123,7 +123,7 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
       .filter(Boolean)
   );
 
-  function isOriginPermitted(originHeader: string, reqHost?: string): boolean {
+  function isOriginPermitted(originHeader: string, reqHost?: string, reqProtocol?: string): boolean {
     let parsed: URL;
     try {
       parsed = new URL(originHeader);
@@ -131,11 +131,15 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
       return false;
     }
 
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.origin !== originHeader) {
+      return false;
+    }
+
     if (configuredOrigins.has(parsed.origin)) {
       return true;
     }
 
-    if (reqHost && (parsed.host.toLowerCase() === reqHost.toLowerCase())) {
+    if (reqHost && parsed.protocol === `${reqProtocol}:` && parsed.host.toLowerCase() === reqHost.toLowerCase()) {
       return true;
     }
 
@@ -156,10 +160,10 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
     }
 
     const hostHeader = typeof req.headers.host === "string" ? req.headers.host : undefined;
-    const allowed = isOriginPermitted(origin, hostHeader);
+    const allowed = isOriginPermitted(origin, hostHeader, req.protocol);
 
     if (allowed) {
-      res.setHeader("Vary", "Origin");
+      res.vary("Origin");
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key");
