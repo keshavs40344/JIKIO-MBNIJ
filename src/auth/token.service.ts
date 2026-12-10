@@ -1,13 +1,14 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
+import { resolveJwtSecret } from "../config/security-config.js";
 import { AuthenticatedUser, UserRole } from "../types/auth.js";
 
 export class TokenService {
   private readonly jwtSecret: string;
   private readonly expiresIn: string;
 
-  constructor(jwtSecret: string = process.env.JWT_SECRET || "fallback-test-secret-min-32-chars-long", expiresIn: string = "15m") {
-    this.jwtSecret = jwtSecret;
+  constructor(jwtSecret?: string, expiresIn: string = "15m") {
+    this.jwtSecret = resolveJwtSecret(process.env, jwtSecret);
     this.expiresIn = expiresIn;
   }
 

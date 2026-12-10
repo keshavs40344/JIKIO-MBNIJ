@@ -1,0 +1,2869 @@
+import crypto from "crypto";
+import { PrismaClient, Prisma } from "@prisma/client";
+import {
+  DocumentType,
+  SecurityAuditEventRecord,
+  SellerDocumentRecord,
+  SellerProfileRecord,
+  SessionRecord,
+  UserRecord,
+  UserRole,
+  VerificationStatus,
+} from "../types/auth.js";
+import {
+  ApprovedTaxConfig,
+  CategoryRecord,
+  CodCollectionStatus,
+  CustomerOrderRecord,
+  FulfilmentStatus,
+  FulfilmentSubOrderRecord,
+  LedgerEntryType,
+  LedgerStatus,
+  OrderAddress,
+  OrderItemRecord,
+  OrderPaymentStatus,
+  PaymentTransactionRecord,
+  ProductAudience,
+  ProductModerationStatus,
+  ProductRecord,
+  ProductVariantRecord,
+  RepricedCart,
+  SettlementLedgerRecord,
+  ShippingMethod,
+  TaxVerificationStatus,
+} from "../types/marketplace.js";
+import { MfaService } from "../auth/mfa.service.js";
+import {
+  evaluateDemoSeedingPolicy,
+  resolveRuntimeEnvironment,
+  SecurityConfigurationError,
+} from "../config/security-config.js";
+import {
+  DemoUserSeedResult,
+  IMarketplaceRepository,
+  MarketplacePolicyConfig,
+  OrderCreationOptions,
+} from "./repository.interface.js";
+import {
+  assertFulfilmentTransition,
+  buildDefaultCategoriesList,
+  buildDemoUsersList,
+  computeLedgerBalance,
+  computeRepricedCartFromLookup,
+  validateHsnAndGst,
+  validateOrderAddress,
+  validatePolicyConfigPatch,
+  validateVariantFinancialInputs,
+  VariantResolutionLookup,
+} from "./marketplace-helpers.js";
+
+function toNum(val: any, fallback = 0): number {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === "number") return val;
+  if (typeof val === "object" && typeof val.toNumber === "function") {
+    return val.toNumber();
+  }
+  const parsed = Number(val.toString());
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+function toOptNum(val: any): number | null {
+  if (val === null || val === undefined) return null;
+  return toNum(val);
+}
+
+function slugifyStore(name: string, idSuffix: string): string {
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48);
+  return `${base || "atelier"}-${idSuffix.slice(0, 6)}`;
+}
+
+const POLICY_CONFIG_DB_KEY = "marketplace_policy_config";
+
+export interface PrismaRepositoryOptions {
+  prisma?: PrismaClient | any;
+  policyConfig?: Partial<MarketplacePolicyConfig>;
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Production PostgreSQL persistence implementation backed by PrismaClient.
+ * Preserves the exact IMarketplaceRepository contract while executing critical
+ * multi-entity writes inside serializable/atomic database transactions.
+ */
+export class PrismaMarketplaceRepository implements IMarketplaceRepository {
+  public readonly prisma: PrismaClient | any;
+  public readonly policyConfig: MarketplacePolicyConfig;
+  private readonly env: NodeJS.ProcessEnv;
+  private initialized = false;
+  private pendingPolicySync: Promise<void> | null = null;
+
+  constructor(options?: PrismaRepositoryOptions) {
+    this.env = options?.env ?? process.env;
+    this.prisma = options?.prisma ?? new PrismaClient();
+    this.policyConfig = {
+      gstRate: options?.policyConfig?.gstRate ?? (Number(this.env.GST_RATE) || 0.05),
+      freeShippingThreshold:
+        options?.policyConfig?.freeShippingThreshold ??
+        (Number(this.env.FREE_SHIPPING_THRESHOLD) || 2999),
+      standardShippingFee:
+        options?.policyConfig?.standardShippingFee ??
+        (Number(this.env.STANDARD_SHIPPING_FEE) || 250),
+      standardCommissionRate:
+        options?.policyConfig?.standardCommissionRate ??
+        (Number(this.env.STANDARD_COMMISSION_RATE) || 0.12),
+    };
+  }
+
+  public async initialize(): Promise<void> {
+    if (this.initialized) return;
+
+    // 1 & 2. Hydrate policy config and check category count in parallel
+    const [savedPolicy, catCount] = await Promise.all([
+      this.prisma.systemConfiguration.findUnique({
+        where: { key: POLICY_CONFIG_DB_KEY },
+      }),
+      this.prisma.category.count(),
+    ]);
+    if (savedPolicy && savedPolicy.valueJson && typeof savedPolicy.valueJson === "object") {
+      Object.assign(
+        this.policyConfig,
+        validatePolicyConfigPatch(this.policyConfig, savedPolicy.valueJson as Partial<MarketplacePolicyConfig>)
+      );
+    }
+    if (catCount === 0) {
+      const defaults = buildDefaultCategoriesList();
+      if (typeof this.prisma.category.createMany === "function") {
+        await this.prisma.category.createMany({
+          data: defaults.map((cat) => ({
+            id: cat.id,
+            name: cat.name,
+            slug: cat.slug,
+            description: cat.description,
+            parentId: cat.parentId ?? null,
+            displayOrder: cat.displayOrder,
+            image: cat.image ?? null,
+            subtitle: cat.subtitle ?? null,
+            merchandisingTag: cat.merchandisingTag ?? null,
+            isActive: cat.isActive !== undefined ? cat.isActive : true,
+            showOnHomepage: cat.showOnHomepage !== undefined ? cat.showOnHomepage : true,
+          })),
+          skipDuplicates: true,
+        });
+        const subRows = defaults.flatMap((cat) =>
+          (cat.subcategories || []).map((s) => ({
+            id: s.id,
+            categoryId: cat.id,
+            name: s.name,
+            slug: s.slug,
+          }))
+        );
+        if (subRows.length > 0 && typeof this.prisma.subcategory?.createMany === "function") {
+          await this.prisma.subcategory.createMany({ data: subRows, skipDuplicates: true });
+        }
+      } else {
+        for (const cat of defaults) {
+          await this.addCategory(cat);
+        }
+      }
+    }
+
+    this.initialized = true;
+  }
+
+  public async flushPendingPolicySync(): Promise<void> {
+    if (this.pendingPolicySync) {
+      await this.pendingPolicySync.catch(() => undefined);
+    }
+  }
+
+  public async disconnect(): Promise<void> {
+    await this.flushPendingPolicySync();
+    if (typeof this.prisma.$disconnect === "function") {
+      await this.prisma.$disconnect();
+    }
+  }
+
+  /**
+   * Executes an interactive Serializable transaction with bounded exponential jitter
+   * retry for PostgreSQL serialization failures (Prisma P2034 / SQLSTATE 40001).
+   */
+  private async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    return await this.prisma.$transaction(fn, {
+      maxWait: 10_000,
+      timeout: 25_000,
+    });
+  }
+
+  private async runSerializableTransaction<T>(fn: (tx: any) => Promise<T>, maxRetries = 4): Promise<T> {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await this.prisma.$transaction(fn, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          maxWait: 10_000,
+          timeout: 25_000,
+        });
+      } catch (err: any) {
+        const isSerializationConflict =
+          err?.code === "P2034" ||
+          err?.meta?.code === "40001" ||
+          (typeof err?.message === "string" &&
+            (err.message.includes("P2034") ||
+              err.message.includes("could not serialize access") ||
+              err.message.includes("deadlock detected")));
+        if (!isSerializationConflict || attempt === maxRetries) {
+          throw err;
+        }
+        const jitterMs = 15 + Math.floor(Math.random() * 30 * (attempt + 1));
+        await new Promise((res) => setTimeout(res, jitterMs));
+      }
+    }
+    throw new Error("Exhausted serializable transaction retries.");
+  }
+
+  public async ping(): Promise<boolean> {
+    try {
+      if (typeof this.prisma.$queryRaw === "function") {
+        await this.prisma.$queryRaw`SELECT 1`;
+        return true;
+      }
+      await this.prisma.category.count();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public async seedDemoUsers(env: NodeJS.ProcessEnv = this.env): Promise<DemoUserSeedResult> {
+    const runtime = resolveRuntimeEnvironment(env);
+    if (runtime.isProduction) {
+      throw new SecurityConfigurationError(
+        "SECURITY VIOLATION: Demo user seeding is strictly forbidden in production.",
+        "DEMO_SEED_FORBIDDEN_IN_PRODUCTION"
+      );
+    }
+
+    const policy = evaluateDemoSeedingPolicy(env);
+    if (!policy.enabled) {
+      return {
+        seeded: false,
+        seededCount: 0,
+        skippedCount: 0,
+        reason: policy.reason,
+      };
+    }
+
+    const demoUsers = buildDemoUsersList(env);
+    let seededCount = 0;
+    let skippedCount = 0;
+
+    for (const demoUser of demoUsers) {
+      const existingById = await this.prisma.user.findUnique({ where: { id: demoUser.id } });
+      const existingByEmail = await this.prisma.user.findUnique({
+        where: { email: demoUser.email.toLowerCase() },
+      });
+      if (existingById || existingByEmail) {
+        skippedCount += 1;
+        continue;
+      }
+      await this.createUser(demoUser);
+      seededCount += 1;
+    }
+
+    return {
+      seeded: true,
+      seededCount,
+      skippedCount,
+      reason: policy.reason,
+    };
+  }
+
+  // ------------------- MAPPERS -------------------
+  private mapUser(row: any): UserRecord {
+    return {
+      id: row.id,
+      email: row.email,
+      phone: row.phone ?? null,
+      passwordHash: row.passwordHash,
+      role: row.role as UserRole,
+      isActive: Boolean(row.isActive),
+      isMfaEnabled: Boolean(row.isMfaEnabled),
+      mfaSecret: row.mfaSecretEncrypted ?? null,
+      pendingMfaSecret: row.pendingMfaSecretEncrypted ?? null,
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt),
+    };
+  }
+
+  private mapSellerProfile(row: any): SellerProfileRecord {
+    return {
+      id: row.id,
+      userId: row.userId,
+      storeName: row.storeName,
+      businessGstin: row.businessGstin ?? null,
+      businessPan: row.businessPan ?? null,
+      registeredAddress: row.registeredAddress ?? null,
+      verificationStatus: row.verificationStatus as VerificationStatus,
+      rejectionReason: row.rejectionReason ?? null,
+      verifiedAt: row.verifiedAt ? new Date(row.verifiedAt) : null,
+      verifiedByUserId: row.verifiedByUserId ?? null,
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt),
+    };
+  }
+
+  private mapSellerDocument(row: any): SellerDocumentRecord {
+    return {
+      id: row.id,
+      sellerId: row.sellerId,
+      documentType: row.documentType as DocumentType,
+      privateStorageKey: row.privateStorageKey,
+      originalFileName: row.originalFileName,
+      mimeType: row.mimeType,
+      fileSizeBytes: row.fileSizeBytes,
+      verificationStatus: row.verificationStatus as VerificationStatus,
+      reviewedByUserId: row.reviewedByUserId ?? null,
+      reviewedAt: row.reviewedAt ? new Date(row.reviewedAt) : null,
+      rejectionReason: row.rejectionReason ?? null,
+      createdAt: new Date(row.createdAt),
+    };
+  }
+
+  private mapCategory(row: any): CategoryRecord {
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      description: row.description,
+      parentId: row.parentId ?? null,
+      displayOrder: row.displayOrder,
+      image: row.image ?? undefined,
+      subtitle: row.subtitle ?? undefined,
+      merchandisingTag: row.merchandisingTag ?? undefined,
+      isActive: row.isActive,
+      showOnHomepage: row.showOnHomepage,
+      subcategories: Array.isArray(row.subcategories)
+        ? row.subcategories.map((s: any) => ({ id: s.id, name: s.name, slug: s.slug }))
+        : undefined,
+    };
+  }
+
+  private mapTaxConfig(row: any): ApprovedTaxConfig {
+    return {
+      id: row.id,
+      productId: row.productId,
+      hsnCode: row.hsnCode,
+      approvedGstRate: toNum(row.approvedGstRate),
+      taxCategory: row.taxCategory,
+      effectiveFrom: new Date(row.effectiveFrom),
+      effectiveTo: row.effectiveTo ? new Date(row.effectiveTo) : null,
+      approvedByUserId: row.approvedByUserId,
+      approvedAt: new Date(row.approvedAt),
+      decisionReason: row.decisionReason ?? null,
+      reviewNotes: row.reviewNotes ?? null,
+      substantiveReviewNotes: row.substantiveReviewNotes ?? null,
+      statutoryScheduleReference: row.statutoryScheduleReference ?? null,
+      supportingDocRef: row.supportingDocRef ?? null,
+      version: row.version,
+    };
+  }
+
+  private mapProduct(row: any): ProductRecord {
+    const activeTax = Array.isArray(row.taxConfigs)
+      ? row.taxConfigs.find((t: any) => t.isCurrent) ?? row.taxConfigs[0]
+      : null;
+
+    return {
+      id: row.id,
+      sellerId: row.sellerId,
+      categoryId: row.categoryId,
+      subcategoryId: row.subcategoryId ?? null,
+      audience: (row.audience as ProductAudience) ?? undefined,
+      title: row.title,
+      slug: row.slug,
+      description: row.description,
+      fabricMaterial: row.fabricMaterial,
+      occasion: row.occasion,
+      fit: row.fit,
+      careInstructions: row.careInstructions,
+      moderationStatus: row.moderationStatus as ProductModerationStatus,
+      rejectionReason: row.rejectionReason ?? null,
+      brandClaim: row.brandClaim ?? null,
+      brandAuthorizationDocKey: row.brandAuthorizationDocKey ?? null,
+      images: Array.isArray(row.images) ? [...row.images] : [],
+      isActive: Boolean(row.isActive),
+      styleTags: Array.isArray(row.styleTags) ? [...row.styleTags] : [],
+      costPrice: toOptNum(row.costPrice),
+      proposedHsn: row.proposedHsn ?? null,
+      proposedGstRate: toOptNum(row.proposedGstRate),
+      taxCategory: row.taxCategory ?? null,
+      taxClassificationNotes: row.taxClassificationNotes ?? null,
+      taxSupportingDocKey: row.taxSupportingDocKey ?? null,
+      taxVerificationStatus: (row.taxVerificationStatus as TaxVerificationStatus) ?? TaxVerificationStatus.PENDING_REVIEW,
+      taxRejectionReason: row.taxRejectionReason ?? null,
+      taxRequestedChanges: row.taxRequestedChanges ?? null,
+      approvedTaxConfig: activeTax ? this.mapTaxConfig(activeTax) : null,
+      shippingMethod: (row.shippingMethod as ShippingMethod) ?? ShippingMethod.PLATFORM_STANDARD,
+      sellerDeliveryCharge: toNum(row.sellerDeliveryCharge, 0),
+      dispatchLeadDays: row.dispatchLeadDays ?? 3,
+      serviceableRegions: Array.isArray(row.serviceableRegions) ? [...row.serviceableRegions] : ["ALL_INDIA"],
+      discountConfig: (row.discountConfigJson as { maxDiscountPct?: number; discountNote?: string } | null) ?? null,
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt),
+    };
+  }
+
+  private mapVariant(row: any): ProductVariantRecord {
+    return {
+      id: row.id,
+      productId: row.productId,
+      sku: row.sku,
+      colorName: row.colorName,
+      colorHex: row.colorHex,
+      sizeName: row.sizeName,
+      mrp: toNum(row.mrp),
+      price: toNum(row.price),
+      costPrice: toOptNum(row.costPrice),
+      availableStock: row.inventory ? Number(row.inventory.availableStock) : Number(row.availableStock ?? 0),
+      reservedStock: row.inventory ? Number(row.inventory.reservedStock) : Number(row.reservedStock ?? 0),
+    };
+  }
+
+  private mapSubOrder(row: any): FulfilmentSubOrderRecord {
+    return {
+      id: row.id,
+      parentOrderId: row.parentOrderId,
+      sellerId: row.sellerId,
+      sellerStoreName: row.sellerStoreName,
+      subOrderNumber: row.subOrderNumber,
+      subtotal: toNum(row.subtotal),
+      taxAmount: toNum(row.taxAmount),
+      shippingFee: toNum(row.shippingFee),
+      commissionRate: toNum(row.commissionRate),
+      commissionAmount: toNum(row.commissionAmount),
+      netSellerAmount: toNum(row.netSellerAmount),
+      status: row.status as FulfilmentStatus,
+      carrierName: row.carrierName ?? null,
+      trackingNumber: row.trackingNumber ?? null,
+      dispatchedAt: row.dispatchedAt ? new Date(row.dispatchedAt) : null,
+      deliveredAt: row.deliveredAt ? new Date(row.deliveredAt) : null,
+      items: Array.isArray(row.items)
+        ? row.items.map(
+            (it: any): OrderItemRecord => ({
+              id: it.id,
+              subOrderId: it.subOrderId,
+              variantId: it.variantId,
+              productName: it.productName,
+              color: it.color,
+              size: it.size,
+              sku: it.sku,
+              unitPrice: toNum(it.unitPrice),
+              quantity: it.quantity,
+              lineTotal: toNum(it.lineTotal),
+              hsnCode: it.hsnCode ?? undefined,
+              gstRate: toOptNum(it.gstRate) ?? undefined,
+              taxAmount: toOptNum(it.taxAmount) ?? undefined,
+              approvedTaxConfigId: it.approvedTaxConfigId ?? undefined,
+            })
+          )
+        : [],
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt),
+    };
+  }
+
+  private mapOrder(row: any): CustomerOrderRecord {
+    return {
+      id: row.id,
+      customerId: row.customerId,
+      customerEmail: row.customerEmail,
+      orderNumber: row.orderNumber,
+      totalAmount: toNum(row.totalAmount),
+      taxAmount: toNum(row.taxAmount),
+      shippingFee: toNum(row.shippingFee),
+      paymentStatus: row.paymentStatus as OrderPaymentStatus,
+      shippingAddress: row.shippingAddressJson as OrderAddress,
+      subOrders: Array.isArray(row.subOrders) ? row.subOrders.map((s: any) => this.mapSubOrder(s)) : [],
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt),
+    };
+  }
+
+  private mapLedger(row: any): SettlementLedgerRecord {
+    return {
+      id: row.id,
+      sellerId: row.sellerId,
+      subOrderId: row.subOrderId ?? null,
+      entryType: row.entryType as LedgerEntryType,
+      amount: toNum(row.amount),
+      balanceAfter: toNum(row.balanceAfter),
+      referenceNote: row.referenceNote,
+      status: row.status as LedgerStatus,
+      createdAt: new Date(row.createdAt),
+    };
+  }
+
+  // ------------------- USER REPOSITORY -------------------
+  public async createUser(user: UserRecord): Promise<UserRecord> {
+    const normalizedEmail = user.email.toLowerCase().trim();
+    const isAdminRole =
+      user.role === UserRole.SUPER_ADMIN ||
+      user.role === UserRole.CATALOG_MODERATOR ||
+      user.role === UserRole.FINANCE_OPERATOR;
+
+    const created = await this.runTransaction(async (tx: any) => {
+      const createdUser = await tx.user.create({
+        data: {
+          id: user.id,
+          email: normalizedEmail,
+          phone: user.phone ?? null,
+          passwordHash: user.passwordHash,
+          role: user.role,
+          isActive: user.isActive,
+          isMfaEnabled: user.isMfaEnabled,
+          mfaSecretEncrypted: user.mfaSecret ?? null,
+          pendingMfaSecretEncrypted: user.pendingMfaSecret ?? null,
+          createdAt: user.createdAt ?? new Date(),
+          updatedAt: user.updatedAt ?? new Date(),
+        },
+      });
+
+      if (user.role === UserRole.CUSTOMER) {
+        await tx.customerProfile.create({
+          data: { id: crypto.randomUUID(), userId: createdUser.id },
+        });
+      } else if (isAdminRole) {
+        await tx.adminProfile.create({
+          data: { id: crypto.randomUUID(), userId: createdUser.id, department: user.role },
+        });
+      }
+
+      if (user.mfaSecret) {
+        await tx.mfaFactor.create({
+          data: {
+            id: crypto.randomUUID(),
+            userId: createdUser.id,
+            factorType: "TOTP",
+            secretEncrypted: user.mfaSecret,
+            isVerified: Boolean(user.isMfaEnabled),
+          },
+        });
+      }
+
+      return createdUser;
+    });
+
+    return this.mapUser(created);
+  }
+
+  public async findUserById(id: string): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findUnique({ where: { id } });
+    return row ? this.mapUser(row) : null;
+  }
+
+  public async findUserByEmail(email: string): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findUnique({
+      where: { email: email.toLowerCase().trim() },
+    });
+    return row ? this.mapUser(row) : null;
+  }
+
+  public async updateCustomerProfile(
+    userId: string,
+    updates: { phone?: string | null }
+  ): Promise<UserRecord> {
+    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) throw new Error("User not found.");
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
+        updatedAt: new Date(),
+      },
+    });
+    return this.mapUser(updated);
+  }
+
+  public async updateUserRole(userId: string, role: UserRole): Promise<void> {
+    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) throw new Error("User not found.");
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { role, updatedAt: new Date() },
+    });
+  }
+
+  public async updateUserMfaConfig(
+    userId: string,
+    updates: { isMfaEnabled?: boolean; mfaSecret?: string | null; pendingMfaSecret?: string | null }
+  ): Promise<UserRecord> {
+    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) throw new Error("User not found.");
+
+    const encryptedSecret =
+      updates.mfaSecret !== undefined
+        ? updates.mfaSecret
+          ? MfaService.encryptSecret(updates.mfaSecret, this.env)
+          : null
+        : undefined;
+    const encryptedPending =
+      updates.pendingMfaSecret !== undefined
+        ? updates.pendingMfaSecret
+          ? MfaService.encryptSecret(updates.pendingMfaSecret, this.env)
+          : null
+        : undefined;
+
+    const updated = await this.runTransaction(async (tx: any) => {
+      const row = await tx.user.update({
+        where: { id: userId },
+        data: {
+          ...(updates.isMfaEnabled !== undefined ? { isMfaEnabled: updates.isMfaEnabled } : {}),
+          ...(encryptedSecret !== undefined ? { mfaSecretEncrypted: encryptedSecret } : {}),
+          ...(encryptedPending !== undefined ? { pendingMfaSecretEncrypted: encryptedPending } : {}),
+          updatedAt: new Date(),
+        },
+      });
+
+      const activeSecret = encryptedSecret ?? encryptedPending;
+      if (activeSecret) {
+        const existingFactor = await tx.mfaFactor.findFirst({ where: { userId } });
+        if (existingFactor) {
+          await tx.mfaFactor.update({
+            where: { id: existingFactor.id },
+            data: {
+              secretEncrypted: activeSecret,
+              isVerified: Boolean(updates.isMfaEnabled ?? row.isMfaEnabled),
+              updatedAt: new Date(),
+            },
+          });
+        } else {
+          await tx.mfaFactor.create({
+            data: {
+              id: crypto.randomUUID(),
+              userId,
+              factorType: "TOTP",
+              secretEncrypted: activeSecret,
+              isVerified: Boolean(updates.isMfaEnabled ?? row.isMfaEnabled),
+            },
+          });
+        }
+      } else if (updates.isMfaEnabled === false && encryptedSecret === null) {
+        await tx.mfaFactor.deleteMany({ where: { userId } });
+      }
+
+      return row;
+    });
+
+    return this.mapUser(updated);
+  }
+
+  // ------------------- SESSION REPOSITORY -------------------
+  public async createSession(session: SessionRecord): Promise<void> {
+    await this.prisma.session.create({
+      data: {
+        id: session.id,
+        userId: session.userId,
+        tokenHash: session.tokenHash,
+        expiresAt: session.expiresAt,
+        revokedAt: session.revokedAt ?? null,
+        ipHash: session.ipHash ?? null,
+        userAgent: session.userAgent ?? null,
+        createdAt: session.createdAt ?? new Date(),
+      },
+    });
+  }
+
+  public async findSessionById(id: string): Promise<SessionRecord | null> {
+    const row = await this.prisma.session.findUnique({ where: { id } });
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.userId,
+      tokenHash: row.tokenHash,
+      expiresAt: new Date(row.expiresAt),
+      revokedAt: row.revokedAt ? new Date(row.revokedAt) : null,
+      ipHash: row.ipHash ?? null,
+      userAgent: row.userAgent ?? null,
+      createdAt: new Date(row.createdAt),
+    };
+  }
+
+  public async revokeSession(id: string): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  public async revokeAllUserSessions(userId: string): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  // ------------------- SELLER PROFILE REPOSITORY -------------------
+  public async createSellerProfile(profile: SellerProfileRecord): Promise<SellerProfileRecord> {
+    const row = await this.runTransaction(async (tx: any) => {
+      const created = await tx.sellerProfile.create({
+        data: {
+          id: profile.id,
+          userId: profile.userId,
+          storeName: profile.storeName,
+          storeSlug: slugifyStore(profile.storeName, profile.id),
+          businessGstin: profile.businessGstin ?? null,
+          businessPan: profile.businessPan ?? null,
+          registeredAddress: profile.registeredAddress ?? null,
+          verificationStatus: profile.verificationStatus,
+          rejectionReason: profile.rejectionReason ?? null,
+          verifiedAt: profile.verifiedAt ?? null,
+          verifiedByUserId: profile.verifiedByUserId ?? null,
+          createdAt: profile.createdAt ?? new Date(),
+          updatedAt: profile.updatedAt ?? new Date(),
+        },
+      });
+
+      await tx.sellerApplication.create({
+        data: {
+          id: crypto.randomUUID(),
+          sellerId: created.id,
+          submittedPayloadJson: {
+            storeName: profile.storeName,
+            businessGstin: profile.businessGstin ?? null,
+            businessPan: profile.businessPan ?? null,
+            registeredAddress: profile.registeredAddress ?? null,
+          },
+          status: profile.verificationStatus,
+        },
+      });
+
+      return created;
+    });
+
+    return this.mapSellerProfile(row);
+  }
+
+  public async findSellerProfileById(id: string): Promise<SellerProfileRecord | null> {
+    const row = await this.prisma.sellerProfile.findUnique({ where: { id } });
+    return row ? this.mapSellerProfile(row) : null;
+  }
+
+  public async findSellerProfileByUserId(userId: string): Promise<SellerProfileRecord | null> {
+    const row = await this.prisma.sellerProfile.findUnique({ where: { userId } });
+    return row ? this.mapSellerProfile(row) : null;
+  }
+
+  public async listAllSellers(): Promise<SellerProfileRecord[]> {
+    const rows = await this.prisma.sellerProfile.findMany({ orderBy: { createdAt: "desc" } });
+    return rows.map((r: any) => this.mapSellerProfile(r));
+  }
+
+  public async updateSellerStatus(
+    sellerId: string,
+    status: VerificationStatus,
+    reviewerId: string,
+    reason?: string
+  ): Promise<void> {
+    const existing = await this.prisma.sellerProfile.findUnique({ where: { id: sellerId } });
+    if (!existing) throw new Error("Seller profile not found.");
+
+    const now = new Date();
+    await this.runTransaction(async (tx: any) => {
+      await tx.sellerProfile.update({
+        where: { id: sellerId },
+        data: {
+          verificationStatus: status,
+          verifiedByUserId: reviewerId,
+          verifiedAt: now,
+          rejectionReason: reason || null,
+          updatedAt: now,
+        },
+      });
+
+      await tx.sellerVerification.create({
+        data: {
+          id: crypto.randomUUID(),
+          sellerId,
+          reviewerUserId: reviewerId,
+          decision: status,
+          reason: reason || null,
+          verifiedAt: now,
+        },
+      });
+
+      if (status === VerificationStatus.APPROVED) {
+        await tx.user.updateMany({
+          where: { id: existing.userId, role: UserRole.SELLER_APPLICANT },
+          data: { role: UserRole.APPROVED_SELLER, updatedAt: now },
+        });
+      }
+    });
+  }
+
+  // ------------------- SELLER DOCUMENT REPOSITORY -------------------
+  public async createSellerDocument(doc: SellerDocumentRecord): Promise<SellerDocumentRecord> {
+    const row = await this.prisma.sellerDocument.create({
+      data: {
+        id: doc.id,
+        sellerId: doc.sellerId,
+        documentType: doc.documentType,
+        privateStorageKey: doc.privateStorageKey,
+        originalFileName: doc.originalFileName,
+        mimeType: doc.mimeType,
+        fileSizeBytes: doc.fileSizeBytes,
+        verificationStatus: doc.verificationStatus,
+        reviewedByUserId: doc.reviewedByUserId ?? null,
+        reviewedAt: doc.reviewedAt ?? null,
+        rejectionReason: doc.rejectionReason ?? null,
+        createdAt: doc.createdAt ?? new Date(),
+      },
+    });
+    return this.mapSellerDocument(row);
+  }
+
+  public async findSellerDocumentById(id: string): Promise<SellerDocumentRecord | null> {
+    const row = await this.prisma.sellerDocument.findUnique({ where: { id } });
+    return row ? this.mapSellerDocument(row) : null;
+  }
+
+  public async findSellerDocumentByStorageKey(storageKey: string): Promise<SellerDocumentRecord | null> {
+    const row = await this.prisma.sellerDocument.findUnique({
+      where: { privateStorageKey: storageKey },
+    });
+    return row ? this.mapSellerDocument(row) : null;
+  }
+
+  public async listSellerDocuments(sellerId: string): Promise<SellerDocumentRecord[]> {
+    const rows = await this.prisma.sellerDocument.findMany({
+      where: { sellerId },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r: any) => this.mapSellerDocument(r));
+  }
+
+  // ------------------- CATEGORIES -------------------
+  public async listCategories(includeInactive = false): Promise<CategoryRecord[]> {
+    const rows = await this.prisma.category.findMany({
+      where: includeInactive ? undefined : { isActive: true },
+      include: { subcategories: true },
+      orderBy: { displayOrder: "asc" },
+    });
+    return rows.map((r: any) => this.mapCategory(r));
+  }
+
+  public async getCategoryProductCounts(): Promise<Record<string, number>> {
+    const categories = await this.prisma.category.findMany({ select: { id: true } });
+    const counts: Record<string, number> = {};
+    for (const c of categories) {
+      counts[c.id] = 0;
+    }
+
+    const products = await this.prisma.product.findMany({
+      where: {
+        moderationStatus: ProductModerationStatus.APPROVED,
+        isActive: true,
+        isDeleted: false,
+      },
+      include: {
+        variants: {
+          include: { inventory: true },
+        },
+      },
+    });
+
+    for (const prod of products) {
+      const totalStock = (prod.variants || []).reduce(
+        (sum: number, v: any) => sum + Number(v.inventory?.availableStock ?? 0),
+        0
+      );
+      if (totalStock <= 0) continue;
+      if (counts[prod.categoryId] !== undefined) {
+        counts[prod.categoryId] += 1;
+      }
+    }
+    return counts;
+  }
+
+  public async findCategoryById(id: string): Promise<CategoryRecord | null> {
+    const row = await this.prisma.category.findUnique({
+      where: { id },
+      include: { subcategories: true },
+    });
+    return row ? this.mapCategory(row) : null;
+  }
+
+  public async findCategoryBySlug(slug: string): Promise<CategoryRecord | null> {
+    const row = await this.prisma.category.findUnique({
+      where: { slug },
+      include: { subcategories: true },
+    });
+    return row ? this.mapCategory(row) : null;
+  }
+
+  public async addCategory(cat: CategoryRecord): Promise<CategoryRecord> {
+    const existingBySlug = await this.prisma.category.findUnique({ where: { slug: cat.slug } });
+    if (existingBySlug) {
+      throw new Error(`Category slug '${cat.slug}' already exists.`);
+    }
+
+    const created = await this.prisma.category.create({
+      data: {
+        id: cat.id,
+        name: cat.name,
+        slug: cat.slug,
+        description: cat.description,
+        parentId: cat.parentId ?? null,
+        displayOrder: cat.displayOrder,
+        image: cat.image ?? null,
+        subtitle: cat.subtitle ?? null,
+        merchandisingTag: cat.merchandisingTag ?? null,
+        isActive: cat.isActive !== undefined ? cat.isActive : true,
+        showOnHomepage: cat.showOnHomepage !== undefined ? cat.showOnHomepage : true,
+        subcategories: cat.subcategories?.length
+          ? {
+              create: cat.subcategories.map((s) => ({
+                id: s.id,
+                name: s.name,
+                slug: s.slug,
+              })),
+            }
+          : undefined,
+      },
+      include: { subcategories: true },
+    });
+
+    return this.mapCategory(created);
+  }
+
+  public async updateCategory(id: string, updates: Partial<CategoryRecord>): Promise<CategoryRecord> {
+    const existing = await this.prisma.category.findUnique({ where: { id } });
+    if (!existing) throw new Error(`Category '${id}' not found.`);
+
+    if (updates.slug && updates.slug !== existing.slug) {
+      const collision = await this.prisma.category.findUnique({ where: { slug: updates.slug } });
+      if (collision) {
+        throw new Error(`Category slug '${updates.slug}' already in use.`);
+      }
+    }
+
+    const updated = await this.prisma.category.update({
+      where: { id },
+      data: {
+        ...(updates.name !== undefined ? { name: updates.name } : {}),
+        ...(updates.slug !== undefined ? { slug: updates.slug } : {}),
+        ...(updates.description !== undefined ? { description: updates.description } : {}),
+        ...(updates.displayOrder !== undefined ? { displayOrder: updates.displayOrder } : {}),
+        ...(updates.image !== undefined ? { image: updates.image } : {}),
+        ...(updates.subtitle !== undefined ? { subtitle: updates.subtitle } : {}),
+        ...(updates.merchandisingTag !== undefined ? { merchandisingTag: updates.merchandisingTag } : {}),
+        ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
+        ...(updates.showOnHomepage !== undefined ? { showOnHomepage: updates.showOnHomepage } : {}),
+        updatedAt: new Date(),
+      },
+      include: { subcategories: true },
+    });
+    return this.mapCategory(updated);
+  }
+
+  public async toggleCategoryActive(id: string, isActive: boolean): Promise<CategoryRecord> {
+    return this.updateCategory(id, { isActive });
+  }
+
+  // ------------------- PRODUCTS & VARIANTS -------------------
+  public async createProduct(
+    product: ProductRecord,
+    variants: Omit<ProductVariantRecord, "id" | "productId">[]
+  ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
+    for (const v of variants) {
+      validateVariantFinancialInputs(v);
+    }
+    validateHsnAndGst(product.proposedHsn, product.proposedGstRate);
+
+    const shippingMethod = product.shippingMethod || ShippingMethod.PLATFORM_STANDARD;
+    const sellerDeliveryCharge = product.sellerDeliveryCharge ?? 0;
+    const dispatchLeadDays = product.dispatchLeadDays || 3;
+    const serviceableRegions =
+      product.serviceableRegions && product.serviceableRegions.length > 0
+        ? product.serviceableRegions
+        : ["ALL_INDIA"];
+    const taxVerificationStatus = product.taxVerificationStatus || TaxVerificationStatus.PENDING_REVIEW;
+
+    const result = await this.runTransaction(async (tx: any) => {
+      if (variants.length > 0) {
+        const dupSku = await tx.productVariant.findFirst({
+          where: { OR: variants.map((v) => ({ sku: { equals: v.sku, mode: "insensitive" } })) },
+        });
+        if (dupSku) {
+          throw new Error(`SKU constraint violation: SKU '${dupSku.sku}' is already in use.`);
+        }
+      }
+
+      const createdProduct = await tx.product.create({
+        data: {
+          id: product.id,
+          sellerId: product.sellerId,
+          categoryId: product.categoryId,
+          subcategoryId: product.subcategoryId ?? null,
+          audience: product.audience ?? null,
+          title: product.title,
+          slug: product.slug,
+          description: product.description,
+          fabricMaterial: product.fabricMaterial,
+          occasion: product.occasion,
+          fit: product.fit,
+          careInstructions: product.careInstructions,
+          moderationStatus: product.moderationStatus,
+          rejectionReason: product.rejectionReason ?? null,
+          brandClaim: product.brandClaim ?? null,
+          brandAuthorizationDocKey: product.brandAuthorizationDocKey ?? null,
+          images: product.images ?? [],
+          styleTags: product.styleTags ?? [],
+          isActive: product.isActive,
+          costPrice: product.costPrice ?? null,
+          proposedHsn: product.proposedHsn ?? null,
+          proposedGstRate: product.proposedGstRate ?? null,
+          taxCategory: product.taxCategory ?? null,
+          taxClassificationNotes: product.taxClassificationNotes ?? null,
+          taxSupportingDocKey: product.taxSupportingDocKey ?? null,
+          taxVerificationStatus,
+          taxRejectionReason: product.taxRejectionReason ?? null,
+          taxRequestedChanges: product.taxRequestedChanges ?? null,
+          shippingMethod,
+          sellerDeliveryCharge,
+          dispatchLeadDays,
+          serviceableRegions,
+          discountConfigJson: product.discountConfig ? (product.discountConfig as Prisma.InputJsonValue) : undefined,
+          createdAt: product.createdAt ?? new Date(),
+          updatedAt: product.updatedAt ?? new Date(),
+        },
+        include: { taxConfigs: true },
+      });
+
+      const createdVariants: any[] = [];
+      for (const v of variants) {
+        const variantId = crypto.randomUUID();
+        const invId = crypto.randomUUID();
+        const createdVar = await tx.productVariant.create({
+          data: {
+            id: variantId,
+            productId: createdProduct.id,
+            sku: v.sku,
+            colorName: v.colorName,
+            colorHex: v.colorHex,
+            sizeName: v.sizeName,
+            mrp: v.mrp,
+            price: v.price,
+            costPrice: v.costPrice ?? null,
+            inventory: {
+              create: {
+                id: invId,
+                availableStock: v.availableStock,
+                reservedStock: v.reservedStock ?? 0,
+              },
+            },
+          },
+          include: { inventory: true },
+        });
+
+        await tx.inventoryMovement.create({
+          data: {
+            id: crypto.randomUUID(),
+            variantId,
+            inventoryId: invId,
+            movementType: "INITIAL_STOCK",
+            quantityDelta: v.availableStock,
+            availableAfter: v.availableStock,
+            reservedAfter: v.reservedStock ?? 0,
+            referenceType: "Product",
+            referenceId: createdProduct.id,
+          },
+        });
+
+        createdVariants.push(createdVar);
+      }
+
+      return { createdProduct, createdVariants };
+    });
+
+    return {
+      product: this.mapProduct(result.createdProduct),
+      variants: result.createdVariants.map((v: any) => this.mapVariant(v)),
+    };
+  }
+
+  public async updateProduct(
+    productId: string,
+    updates: Partial<ProductRecord>,
+    variantsUpdates?: {
+      id?: string;
+      sku: string;
+      price: number;
+      mrp?: number;
+      costPrice?: number | null;
+      availableStock: number;
+      colorName?: string;
+      colorHex?: string;
+      sizeName?: string;
+    }[]
+  ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
+    const existing = await this.prisma.product.findUnique({
+      where: { id: productId },
+      include: {
+        taxConfigs: true,
+        variants: { include: { inventory: true } },
+      },
+    });
+    if (!existing) throw new Error(`Product '${productId}' not found.`);
+
+    validateHsnAndGst(updates.proposedHsn ?? undefined, updates.proposedGstRate ?? undefined);
+    if (
+      updates.sellerDeliveryCharge !== undefined &&
+      (typeof updates.sellerDeliveryCharge !== "number" || updates.sellerDeliveryCharge < 0)
+    ) {
+      throw new Error("Invalid seller delivery charge: Must be a non-negative number.");
+    }
+    if (
+      updates.dispatchLeadDays !== undefined &&
+      (typeof updates.dispatchLeadDays !== "number" || updates.dispatchLeadDays < 1 || updates.dispatchLeadDays > 30)
+    ) {
+      throw new Error("Invalid dispatch lead days: Must be between 1 and 30 days.");
+    }
+
+    let materialTaxAttributesChanged = false;
+    if (updates.proposedHsn !== undefined && updates.proposedHsn !== existing.proposedHsn) {
+      materialTaxAttributesChanged = true;
+    }
+    if (
+      updates.proposedGstRate !== undefined &&
+      updates.proposedGstRate !== toOptNum(existing.proposedGstRate)
+    ) {
+      materialTaxAttributesChanged = true;
+    }
+    if (updates.taxCategory !== undefined && updates.taxCategory !== existing.taxCategory) {
+      materialTaxAttributesChanged = true;
+    }
+    if (updates.fabricMaterial !== undefined && updates.fabricMaterial !== existing.fabricMaterial) {
+      materialTaxAttributesChanged = true;
+    }
+    if (updates.title !== undefined && updates.title !== existing.title) {
+      materialTaxAttributesChanged = true;
+    }
+    if (updates.categoryId !== undefined && updates.categoryId !== existing.categoryId) {
+      materialTaxAttributesChanged = true;
+    }
+    if (updates.subcategoryId !== undefined && updates.subcategoryId !== existing.subcategoryId) {
+      materialTaxAttributesChanged = true;
+    }
+
+    if (Array.isArray(variantsUpdates)) {
+      for (const vUp of variantsUpdates) {
+        validateVariantFinancialInputs(vUp);
+      }
+    }
+
+    const result = await this.runTransaction(async (tx: any) => {
+      if (Array.isArray(variantsUpdates)) {
+        for (const vUp of variantsUpdates) {
+          const existingVar = (existing.variants || []).find(
+            (ev: any) => (vUp.id && ev.id === vUp.id) || ev.sku.toLowerCase() === vUp.sku.toLowerCase()
+          );
+
+          if (!existingVar) {
+            materialTaxAttributesChanged = true;
+            const dupSku = await tx.productVariant.findFirst({
+              where: { sku: { equals: vUp.sku, mode: "insensitive" } },
+            });
+            if (dupSku) {
+              throw new Error(`SKU constraint violation: SKU '${vUp.sku}' is already in use.`);
+            }
+            const newVariantId = crypto.randomUUID();
+            const newInvId = crypto.randomUUID();
+            await tx.productVariant.create({
+              data: {
+                id: newVariantId,
+                productId,
+                sku: vUp.sku,
+                colorName: vUp.colorName || "Classic",
+                colorHex: vUp.colorHex || "#000000",
+                sizeName: vUp.sizeName || "Free Size",
+                mrp: vUp.mrp ?? vUp.price,
+                price: vUp.price,
+                costPrice: vUp.costPrice ?? null,
+                inventory: {
+                  create: {
+                    id: newInvId,
+                    availableStock: vUp.availableStock,
+                    reservedStock: 0,
+                  },
+                },
+              },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                id: crypto.randomUUID(),
+                variantId: newVariantId,
+                inventoryId: newInvId,
+                movementType: "INITIAL_STOCK",
+                quantityDelta: vUp.availableStock,
+                availableAfter: vUp.availableStock,
+                reservedAfter: 0,
+                referenceType: "ProductVariantAdded",
+                referenceId: productId,
+              },
+            });
+          } else {
+            if (typeof vUp.price === "number" && vUp.price !== toNum(existingVar.price)) {
+              materialTaxAttributesChanged = true;
+            }
+            await tx.productVariant.update({
+              where: { id: existingVar.id },
+              data: {
+                price: vUp.price,
+                ...(vUp.mrp !== undefined ? { mrp: vUp.mrp } : {}),
+                ...(vUp.costPrice !== undefined ? { costPrice: vUp.costPrice } : {}),
+                ...(vUp.colorName ? { colorName: vUp.colorName } : {}),
+                ...(vUp.colorHex ? { colorHex: vUp.colorHex } : {}),
+                ...(vUp.sizeName ? { sizeName: vUp.sizeName } : {}),
+                updatedAt: new Date(),
+              },
+            });
+
+            if (vUp.availableStock !== undefined && existingVar.inventory) {
+              const delta = vUp.availableStock - existingVar.inventory.availableStock;
+              if (delta !== 0) {
+                await tx.inventory.update({
+                  where: { id: existingVar.inventory.id },
+                  data: {
+                    availableStock: vUp.availableStock,
+                    version: { increment: 1 },
+                    updatedAt: new Date(),
+                  },
+                });
+                await tx.inventoryMovement.create({
+                  data: {
+                    id: crypto.randomUUID(),
+                    variantId: existingVar.id,
+                    inventoryId: existingVar.inventory.id,
+                    movementType: "ADJUSTMENT",
+                    quantityDelta: delta,
+                    availableAfter: vUp.availableStock,
+                    reservedAfter: existingVar.inventory.reservedStock,
+                    referenceType: "ProductUpdate",
+                    referenceId: productId,
+                  },
+                });
+              }
+            }
+          }
+        }
+      }
+
+      let newTaxStatus = updates.taxVerificationStatus ?? (existing.taxVerificationStatus as TaxVerificationStatus);
+      if (
+        materialTaxAttributesChanged &&
+        existing.taxVerificationStatus === TaxVerificationStatus.APPROVED
+      ) {
+        newTaxStatus = TaxVerificationStatus.PENDING_REVIEW;
+        await tx.productTaxConfig.updateMany({
+          where: { productId, isCurrent: true },
+          data: { isCurrent: false },
+        });
+      }
+
+      const updatedProd = await tx.product.update({
+        where: { id: productId },
+        data: {
+          ...(updates.categoryId !== undefined ? { categoryId: updates.categoryId } : {}),
+          ...(updates.subcategoryId !== undefined ? { subcategoryId: updates.subcategoryId } : {}),
+          ...(updates.audience !== undefined ? { audience: updates.audience } : {}),
+          ...(updates.title !== undefined ? { title: updates.title } : {}),
+          ...(updates.slug !== undefined ? { slug: updates.slug } : {}),
+          ...(updates.description !== undefined ? { description: updates.description } : {}),
+          ...(updates.fabricMaterial !== undefined ? { fabricMaterial: updates.fabricMaterial } : {}),
+          ...(updates.occasion !== undefined ? { occasion: updates.occasion } : {}),
+          ...(updates.fit !== undefined ? { fit: updates.fit } : {}),
+          ...(updates.careInstructions !== undefined ? { careInstructions: updates.careInstructions } : {}),
+          ...(updates.moderationStatus !== undefined ? { moderationStatus: updates.moderationStatus } : {}),
+          ...(updates.rejectionReason !== undefined ? { rejectionReason: updates.rejectionReason } : {}),
+          ...(updates.brandClaim !== undefined ? { brandClaim: updates.brandClaim } : {}),
+          ...(updates.brandAuthorizationDocKey !== undefined
+            ? { brandAuthorizationDocKey: updates.brandAuthorizationDocKey }
+            : {}),
+          ...(updates.images !== undefined ? { images: updates.images } : {}),
+          ...(updates.styleTags !== undefined ? { styleTags: updates.styleTags } : {}),
+          ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
+          ...(updates.costPrice !== undefined ? { costPrice: updates.costPrice } : {}),
+          ...(updates.proposedHsn !== undefined ? { proposedHsn: updates.proposedHsn } : {}),
+          ...(updates.proposedGstRate !== undefined ? { proposedGstRate: updates.proposedGstRate } : {}),
+          ...(updates.taxCategory !== undefined ? { taxCategory: updates.taxCategory } : {}),
+          ...(updates.taxClassificationNotes !== undefined
+            ? { taxClassificationNotes: updates.taxClassificationNotes }
+            : {}),
+          ...(updates.taxSupportingDocKey !== undefined
+            ? { taxSupportingDocKey: updates.taxSupportingDocKey }
+            : {}),
+          taxVerificationStatus: newTaxStatus,
+          ...(updates.shippingMethod !== undefined ? { shippingMethod: updates.shippingMethod } : {}),
+          ...(updates.sellerDeliveryCharge !== undefined
+            ? { sellerDeliveryCharge: updates.sellerDeliveryCharge }
+            : {}),
+          ...(updates.dispatchLeadDays !== undefined ? { dispatchLeadDays: updates.dispatchLeadDays } : {}),
+          ...(updates.serviceableRegions !== undefined
+            ? { serviceableRegions: updates.serviceableRegions }
+            : {}),
+          ...(updates.discountConfig !== undefined
+            ? {
+                discountConfigJson: updates.discountConfig
+                  ? (updates.discountConfig as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
+              }
+            : {}),
+          updatedAt: new Date(),
+        },
+        include: {
+          taxConfigs: { where: { isCurrent: true } },
+          variants: { include: { inventory: true } },
+        },
+      });
+
+      return updatedProd;
+    });
+
+    return {
+      product: this.mapProduct(result),
+      variants: (result.variants || []).map((v: any) => this.mapVariant(v)),
+    };
+  }
+
+  public async recordTaxDecision(
+    productId: string,
+    decision: {
+      status: TaxVerificationStatus;
+      approvedGstRate?: number;
+      reason?: string;
+      effectiveFrom?: Date;
+      effectiveTo?: Date | null;
+      adminUserId: string;
+      reviewNotes?: string;
+    }
+  ): Promise<ProductRecord> {
+    const product = await this.prisma.product.findUnique({
+      where: { id: productId },
+      include: { taxConfigs: true },
+    });
+    if (!product) throw new Error(`Product '${productId}' not found.`);
+
+    const updated = await this.runTransaction(async (tx: any) => {
+      if (decision.status === TaxVerificationStatus.APPROVED) {
+        const rate = decision.approvedGstRate ?? toOptNum(product.proposedGstRate);
+        validateHsnAndGst(undefined, rate ?? -1);
+
+        const maxVersion = (product.taxConfigs || []).reduce(
+          (max: number, tc: any) => (tc.version > max ? tc.version : max),
+          0
+        );
+        const nextVersion = maxVersion + 1;
+
+        await tx.productTaxConfig.updateMany({
+          where: { productId, isCurrent: true },
+          data: { isCurrent: false },
+        });
+
+        await tx.productTaxConfig.create({
+          data: {
+            id: crypto.randomUUID(),
+            productId: product.id,
+            hsnCode: product.proposedHsn || "5007",
+            approvedGstRate: rate!,
+            taxCategory: product.taxCategory || "Handloom Apparel",
+            effectiveFrom: decision.effectiveFrom || new Date(),
+            effectiveTo: decision.effectiveTo || null,
+            approvedByUserId: decision.adminUserId,
+            approvedAt: new Date(),
+            decisionReason: decision.reason || "Approved by Super Admin",
+            reviewNotes: decision.reviewNotes ?? null,
+            version: nextVersion,
+            isCurrent: true,
+          },
+        });
+
+        return tx.product.update({
+          where: { id: productId },
+          data: {
+            taxVerificationStatus: TaxVerificationStatus.APPROVED,
+            taxRejectionReason: null,
+            taxRequestedChanges: null,
+            updatedAt: new Date(),
+          },
+          include: { taxConfigs: { where: { isCurrent: true } } },
+        });
+      }
+
+      const dataPatch: Record<string, any> = {
+        taxVerificationStatus: decision.status,
+        updatedAt: new Date(),
+      };
+      if (decision.status === TaxVerificationStatus.REJECTED) {
+        dataPatch.taxRejectionReason = decision.reason || "Tax configuration rejected.";
+      } else if (decision.status === TaxVerificationStatus.CHANGES_REQUESTED) {
+        dataPatch.taxRequestedChanges = decision.reason || "Additional tax details requested.";
+      }
+
+      return tx.product.update({
+        where: { id: productId },
+        data: dataPatch,
+        include: { taxConfigs: { where: { isCurrent: true } } },
+      });
+    });
+
+    return this.mapProduct(updated);
+  }
+
+  public async listTaxProposals(filter?: {
+    status?: TaxVerificationStatus;
+  }): Promise<{ product: ProductRecord; seller: SellerProfileRecord }[]> {
+    const rows = await this.prisma.product.findMany({
+      where: {
+        isDeleted: false,
+        ...(filter?.status ? { taxVerificationStatus: filter.status } : {}),
+      },
+      include: {
+        seller: true,
+        taxConfigs: { where: { isCurrent: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+
+    return rows
+      .filter((r: any) => Boolean(r.seller))
+      .map((r: any) => ({
+        product: this.mapProduct(r),
+        seller: this.mapSellerProfile(r.seller),
+      }));
+  }
+
+  public updatePolicyConfig(newConfig: Partial<MarketplacePolicyConfig>): MarketplacePolicyConfig {
+    const validated = validatePolicyConfigPatch(this.policyConfig, newConfig);
+    Object.assign(this.policyConfig, validated);
+
+    this.pendingPolicySync = this.prisma.systemConfiguration
+      .upsert({
+        where: { key: POLICY_CONFIG_DB_KEY },
+        update: {
+          valueJson: validated as unknown as Prisma.InputJsonValue,
+          updatedAt: new Date(),
+        },
+        create: {
+          key: POLICY_CONFIG_DB_KEY,
+          valueJson: validated as unknown as Prisma.InputJsonValue,
+        },
+      })
+      .then(() => undefined)
+      .catch(() => undefined);
+
+    return { ...this.policyConfig };
+  }
+
+  public async findProductById(id: string): Promise<ProductRecord | null> {
+    const row = await this.prisma.product.findUnique({
+      where: { id },
+      include: { taxConfigs: { where: { isCurrent: true } } },
+    });
+    return row ? this.mapProduct(row) : null;
+  }
+
+  public async findProductBySlug(
+    slug: string
+  ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
+    const row = await this.prisma.product.findUnique({
+      where: { slug },
+      include: {
+        taxConfigs: { where: { isCurrent: true } },
+        variants: { include: { inventory: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      product: this.mapProduct(row),
+      variants: (row.variants || []).map((v: any) => this.mapVariant(v)),
+    };
+  }
+
+  public async findVariantsByProductId(productId: string): Promise<ProductVariantRecord[]> {
+    const rows = await this.prisma.productVariant.findMany({
+      where: { productId },
+      include: { inventory: true },
+    });
+    return rows.map((r: any) => this.mapVariant(r));
+  }
+
+  public async findVariantById(variantId: string): Promise<ProductVariantRecord | null> {
+    const row = await this.prisma.productVariant.findUnique({
+      where: { id: variantId },
+      include: { inventory: true },
+    });
+    return row ? this.mapVariant(row) : null;
+  }
+
+  public async listApprovedProducts(filter?: {
+    categoryId?: string;
+    subcategoryId?: string;
+    audience?: string;
+    occasion?: string;
+    fabric?: string;
+    searchQuery?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    sortBy?: "price_asc" | "price_desc" | "newest";
+    sellerId?: string;
+  }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]> {
+    const rows = await this.prisma.product.findMany({
+      where: {
+        moderationStatus: ProductModerationStatus.APPROVED,
+        isActive: true,
+        isDeleted: false,
+        category: { isActive: true },
+        ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
+      },
+      include: {
+        category: { include: { subcategories: true } },
+        seller: true,
+        taxConfigs: { where: { isCurrent: true } },
+        variants: { include: { inventory: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
+
+    for (const row of rows) {
+      const prod = this.mapProduct(row);
+      const variants = (row.variants || []).map((v: any) => this.mapVariant(v));
+      if (variants.length === 0) continue;
+
+      const totalStock = variants.reduce((sum: number, v: ProductVariantRecord) => sum + v.availableStock, 0);
+      if (totalStock <= 0) continue;
+
+      if (filter?.categoryId) {
+        const catMatches =
+          prod.categoryId === filter.categoryId ||
+          row.category?.slug === filter.categoryId ||
+          row.category?.id === filter.categoryId;
+        if (!catMatches) continue;
+      }
+
+      if (filter?.subcategoryId) {
+        let subMatches = prod.subcategoryId === filter.subcategoryId;
+        if (!subMatches && prod.subcategoryId && row.category?.subcategories) {
+          subMatches = row.category.subcategories.some(
+            (s: any) => s.id === prod.subcategoryId && (s.slug === filter.subcategoryId || s.id === filter.subcategoryId)
+          );
+        }
+        if (!subMatches) continue;
+      }
+
+      if (filter?.audience && prod.audience && prod.audience.toLowerCase() !== filter.audience.toLowerCase()) continue;
+      if (filter?.occasion && prod.occasion.toLowerCase() !== filter.occasion.toLowerCase()) continue;
+      if (filter?.fabric && prod.fabricMaterial.toLowerCase() !== filter.fabric.toLowerCase()) continue;
+
+      if (filter?.searchQuery) {
+        const q = filter.searchQuery.toLowerCase();
+        const hit =
+          prod.title.toLowerCase().includes(q) ||
+          prod.description.toLowerCase().includes(q) ||
+          prod.fabricMaterial.toLowerCase().includes(q);
+        if (!hit) continue;
+      }
+
+      if (filter?.minPrice !== undefined || filter?.maxPrice !== undefined) {
+        const hasRangeMatch = variants.some((v: ProductVariantRecord) => {
+          if (filter.minPrice !== undefined && v.price < filter.minPrice) return false;
+          if (filter.maxPrice !== undefined && v.price > filter.maxPrice) return false;
+          return true;
+        });
+        if (!hasRangeMatch) continue;
+      }
+
+      list.push({
+        product: prod,
+        variants,
+        sellerStoreName: row.seller?.storeName || "ICM Verified Artisan Guild",
+      });
+    }
+
+    if (filter?.sortBy === "price_asc") {
+      list.sort((a, b) => Math.min(...a.variants.map((v) => v.price)) - Math.min(...b.variants.map((v) => v.price)));
+    } else if (filter?.sortBy === "price_desc") {
+      list.sort((a, b) => Math.max(...b.variants.map((v) => v.price)) - Math.max(...a.variants.map((v) => v.price)));
+    } else {
+      list.sort((a, b) => b.product.createdAt.getTime() - a.product.createdAt.getTime());
+    }
+
+    return list;
+  }
+
+  public async listSellerProducts(
+    sellerId: string
+  ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }[]> {
+    const rows = await this.prisma.product.findMany({
+      where: { sellerId, isDeleted: false },
+      include: {
+        taxConfigs: { where: { isCurrent: true } },
+        variants: { include: { inventory: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r: any) => ({
+      product: this.mapProduct(r),
+      variants: (r.variants || []).map((v: any) => this.mapVariant(v)),
+    }));
+  }
+
+  public async listModerationQueue(): Promise<
+    { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]
+  > {
+    const rows = await this.prisma.product.findMany({
+      where: {
+        isDeleted: false,
+        moderationStatus: { in: [ProductModerationStatus.SUBMITTED, ProductModerationStatus.UNDER_REVIEW] },
+      },
+      include: {
+        seller: true,
+        taxConfigs: { where: { isCurrent: true } },
+        variants: { include: { inventory: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r: any) => ({
+      product: this.mapProduct(r),
+      variants: (r.variants || []).map((v: any) => this.mapVariant(v)),
+      sellerStoreName: r.seller?.storeName || "Unknown Seller",
+    }));
+  }
+
+  public async updateProductModerationStatus(
+    productId: string,
+    status: ProductModerationStatus,
+    reason?: string,
+    reviewerUserId = "moderation_reviewer"
+  ): Promise<void> {
+    const prod = await this.prisma.product.findUnique({ where: { id: productId } });
+    if (!prod) throw new Error("Product not found.");
+
+    await this.runTransaction(async (tx: any) => {
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          moderationStatus: status,
+          rejectionReason: reason || null,
+          updatedAt: new Date(),
+        },
+      });
+      await tx.productModerationRecord.create({
+        data: {
+          id: crypto.randomUUID(),
+          productId,
+          reviewerUserId,
+          status,
+          reason: reason || null,
+        },
+      });
+    });
+  }
+
+  public async updateVariantStock(variantId: string, availableStock: number): Promise<void> {
+    if (typeof availableStock !== "number" || availableStock < 0) {
+      throw new Error("Available stock cannot be negative.");
+    }
+    const existingInv = await this.prisma.inventory.findUnique({ where: { variantId } });
+    if (!existingInv) throw new Error("Variant not found.");
+
+    const delta = availableStock - existingInv.availableStock;
+    await this.runTransaction(async (tx: any) => {
+      await tx.inventory.update({
+        where: { variantId },
+        data: {
+          availableStock,
+          version: { increment: 1 },
+          updatedAt: new Date(),
+        },
+      });
+      await tx.inventoryMovement.create({
+        data: {
+          id: crypto.randomUUID(),
+          variantId,
+          inventoryId: existingInv.id,
+          movementType: "ADJUSTMENT",
+          quantityDelta: delta,
+          availableAfter: availableStock,
+          reservedAfter: existingInv.reservedStock,
+          referenceType: "ManualStockUpdate",
+          referenceId: variantId,
+        },
+      });
+    });
+  }
+
+  public async updateProductActiveStatus(productId: string, isActive: boolean): Promise<void> {
+    const prod = await this.prisma.product.findUnique({ where: { id: productId } });
+    if (!prod) throw new Error("Product not found.");
+    await this.prisma.product.update({
+      where: { id: productId },
+      data: { isActive, updatedAt: new Date() },
+    });
+  }
+
+  // ------------------- CART REPRICING -------------------
+  private async buildVariantLookupMap(
+    db: any,
+    rawItems: { variantId: string; quantity: number }[]
+  ): Promise<{ lookup: Map<string, VariantResolutionLookup>; invIdByVariant: Map<string, string> }> {
+    const lookup = new Map<string, VariantResolutionLookup>();
+    const invIdByVariant = new Map<string, string>();
+    const variantIds = Array.from(
+      new Set(
+        rawItems
+          .map((i) => (i && typeof i.variantId === "string" ? i.variantId : ""))
+          .filter(Boolean)
+      )
+    );
+    if (variantIds.length === 0) return { lookup, invIdByVariant };
+
+    const variantRows = await db.productVariant.findMany({
+      where: { id: { in: variantIds } },
+      include: {
+        inventory: true,
+        product: {
+          include: {
+            seller: true,
+            taxConfigs: { where: { isCurrent: true } },
+          },
+        },
+      },
+    });
+
+    for (const row of variantRows) {
+      const variant = this.mapVariant(row);
+      const product = this.mapProduct(row.product);
+      lookup.set(variant.id, {
+        variant,
+        product,
+        sellerStoreName: row.product?.seller?.storeName || "Boutique Atelier",
+      });
+      if (row.inventory?.id) {
+        invIdByVariant.set(variant.id, row.inventory.id);
+      }
+    }
+
+    return { lookup, invIdByVariant };
+  }
+
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
+    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems);
+    return computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
+  }
+
+  // ------------------- CHECKOUT & MULTI-VENDOR ORDERS -------------------
+  public async findOrderByIdempotencyKey(
+    idempotencyKey: string,
+    customerId?: string
+  ): Promise<CustomerOrderRecord | null> {
+    if (!idempotencyKey) return null;
+    const row = customerId
+      ? await this.prisma.customerOrder.findUnique({
+          where: { customerId_idempotencyKey: { customerId, idempotencyKey } },
+          include: { subOrders: { include: { items: true } } },
+        })
+      : await this.prisma.customerOrder.findFirst({
+          where: { idempotencyKey },
+          include: { subOrders: { include: { items: true } } },
+        });
+    return row ? this.mapOrder(row) : null;
+  }
+
+  public async createCustomerOrder(
+    customerId: string,
+    customerEmail: string,
+    rawItems: { variantId: string; quantity: number }[],
+    shippingAddress: OrderAddress,
+    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID,
+    options?: OrderCreationOptions
+  ): Promise<CustomerOrderRecord> {
+    validateOrderAddress(shippingAddress);
+
+    if (options?.idempotencyKey) {
+      const existing = await this.findOrderByIdempotencyKey(options.idempotencyKey, customerId);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const paymentMethod = options?.paymentMethod || (initialPaymentStatus === OrderPaymentStatus.PENDING ? "PAYTM" : "DIRECT");
+    const isPendingReserve = initialPaymentStatus === OrderPaymentStatus.PENDING;
+
+    const createdOrder = await this.runSerializableTransaction(async (tx: any) => {
+        if (options?.idempotencyKey) {
+          const replayInTx = await tx.customerOrder.findUnique({
+            where: { customerId_idempotencyKey: { customerId, idempotencyKey: options.idempotencyKey } },
+            include: { subOrders: { include: { items: true } } },
+          });
+          if (replayInTx) return replayInTx;
+        }
+
+        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems);
+        const repriced = computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
+        if (!repriced.isValidForCheckout) {
+          throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
+        }
+
+        const parentOrderId = crypto.randomUUID();
+        const orderNumber = `VA-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
+
+        // 1. Atomic conditional inventory reservation/decrement (prevents oversell)
+        const reservationsToCreate: any[] = [];
+        const movementsToCreate: any[] = [];
+        const txNow = new Date();
+        for (const item of repriced.items) {
+          const updatedCount = await tx.inventory.updateMany({
+            where: {
+              variantId: item.variantId,
+              availableStock: { gte: item.quantity },
+            },
+            data: {
+              availableStock: { decrement: item.quantity },
+              ...(isPendingReserve ? { reservedStock: { increment: item.quantity } } : {}),
+              version: { increment: 1 },
+              updatedAt: txNow,
+            },
+          });
+
+          const countVal = typeof updatedCount === "object" ? updatedCount.count : Number(updatedCount);
+          if (countVal === 0) {
+            throw new Error(`Inventory race: Variant '${item.sku}' ran out of stock.`);
+          }
+
+          const invId = invIdByVariant.get(item.variantId);
+          reservationsToCreate.push({
+            id: crypto.randomUUID(),
+            variantId: item.variantId,
+            orderId: parentOrderId,
+            quantity: item.quantity,
+            status: isPendingReserve ? "ACTIVE" : "COMMITTED",
+          });
+
+          if (invId) {
+            movementsToCreate.push({
+              id: crypto.randomUUID(),
+              variantId: item.variantId,
+              inventoryId: invId,
+              movementType: isPendingReserve ? "RESERVATION" : "COMMIT",
+              quantityDelta: -item.quantity,
+              availableAfter: Math.max(0, item.availableStock - item.quantity),
+              reservedAfter: Number(lookup.get(item.variantId)?.variant?.reservedStock ?? 0) + (isPendingReserve ? item.quantity : 0),
+              referenceType: "CustomerOrder",
+              referenceId: parentOrderId,
+              actorUserId: customerId,
+            });
+          }
+        }
+
+        // 2. Group per seller and compute splits in-memory
+        const sellerGroups = new Map<string, typeof repriced.items>();
+        for (const item of repriced.items) {
+          const list = sellerGroups.get(item.sellerId) || [];
+          list.push(item);
+          sellerGroups.set(item.sellerId, list);
+        }
+
+        const isRealPrismaTx = typeof tx.stockReservation.createMany === "function";
+
+        const resProm =
+          reservationsToCreate.length > 0
+            ? isRealPrismaTx
+              ? tx.stockReservation.createMany({ data: reservationsToCreate })
+              : Promise.all(reservationsToCreate.map((row) => tx.stockReservation.create({ data: row })))
+            : Promise.resolve();
+        const movProm =
+          movementsToCreate.length > 0
+            ? isRealPrismaTx
+              ? tx.inventoryMovement.createMany({ data: movementsToCreate })
+              : Promise.all(movementsToCreate.map((row) => tx.inventoryMovement.create({ data: row })))
+            : Promise.resolve();
+        const ledgerRowsProm =
+          initialPaymentStatus === OrderPaymentStatus.PAID
+            ? tx.settlementLedger.findMany({ where: { sellerId: { in: Array.from(sellerGroups.keys()) } } })
+            : Promise.resolve([]);
+
+        const [, , allSellerLedgerRows] = await Promise.all([resProm, movProm, ledgerRowsProm]);
+
+        const balBeforeBySeller = new Map<string, number>();
+        if (initialPaymentStatus === OrderPaymentStatus.PAID) {
+          const bySeller = new Map<string, any[]>();
+          for (const entry of allSellerLedgerRows || []) {
+            const arr = bySeller.get(entry.sellerId) || [];
+            arr.push(entry);
+            bySeller.set(entry.sellerId, arr);
+          }
+          for (const sellerId of sellerGroups.keys()) {
+            const entries = bySeller.get(sellerId) || [];
+            balBeforeBySeller.set(
+              sellerId,
+              computeLedgerBalance(
+                entries.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
+              )
+            );
+          }
+        }
+
+        const subOrderSpecs: any[] = [];
+        let subOrderIndex = 1;
+        for (const [sellerId, items] of sellerGroups.entries()) {
+          const subOrderId = crypto.randomUUID();
+          const subOrderNumber = `${orderNumber}-S${subOrderIndex++}`;
+          const subtotal = items.reduce((sum, it) => sum + it.lineTotal, 0);
+          const subOrderTax = items.reduce((sum, it) => sum + (it.itemTaxAmount || 0), 0);
+          const isSellerManaged = items.some((it) => it.shippingMethod === ShippingMethod.SELLER_MANAGED);
+          const subOrderShipping = isSellerManaged
+            ? Math.max(...items.map((it) => it.sellerDeliveryCharge || 0))
+            : repriced.shippingFee > 0
+              ? Math.round(repriced.shippingFee / sellerGroups.size)
+              : 0;
+
+          const commissionRate = this.policyConfig.standardCommissionRate;
+          const commissionAmount = Math.round(subtotal * commissionRate);
+          const shippingReimbursement = isSellerManaged ? subOrderShipping : 0;
+          const netSellerAmount = subtotal - commissionAmount + shippingReimbursement;
+          const sellerStoreName = items[0]?.sellerStoreName || "Atelier Merchant";
+          const balBefore = balBeforeBySeller.get(sellerId) ?? 0;
+
+          subOrderSpecs.push({
+            subOrderId,
+            sellerId,
+            sellerStoreName,
+            subOrderNumber,
+            subtotal,
+            subOrderTax,
+            subOrderShipping,
+            commissionRate,
+            commissionAmount,
+            netSellerAmount,
+            balBefore,
+            items,
+          });
+        }
+
+        if (isRealPrismaTx) {
+          // Real PostgreSQL: single nested insert+return eliminates 6+ sequential WAN round-trips
+          return await tx.customerOrder.create({
+            data: {
+              id: parentOrderId,
+              customerId,
+              customerEmail,
+              orderNumber,
+              subtotalAmount: repriced.subtotal,
+              taxAmount: repriced.taxAmount,
+              shippingFee: repriced.shippingFee,
+              totalAmount: repriced.totalAmount,
+              paymentMethod,
+              paymentStatus: initialPaymentStatus,
+              shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
+              idempotencyKey: options?.idempotencyKey ?? null,
+              subOrders: {
+                create: subOrderSpecs.map((s) => ({
+                  id: s.subOrderId,
+                  sellerId: s.sellerId,
+                  sellerStoreName: s.sellerStoreName,
+                  subOrderNumber: s.subOrderNumber,
+                  subtotal: s.subtotal,
+                  taxAmount: s.subOrderTax,
+                  shippingFee: s.subOrderShipping,
+                  commissionRate: s.commissionRate,
+                  commissionAmount: s.commissionAmount,
+                  netSellerAmount: s.netSellerAmount,
+                  status: FulfilmentStatus.PLACED,
+                  items: {
+                    create: s.items.map((it: any) => ({
+                      id: crypto.randomUUID(),
+                      variantId: it.variantId,
+                      productName: it.productTitle,
+                      color: it.colorName,
+                      size: it.sizeName,
+                      sku: it.sku,
+                      unitPrice: it.unitPrice,
+                      quantity: it.quantity,
+                      lineTotal: it.lineTotal,
+                      hsnCode: it.hsnCode ?? null,
+                      gstRate: it.appliedGstRate ?? null,
+                      taxAmount: it.itemTaxAmount ?? null,
+                      approvedTaxConfigId: lookup.get(it.variantId)?.product.approvedTaxConfig?.id ?? null,
+                    })),
+                  },
+                  statusHistory: {
+                    create: {
+                      id: crypto.randomUUID(),
+                      fromStatus: null,
+                      toStatus: FulfilmentStatus.PLACED,
+                      actorUserId: customerId,
+                      reason: "Order placed",
+                    },
+                  },
+                  commissionRecord: {
+                    create: {
+                      id: crypto.randomUUID(),
+                      sellerId: s.sellerId,
+                      grossSubtotal: s.subtotal,
+                      commissionRate: s.commissionRate,
+                      commissionAmount: s.commissionAmount,
+                      netSellerAmount: s.netSellerAmount,
+                    },
+                  },
+                  ...(initialPaymentStatus === OrderPaymentStatus.PAID
+                    ? {
+                        ledgerEntries: {
+                          create: {
+                            id: crypto.randomUUID(),
+                            sellerId: s.sellerId,
+                            entryType: LedgerEntryType.SALE_CREDIT,
+                            amount: s.netSellerAmount,
+                            balanceAfter: s.balBefore + s.netSellerAmount,
+                            referenceNote: `Net settlement for order ${s.subOrderNumber} (Subtotal ₹${s.subtotal} - ${s.commissionRate * 100}% commission ₹${s.commissionAmount})`,
+                            status: LedgerStatus.ACCRUED,
+                          },
+                        },
+                      }
+                    : {}),
+                })),
+              },
+              ...(paymentMethod.toUpperCase() === "COD"
+                ? {
+                    codCollection: {
+                      create: {
+                        id: crypto.randomUUID(),
+                        expectedAmount: repriced.totalAmount,
+                        collectedAmount: 0,
+                        status: CodCollectionStatus.PENDING_COLLECTION,
+                      },
+                    },
+                  }
+                : {}),
+            },
+            include: { subOrders: { include: { items: true } } },
+          });
+        }
+
+        // Mock-delegate compatible fallback path
+        await tx.customerOrder.create({
+          data: {
+            id: parentOrderId,
+            customerId,
+            customerEmail,
+            orderNumber,
+            subtotalAmount: repriced.subtotal,
+            taxAmount: repriced.taxAmount,
+            shippingFee: repriced.shippingFee,
+            totalAmount: repriced.totalAmount,
+            paymentMethod,
+            paymentStatus: initialPaymentStatus,
+            shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
+            idempotencyKey: options?.idempotencyKey ?? null,
+          },
+        });
+
+        for (const s of subOrderSpecs) {
+          await tx.fulfilmentSubOrder.create({
+            data: {
+              id: s.subOrderId,
+              parentOrderId,
+              sellerId: s.sellerId,
+              sellerStoreName: s.sellerStoreName,
+              subOrderNumber: s.subOrderNumber,
+              subtotal: s.subtotal,
+              taxAmount: s.subOrderTax,
+              shippingFee: s.subOrderShipping,
+              commissionRate: s.commissionRate,
+              commissionAmount: s.commissionAmount,
+              netSellerAmount: s.netSellerAmount,
+              status: FulfilmentStatus.PLACED,
+              items: {
+                create: s.items.map((it: any) => ({
+                  id: crypto.randomUUID(),
+                  variantId: it.variantId,
+                  productName: it.productTitle,
+                  color: it.colorName,
+                  size: it.sizeName,
+                  sku: it.sku,
+                  unitPrice: it.unitPrice,
+                  quantity: it.quantity,
+                  lineTotal: it.lineTotal,
+                  hsnCode: it.hsnCode ?? null,
+                  gstRate: it.appliedGstRate ?? null,
+                  taxAmount: it.itemTaxAmount ?? null,
+                  approvedTaxConfigId: lookup.get(it.variantId)?.product.approvedTaxConfig?.id ?? null,
+                })),
+              },
+            },
+          });
+
+          await tx.orderStatusHistory.create({
+            data: {
+              id: crypto.randomUUID(),
+              subOrderId: s.subOrderId,
+              fromStatus: null,
+              toStatus: FulfilmentStatus.PLACED,
+              actorUserId: customerId,
+              reason: "Order placed",
+            },
+          });
+
+          await tx.commissionRecord.create({
+            data: {
+              id: crypto.randomUUID(),
+              subOrderId: s.subOrderId,
+              sellerId: s.sellerId,
+              grossSubtotal: s.subtotal,
+              commissionRate: s.commissionRate,
+              commissionAmount: s.commissionAmount,
+              netSellerAmount: s.netSellerAmount,
+            },
+          });
+
+          if (initialPaymentStatus === OrderPaymentStatus.PAID) {
+            await tx.settlementLedger.create({
+              data: {
+                id: crypto.randomUUID(),
+                sellerId: s.sellerId,
+                subOrderId: s.subOrderId,
+                entryType: LedgerEntryType.SALE_CREDIT,
+                amount: s.netSellerAmount,
+                balanceAfter: s.balBefore + s.netSellerAmount,
+                referenceNote: `Net settlement for order ${s.subOrderNumber} (Subtotal ₹${s.subtotal} - ${s.commissionRate * 100}% commission ₹${s.commissionAmount})`,
+                status: LedgerStatus.ACCRUED,
+              },
+            });
+          }
+        }
+
+        if (paymentMethod.toUpperCase() === "COD") {
+          await tx.codCollection.create({
+            data: {
+              id: crypto.randomUUID(),
+              orderId: parentOrderId,
+              expectedAmount: repriced.totalAmount,
+              collectedAmount: 0,
+              status: CodCollectionStatus.PENDING_COLLECTION,
+            },
+          });
+        }
+
+        return tx.customerOrder.findUnique({
+          where: { id: parentOrderId },
+          include: { subOrders: { include: { items: true } } },
+        });
+      });
+
+    return this.mapOrder(createdOrder);
+  }
+
+  public async confirmOrderPayment(
+    orderIdOrNumber: string,
+    transactionRef: string,
+    provider = "paytm",
+    paymentDetails?: any
+  ): Promise<{ order: CustomerOrderRecord; isDuplicate: boolean }> {
+    const result = await this.runSerializableTransaction(async (tx: any) => {
+      const order =
+        (await tx.customerOrder.findUnique({
+          where: { id: orderIdOrNumber },
+          include: { subOrders: { include: { items: true } } },
+        })) ??
+        (await tx.customerOrder.findUnique({
+          where: { orderNumber: orderIdOrNumber },
+          include: { subOrders: { include: { items: true } } },
+        }));
+
+      if (!order) {
+        throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
+      }
+
+      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+        return { order, isDuplicate: true };
+      }
+
+      await tx.customerOrder.update({
+        where: { id: order.id },
+        data: { paymentStatus: OrderPaymentStatus.PAID, updatedAt: new Date() },
+      });
+
+      // Commit reserved inventory
+      for (const sub of order.subOrders || []) {
+        for (const item of sub.items || []) {
+          await tx.inventory.updateMany({
+            where: { variantId: item.variantId, reservedStock: { gte: item.quantity } },
+            data: { reservedStock: { decrement: item.quantity }, version: { increment: 1 } },
+          });
+          const inv = await tx.inventory.findUnique({ where: { variantId: item.variantId } });
+          if (inv) {
+            await tx.inventoryMovement.create({
+              data: {
+                id: crypto.randomUUID(),
+                variantId: item.variantId,
+                inventoryId: inv.id,
+                movementType: "COMMIT",
+                quantityDelta: 0,
+                availableAfter: inv.availableStock,
+                reservedAfter: inv.reservedStock,
+                referenceType: "PaymentConfirmed",
+                referenceId: order.id,
+              },
+            });
+          }
+        }
+      }
+
+      await tx.stockReservation.updateMany({
+        where: { orderId: order.id, status: "ACTIVE" },
+        data: { status: "COMMITTED", updatedAt: new Date() },
+      });
+
+      // Accrue seller settlement ledger (guarded against double SALE_CREDIT)
+      for (const sub of order.subOrders || []) {
+        const netAmount = toNum(sub.netSellerAmount);
+        const existingCredit = await tx.settlementLedger.findFirst({
+          where: { subOrderId: sub.id, entryType: LedgerEntryType.SALE_CREDIT },
+        });
+        if (!existingCredit) {
+          const sellerLedger = await tx.settlementLedger.findMany({ where: { sellerId: sub.sellerId } });
+          const balBefore = computeLedgerBalance(
+            sellerLedger.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
+          );
+          await tx.settlementLedger.create({
+            data: {
+              id: crypto.randomUUID(),
+              sellerId: sub.sellerId,
+              subOrderId: sub.id,
+              entryType: LedgerEntryType.SALE_CREDIT,
+              amount: netAmount,
+              balanceAfter: balBefore + netAmount,
+              referenceNote: `Net settlement for verified order ${sub.subOrderNumber} (Subtotal ₹${toNum(sub.subtotal)} - ${toNum(sub.commissionRate) * 100}% commission ₹${toNum(sub.commissionAmount)})`,
+              status: LedgerStatus.ACCRUED,
+            },
+          });
+        }
+      }
+
+      const existingTxn = await tx.paymentTransaction.findFirst({
+        where: { orderId: order.id, transactionReference: transactionRef, status: OrderPaymentStatus.PAID },
+      });
+      if (!existingTxn) {
+        await tx.paymentTransaction.create({
+          data: {
+            id: crypto.randomUUID(),
+            orderId: order.id,
+            paymentProvider: provider,
+            transactionReference: transactionRef,
+            amount: toNum(order.totalAmount),
+            currency: "INR",
+            status: OrderPaymentStatus.PAID,
+            webhookSignature: paymentDetails?.signature || null,
+            isReconciled: true,
+          },
+        });
+      }
+
+      const refreshed = await tx.customerOrder.findUnique({
+        where: { id: order.id },
+        include: { subOrders: { include: { items: true } } },
+      });
+      return { order: refreshed, isDuplicate: false };
+    });
+
+    return { order: this.mapOrder(result.order), isDuplicate: result.isDuplicate };
+  }
+
+  public async failOrderPayment(orderIdOrNumber: string, reason: string): Promise<CustomerOrderRecord> {
+    const updated = await this.runSerializableTransaction(async (tx: any) => {
+      const order =
+        (await tx.customerOrder.findUnique({
+          where: { id: orderIdOrNumber },
+          include: { subOrders: { include: { items: true } } },
+        })) ??
+        (await tx.customerOrder.findUnique({
+          where: { orderNumber: orderIdOrNumber },
+          include: { subOrders: { include: { items: true } } },
+        }));
+
+      if (!order) {
+        throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
+      }
+      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+        return order;
+      }
+
+      await tx.customerOrder.update({
+        where: { id: order.id },
+        data: { paymentStatus: OrderPaymentStatus.FAILED, updatedAt: new Date() },
+      });
+
+      for (const sub of order.subOrders || []) {
+        await tx.fulfilmentSubOrder.update({
+          where: { id: sub.id },
+          data: { status: FulfilmentStatus.CANCELLED, updatedAt: new Date() },
+        });
+        await tx.orderStatusHistory.create({
+          data: {
+            id: crypto.randomUUID(),
+            subOrderId: sub.id,
+            fromStatus: sub.status as FulfilmentStatus,
+            toStatus: FulfilmentStatus.CANCELLED,
+            reason: reason || "Payment failed",
+          },
+        });
+
+        for (const item of sub.items || []) {
+          const inv = await tx.inventory.findUnique({ where: { variantId: item.variantId } });
+          if (inv) {
+            const decReserved = inv.reservedStock >= item.quantity ? item.quantity : 0;
+            const nextInv = await tx.inventory.update({
+              where: { id: inv.id },
+              data: {
+                availableStock: { increment: item.quantity },
+                reservedStock: { decrement: decReserved },
+                version: { increment: 1 },
+              },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                id: crypto.randomUUID(),
+                variantId: item.variantId,
+                inventoryId: inv.id,
+                movementType: "RELEASE",
+                quantityDelta: item.quantity,
+                availableAfter: nextInv.availableStock,
+                reservedAfter: nextInv.reservedStock,
+                referenceType: "PaymentFailed",
+                referenceId: order.id,
+              },
+            });
+          }
+        }
+      }
+
+      await tx.stockReservation.updateMany({
+        where: { orderId: order.id, status: "ACTIVE" },
+        data: { status: "RELEASED", updatedAt: new Date() },
+      });
+
+      await tx.paymentTransaction.create({
+        data: {
+          id: crypto.randomUUID(),
+          orderId: order.id,
+          paymentProvider: "paytm",
+          transactionReference: `FAILED-${Date.now()}`,
+          amount: toNum(order.totalAmount),
+          currency: "INR",
+          status: OrderPaymentStatus.FAILED,
+          webhookSignature: reason || null,
+          isReconciled: false,
+        },
+      });
+
+      return tx.customerOrder.findUnique({
+        where: { id: order.id },
+        include: { subOrders: { include: { items: true } } },
+      });
+    });
+
+    return this.mapOrder(updated);
+  }
+
+  public async updateCodCollectionStatus(
+    orderId: string,
+    status: CodCollectionStatus,
+    details?: { collectedAmount?: number; courierPartner?: string; remittanceRef?: string }
+  ): Promise<{ isDuplicate: boolean; status: CodCollectionStatus }> {
+    return this.runSerializableTransaction(async (tx: any) => {
+      const cod = await tx.codCollection.findUnique({ where: { orderId } });
+      if (!cod) throw new Error(`COD collection record not found for order '${orderId}'.`);
+
+      if (cod.status === status && status === CodCollectionStatus.REMITTED_TO_PLATFORM) {
+        return { isDuplicate: true, status: cod.status as CodCollectionStatus };
+      }
+      if (
+        cod.status === CodCollectionStatus.FAILED_RTO &&
+        (status === CodCollectionStatus.REMITTED_TO_PLATFORM || status === CodCollectionStatus.COLLECTED_BY_COURIER)
+      ) {
+        throw new Error(`Invalid COD state transition from '${cod.status}' to '${status}'.`);
+      }
+
+      const now = new Date();
+      await tx.codCollection.update({
+        where: { orderId },
+        data: {
+          status,
+          ...(details?.collectedAmount !== undefined ? { collectedAmount: details.collectedAmount } : {}),
+          ...(details?.courierPartner !== undefined ? { courierPartner: details.courierPartner } : {}),
+          ...(details?.remittanceRef !== undefined ? { remittanceRef: details.remittanceRef } : {}),
+          ...(status === CodCollectionStatus.COLLECTED_BY_COURIER ? { collectedAt: now } : {}),
+          ...(status === CodCollectionStatus.REMITTED_TO_PLATFORM ? { remittedAt: now } : {}),
+          updatedAt: now,
+        },
+      });
+
+      if (status === CodCollectionStatus.REMITTED_TO_PLATFORM || status === CodCollectionStatus.COLLECTED_BY_COURIER) {
+        const order = await tx.customerOrder.findUnique({
+          where: { id: orderId },
+          include: { subOrders: true },
+        });
+        if (order && order.paymentStatus !== OrderPaymentStatus.PAID) {
+          const subs = order.subOrders || [];
+          const sellerIds = Array.from(new Set(subs.map((s: any) => s.sellerId)));
+          const [, allSellerLedger] = await Promise.all([
+            tx.customerOrder.update({
+              where: { id: orderId },
+              data: { paymentStatus: OrderPaymentStatus.PAID, updatedAt: now },
+            }),
+            sellerIds.length > 0
+              ? tx.settlementLedger.findMany({ where: { sellerId: { in: sellerIds } } })
+              : Promise.resolve([]),
+          ]);
+          for (const sub of subs) {
+            const sellerLedger = (allSellerLedger || []).filter((e: any) => e.sellerId === sub.sellerId);
+            const existingCredit = sellerLedger.find(
+              (e: any) => e.subOrderId === sub.id && e.entryType === LedgerEntryType.SALE_CREDIT
+            );
+            if (!existingCredit) {
+              const netAmount = toNum(sub.netSellerAmount);
+              const balBefore = computeLedgerBalance(
+                sellerLedger.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
+              );
+              await tx.settlementLedger.create({
+                data: {
+                  id: crypto.randomUUID(),
+                  sellerId: sub.sellerId,
+                  subOrderId: sub.id,
+                  entryType: LedgerEntryType.SALE_CREDIT,
+                  amount: netAmount,
+                  balanceAfter: balBefore + netAmount,
+                  referenceNote: `COD remittance verified for sub-order ${sub.subOrderNumber}`,
+                  status: LedgerStatus.ACCRUED,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      return { isDuplicate: false, status };
+    });
+  }
+
+  public async findOrderByOrderNumber(orderNumber: string): Promise<CustomerOrderRecord | null> {
+    const row = await this.prisma.customerOrder.findUnique({
+      where: { orderNumber },
+      include: { subOrders: { include: { items: true } } },
+    });
+    return row ? this.mapOrder(row) : null;
+  }
+
+  public async listPaymentTransactions(orderId?: string): Promise<PaymentTransactionRecord[]> {
+    const rows = await this.prisma.paymentTransaction.findMany({
+      where: orderId ? { orderId } : undefined,
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r: any) => ({
+      id: r.id,
+      orderId: r.orderId,
+      paymentProvider: r.paymentProvider,
+      transactionReference: r.transactionReference,
+      amount: toNum(r.amount),
+      currency: r.currency,
+      status: r.status as OrderPaymentStatus,
+      webhookSignature: r.webhookSignature ?? null,
+      isReconciled: Boolean(r.isReconciled),
+      createdAt: new Date(r.createdAt),
+    }));
+  }
+
+  public async findCustomerOrderById(orderId: string): Promise<CustomerOrderRecord | null> {
+    const row = await this.prisma.customerOrder.findUnique({
+      where: { id: orderId },
+      include: { subOrders: { include: { items: true } } },
+    });
+    return row ? this.mapOrder(row) : null;
+  }
+
+  public async listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]> {
+    const rows = await this.prisma.customerOrder.findMany({
+      where: { customerId },
+      include: { subOrders: { include: { items: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r: any) => this.mapOrder(r));
+  }
+
+  public async findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null> {
+    const row = await this.prisma.fulfilmentSubOrder.findUnique({
+      where: { id: subOrderId },
+      include: { items: true },
+    });
+    return row ? this.mapSubOrder(row) : null;
+  }
+
+  public async listSellerSubOrders(sellerId: string): Promise<FulfilmentSubOrderRecord[]> {
+    const rows = await this.prisma.fulfilmentSubOrder.findMany({
+      where: { sellerId },
+      include: { items: true },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r: any) => this.mapSubOrder(r));
+  }
+
+  public async updateSubOrderStatus(
+    subOrderId: string,
+    status: FulfilmentStatus,
+    carrierName?: string,
+    trackingNumber?: string
+  ): Promise<void> {
+    const sub = await this.prisma.fulfilmentSubOrder.findUnique({ where: { id: subOrderId } });
+    if (!sub) throw new Error("Sub-order not found.");
+
+    assertFulfilmentTransition(sub.status as FulfilmentStatus, status);
+    const now = new Date();
+    const safeCarrier = carrierName ? String(carrierName).slice(0, 80) : sub.carrierName;
+    const safeTracking = trackingNumber ? String(trackingNumber).slice(0, 80) : sub.trackingNumber;
+
+    await this.runTransaction(async (tx: any) => {
+      await tx.fulfilmentSubOrder.update({
+        where: { id: subOrderId },
+        data: {
+          status,
+          ...(carrierName ? { carrierName: safeCarrier } : {}),
+          ...(trackingNumber ? { trackingNumber: safeTracking } : {}),
+          ...(status === FulfilmentStatus.DISPATCHED ? { dispatchedAt: now } : {}),
+          ...(status === FulfilmentStatus.DELIVERED ? { deliveredAt: now } : {}),
+          updatedAt: now,
+        },
+      });
+
+      await tx.orderStatusHistory.create({
+        data: {
+          id: crypto.randomUUID(),
+          subOrderId,
+          fromStatus: sub.status,
+          toStatus: status,
+          reason: "Fulfilment transition",
+        },
+      });
+
+      if ((status === FulfilmentStatus.DISPATCHED || status === FulfilmentStatus.DELIVERED) && safeTracking) {
+        await tx.shipment.upsert({
+          where: { subOrderId },
+          update: {
+            status,
+            ...(safeCarrier ? { carrierName: safeCarrier } : {}),
+            ...(safeTracking ? { trackingNumber: safeTracking } : {}),
+            ...(status === FulfilmentStatus.DELIVERED ? { deliveredAt: now } : {}),
+            updatedAt: now,
+          },
+          create: {
+            id: crypto.randomUUID(),
+            subOrderId,
+            carrierName: safeCarrier || "India Post / Courier",
+            trackingNumber: safeTracking,
+            status,
+            dispatchedAt: sub.dispatchedAt || now,
+            deliveredAt: status === FulfilmentStatus.DELIVERED ? now : null,
+          },
+        });
+      }
+    });
+  }
+
+  public async cancelSubOrder(subOrderId: string, reason: string): Promise<FulfilmentSubOrderRecord> {
+    const updated = await this.runSerializableTransaction(async (tx: any) => {
+      const sub = await tx.fulfilmentSubOrder.findUnique({
+        where: { id: subOrderId },
+        include: { items: true },
+      });
+      if (!sub) throw new Error("Sub-order not found.");
+      if (sub.status === FulfilmentStatus.CANCELLED) {
+        throw new Error("Sub-order is already cancelled.");
+      }
+      if (sub.status === FulfilmentStatus.DELIVERED) {
+        throw new Error(
+          "Delivered sub-orders cannot be directly cancelled. Returns process must be initiated."
+        );
+      }
+
+      const prevStatus = sub.status;
+      await tx.fulfilmentSubOrder.update({
+        where: { id: subOrderId },
+        data: { status: FulfilmentStatus.CANCELLED, updatedAt: new Date() },
+      });
+
+      await tx.orderStatusHistory.create({
+        data: {
+          id: crypto.randomUUID(),
+          subOrderId,
+          fromStatus: prevStatus,
+          toStatus: FulfilmentStatus.CANCELLED,
+          reason: reason || "Cancelled",
+        },
+      });
+
+      for (const item of sub.items || []) {
+        const inv = await tx.inventory.findUnique({ where: { variantId: item.variantId } });
+        if (inv) {
+          const decReserved = inv.reservedStock >= item.quantity ? item.quantity : 0;
+          const nextInv = await tx.inventory.update({
+            where: { id: inv.id },
+            data: {
+              availableStock: { increment: item.quantity },
+              reservedStock: { decrement: decReserved },
+              version: { increment: 1 },
+            },
+          });
+          await tx.inventoryMovement.create({
+            data: {
+              id: crypto.randomUUID(),
+              variantId: item.variantId,
+              inventoryId: inv.id,
+              movementType: "CANCEL_RESTORE",
+              quantityDelta: item.quantity,
+              availableAfter: nextInv.availableStock,
+              reservedAfter: nextInv.reservedStock,
+              referenceType: "SubOrderCancel",
+              referenceId: subOrderId,
+            },
+          });
+        }
+      }
+
+      const existingSaleCredit = await tx.settlementLedger.findFirst({
+        where: { subOrderId, entryType: LedgerEntryType.SALE_CREDIT },
+      });
+      if (existingSaleCredit) {
+        const netAmount = toNum(sub.netSellerAmount);
+        const sellerLedger = await tx.settlementLedger.findMany({ where: { sellerId: sub.sellerId } });
+        const balanceBefore = computeLedgerBalance(
+          sellerLedger.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
+        );
+        await tx.settlementLedger.create({
+          data: {
+            id: crypto.randomUUID(),
+            sellerId: sub.sellerId,
+            subOrderId,
+            entryType: LedgerEntryType.RETURN_DEBIT,
+            amount: netAmount,
+            balanceAfter: balanceBefore - netAmount,
+            referenceNote: `Cancellation & reversal for sub-order ${sub.subOrderNumber}. Reason: ${reason}`,
+            status: LedgerStatus.SETTLED,
+          },
+        });
+      }
+
+      return tx.fulfilmentSubOrder.findUnique({
+        where: { id: subOrderId },
+        include: { items: true },
+      });
+    });
+
+    return this.mapSubOrder(updated);
+  }
+
+  // ------------------- SETTLEMENT LEDGER & PAYOUTS -------------------
+  public async disburseSellerPayout(
+    sellerId: string,
+    amount: number,
+    adminUserId: string,
+    bankReference: string
+  ): Promise<SettlementLedgerRecord> {
+    if (amount <= 0) throw new Error("Payout amount must be a positive number.");
+
+    const created = await this.runSerializableTransaction(async (tx: any) => {
+        const sellerLedger = await tx.settlementLedger.findMany({ where: { sellerId } });
+        const currentBalance = computeLedgerBalance(
+          sellerLedger.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
+        );
+        if (amount > currentBalance) {
+          throw new Error(
+            `Insufficient accrued balance (₹${currentBalance}) for requested payout of ₹${amount}.`
+          );
+        }
+
+        const ledgerId = crypto.randomUUID();
+        const ledgerRow = await tx.settlementLedger.create({
+          data: {
+            id: ledgerId,
+            sellerId,
+            subOrderId: null,
+            entryType: LedgerEntryType.PAYOUT_DISBURSEMENT,
+            amount,
+            balanceAfter: currentBalance - amount,
+            referenceNote: `Verified bank payout disburse ref: ${bankReference}. Authorized by admin: ${adminUserId}`,
+            status: LedgerStatus.SETTLED,
+          },
+        });
+
+        await tx.sellerSettlement.create({
+          data: {
+            id: crypto.randomUUID(),
+            sellerId,
+            ledgerEntryId: ledgerId,
+            amount,
+            bankReference,
+            authorizedByAdmin: adminUserId,
+            status: LedgerStatus.SETTLED,
+          },
+        });
+
+        return ledgerRow;
+      });
+
+    return this.mapLedger(created);
+  }
+
+  public async recordLedgerEntry(entry: SettlementLedgerRecord): Promise<void> {
+    const existing = await this.prisma.settlementLedger.findUnique({ where: { id: entry.id } });
+    if (existing) {
+      return; // Idempotent guard against duplicate ledger entry IDs
+    }
+    if (entry.subOrderId && entry.entryType === LedgerEntryType.SALE_CREDIT) {
+      const dupSaleCredit = await this.prisma.settlementLedger.findFirst({
+        where: { subOrderId: entry.subOrderId, entryType: LedgerEntryType.SALE_CREDIT },
+      });
+      if (dupSaleCredit) {
+        return; // Prevent duplicate SALE_CREDIT accrual per sub-order
+      }
+    }
+    await this.prisma.settlementLedger.create({
+      data: {
+        id: entry.id,
+        sellerId: entry.sellerId,
+        subOrderId: entry.subOrderId ?? null,
+        entryType: entry.entryType,
+        amount: entry.amount,
+        balanceAfter: entry.balanceAfter,
+        referenceNote: entry.referenceNote,
+        status: entry.status,
+        createdAt: entry.createdAt ?? new Date(),
+      },
+    });
+  }
+
+  public async getSellerBalance(sellerId: string): Promise<number> {
+    const entries = await this.listSellerLedger(sellerId);
+    return computeLedgerBalance(entries);
+  }
+
+  public async listSellerLedger(sellerId: string): Promise<SettlementLedgerRecord[]> {
+    const rows = await this.prisma.settlementLedger.findMany({
+      where: { sellerId },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((r: any) => this.mapLedger(r));
+  }
+
+  // ------------------- PERSISTENT SHOPPING CART -------------------
+  public async getCustomerCart(customerId: string): Promise<{ variantId: string; quantity: number }[]> {
+    const cart = await this.prisma.cart.findUnique({
+      where: { customerId },
+      include: { items: true },
+    });
+    if (!cart || !Array.isArray(cart.items)) return [];
+    return cart.items.map((it: any) => ({ variantId: it.variantId, quantity: it.quantity }));
+  }
+
+  public async upsertCustomerCart(
+    customerId: string,
+    items: { variantId: string; quantity: number }[]
+  ): Promise<{ variantId: string; quantity: number }[]> {
+    if (!Array.isArray(items) || items.length > 50) {
+      throw new Error("Invalid cart payload: Items must be an array with at most 50 entries.");
+    }
+    return this.runTransaction(async (tx: any) => {
+      const cart = await tx.cart.upsert({
+        where: { customerId },
+        update: { updatedAt: new Date() },
+        create: { id: crypto.randomUUID(), customerId },
+      });
+
+      await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+      const normalized: { variantId: string; quantity: number }[] = [];
+      for (const raw of items) {
+        if (!raw || typeof raw.variantId !== "string" || !raw.variantId.trim()) continue;
+        if (!Number.isInteger(raw.quantity) || raw.quantity < 1 || raw.quantity > 20) continue;
+        await tx.cartItem.create({
+          data: {
+            id: crypto.randomUUID(),
+            cartId: cart.id,
+            variantId: raw.variantId,
+            quantity: raw.quantity,
+          },
+        });
+        normalized.push({ variantId: raw.variantId, quantity: raw.quantity });
+      }
+      return normalized;
+    });
+  }
+
+  public async clearCustomerCart(customerId: string): Promise<void> {
+    const cart = await this.prisma.cart.findUnique({ where: { customerId } });
+    if (!cart) return;
+    await this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
+  }
+
+  // ------------------- AUDIT LOGS -------------------
+  public async recordEvent(event: SecurityAuditEventRecord): Promise<void> {
+    await this.prisma.securityAuditEvent.create({
+      data: {
+        id: event.id,
+        actorId: event.actorId ?? null,
+        actorRole: event.actorRole,
+        action: event.action,
+        targetType: event.targetType,
+        targetId: event.targetId ?? null,
+        ipHash: event.ipHash ?? null,
+        detailsSanitized: (event.detailsSanitized ?? {}) as Prisma.InputJsonValue,
+        createdAt: event.createdAt ?? new Date(),
+      },
+    });
+  }
+
+  public async queryEvents(filter: {
+    actorId?: string;
+    action?: string;
+    limit?: number;
+  }): Promise<SecurityAuditEventRecord[]> {
+    const rawLimit =
+      typeof filter.limit === "number" && Number.isFinite(filter.limit)
+        ? Math.floor(filter.limit)
+        : 50;
+    const safeLimit = Math.max(1, Math.min(200, rawLimit));
+
+    const rows = await this.prisma.securityAuditEvent.findMany({
+      where: {
+        ...(filter.actorId ? { actorId: filter.actorId } : {}),
+        ...(filter.action ? { action: filter.action } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: safeLimit,
+    });
+
+    return rows.map((r: any) => ({
+      id: r.id,
+      actorId: r.actorId ?? null,
+      actorRole: r.actorRole,
+      action: r.action,
+      targetType: r.targetType,
+      targetId: r.targetId ?? null,
+      ipHash: r.ipHash ?? null,
+      detailsSanitized: (r.detailsSanitized as Record<string, unknown>) ?? {},
+      createdAt: new Date(r.createdAt),
+    }));
+  }
+}

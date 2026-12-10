@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { resolveIntegrationsMasterKey } from "../config/security-config.js";
 
 export interface IntegrationLogEntry {
   id: string;
@@ -69,17 +70,12 @@ export class IntegrationManager {
   private auditHistory: IntegrationAuditRecord[] = [];
   private integrationLogs: IntegrationLogEntry[] = [];
 
-  constructor(customStoragePath?: string) {
+  constructor(customStoragePath?: string, customMasterKey?: string) {
     this.storageFilePath =
       customStoragePath ||
       path.resolve(process.cwd(), "storage", "private", "integrations-config.enc.json");
 
-    const rawSecret =
-      process.env.INTEGRATIONS_MASTER_KEY ||
-      process.env.MFA_ENCRYPTION_KEY ||
-      process.env.JWT_SECRET ||
-      "icm-madhubani-secure-dev-master-key-32b";
-
+    const rawSecret = resolveIntegrationsMasterKey(process.env, customMasterKey);
     this.masterKey = crypto.scryptSync(rawSecret, "icm-madhubani-integrations-salt", 32);
 
     this.initDefaultConfigs();
@@ -91,6 +87,10 @@ export class IntegrationManager {
       IntegrationManager.instance = new IntegrationManager();
     }
     return IntegrationManager.instance;
+  }
+
+  public static resetInstance(): void {
+    IntegrationManager.instance = null;
   }
 
   private initDefaultConfigs(): void {

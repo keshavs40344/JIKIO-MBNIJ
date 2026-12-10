@@ -72,7 +72,7 @@ export async function bootstrapSuperAdmin(
     role: UserRole.SUPER_ADMIN,
     isActive: true,
     isMfaEnabled: true,
-    mfaSecret: totpSecret,
+    mfaSecret: MfaService.encryptSecret(totpSecret),
     createdAt: new Date(),
     updatedAt: new Date(),
   });

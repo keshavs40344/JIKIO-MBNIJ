@@ -1,0 +1,206 @@
+[
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 320,
+    "hasOverflow": false,
+    "docWidth": 320,
+    "maxScroll": 320,
+    "offending": []
+  },
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 360,
+    "hasOverflow": false,
+    "docWidth": 360,
+    "maxScroll": 360,
+    "offending": []
+  },
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 390,
+    "hasOverflow": false,
+    "docWidth": 390,
+    "maxScroll": 390,
+    "offending": []
+  },
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 430,
+    "hasOverflow": false,
+    "docWidth": 430,
+    "maxScroll": 430,
+    "offending": []
+  },
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 768,
+    "hasOverflow": false,
+    "docWidth": 768,
+    "maxScroll": 768,
+    "offending": []
+  },
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 1280,
+    "hasOverflow": false,
+    "docWidth": 1280,
+    "maxScroll": 1280,
+    "offending": []
+  },
+  {
+    "page": "Shop / PLP",
+    "viewportWidth": 1440,
+    "hasOverflow": false,
+    "docWidth": 1440,
+    "maxScroll": 1440,
+    "offending": []
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 320,
+    "hasOverflow": true,
+    "docWidth": 320,
+    "maxScroll": 336,
+    "offending": [
+      {
+        "tag": "IMG",
+        "className": "campaign-slide__img",
+        "id": "",
+        "right": 325.6346130371094,
+        "width": 331.26922607421875
+      },
+      {
+        "tag": "DIV",
+        "className": "campaign-slide",
+        "id": "",
+        "right": 324,
+        "width": 328
+      },
+      {
+        "tag": "DIV",
+        "className": "campaign-slide__backdrop",
+        "id": "",
+        "right": 324,
+        "width": 328
+      },
+      {
+        "tag": "IMG",
+        "className": "campaign-slide__img",
+        "id": "",
+        "right": 324,
+        "width": 328
+      },
+      {
+        "tag": "DIV",
+        "className": "campaign-slide__overlay",
+        "id": "",
+        "right": 324,
+        "width": 328
+      }
+    ]
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 360,
+    "hasOverflow": false,
+    "docWidth": 360,
+    "maxScroll": 360,
+    "offending": []
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 390,
+    "hasOverflow": false,
+    "docWidth": 390,
+    "maxScroll": 390,
+    "offending": []
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 430,
+    "hasOverflow": false,
+    "docWidth": 430,
+    "maxScroll": 430,
+    "offending": []
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 768,
+    "hasOverflow": false,
+    "docWidth": 768,
+    "maxScroll": 768,
+    "offending": []
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 1280,
+    "hasOverflow": false,
+    "docWidth": 1280,
+    "maxScroll": 1280,
+    "offending": []
+  },
+  {
+    "page": "Product Detail / PDP",
+    "viewportWidth": 1440,
+    "hasOverflow": false,
+    "docWidth": 1440,
+    "maxScroll": 1440,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 320,
+    "hasOverflow": false,
+    "docWidth": 320,
+    "maxScroll": 320,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 360,
+    "hasOverflow": false,
+    "docWidth": 360,
+    "maxScroll": 360,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 390,
+    "hasOverflow": false,
+    "docWidth": 390,
+    "maxScroll": 390,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 430,
+    "hasOverflow": false,
+    "docWidth": 430,
+    "maxScroll": 430,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 768,
+    "hasOverflow": false,
+    "docWidth": 768,
+    "maxScroll": 768,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 1280,
+    "hasOverflow": false,
+    "docWidth": 1280,
+    "maxScroll": 1280,
+    "offending": []
+  },
+  {
+    "page": "Multi-Size PDP",
+    "viewportWidth": 1440,
+    "hasOverflow": false,
+    "docWidth": 1440,
+    "maxScroll": 1440,
+    "offending": []
+  }
+]

@@ -1,0 +1,340 @@
+import fs from "fs";
+import path from "path";
+import { describe, it, expect, beforeEach } from "vitest";
+import request from "supertest";
+import { createApp } from "../src/server/app.js";
+import { FoundationRepository } from "../src/database/repository.js";
+import { TokenService } from "../src/auth/token.service.js";
+import { SessionManager } from "../src/auth/session-manager.js";
+import { PasswordService } from "../src/auth/password.service.js";
+import { SafeStorageService, LocalProtectedStorageProvider } from "../src/storage/storage.service.js";
+import { AuditLogger } from "../src/audit/audit-logger.js";
+import { MfaService } from "../src/auth/mfa.service.js";
+import { UserRole, VerificationStatus } from "../src/types/auth.js";
+
+describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
+  let repo: FoundationRepository;
+  let tokenService: TokenService;
+  let sessionManager: SessionManager;
+  let storageService: SafeStorageService;
+  let auditLogger: AuditLogger;
+  let app: any;
+
+  beforeEach(() => {
+    repo = new FoundationRepository();
+    tokenService = new TokenService("test-jwt-secret-min-32-chars-impl01a-hardening", "15m");
+    sessionManager = new SessionManager(repo);
+    storageService = new SafeStorageService(new LocalProtectedStorageProvider());
+    auditLogger = new AuditLogger(repo);
+
+    app = createApp({
+      repo,
+      tokenService,
+      sessionManager,
+      storageService,
+      auditLogger,
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // 1. FRONTEND STATIC SECURITY REGRESSION
+  // --------------------------------------------------------------------------
+  it("contains zero hardcoded demo credentials, auto-logins, or MFA codes in public frontend files", () => {
+    const publicDir = path.resolve(process.cwd(), "public");
+    const appJs = fs.readFileSync(path.join(publicDir, "app.js"), "utf8");
+    const indexHtml = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+
+    const forbiddenPatterns = [
+      /Pass2026/i,
+      /SuperAdminPass/i,
+      /WeaverPass/i,
+      /PatronPass/i,
+      /setupInitialPatronSession/,
+      /@vespera\.local/i,
+      /@banaras\.local/i,
+      /patron@icm-madhubani\.local/i,
+      /totpCode:\s*['"]123456['"]/,
+      /icm_patron_token['"]?\s*,\s*state/,
+    ];
+
+    for (const pattern of forbiddenPatterns) {
+      expect(appJs).not.toMatch(pattern);
+      expect(indexHtml).not.toMatch(pattern);
+    }
+
+    // Explicit interactive auth gates & logout controls must exist
+    expect(indexHtml).toContain('id="customer-auth-gate"');
+    expect(indexHtml).toContain('id="seller-auth-gate"');
+    expect(indexHtml).toContain('id="admin-auth-gate"');
+    expect(appJs).toContain("function customerLogout");
+    expect(appJs).toContain("function sellerLogout");
+    expect(appJs).toContain("function adminLogout");
+    expect(appJs).toContain("/api/v1/auth/seller/login");
+  });
+
+  // --------------------------------------------------------------------------
+  // 2. CUSTOMER LOGIN ROLE SEPARATION
+  // --------------------------------------------------------------------------
+  it("blocks privileged/MFA accounts from POST /api/v1/auth/customer/login", async () => {
+    const password = "StrongAdminPass2026!#";
+    const mfaSecret = MfaService.generateTotpSecret();
+    await repo.createUser({
+      id: "admin_sep_1",
+      email: "admin.sep@example.com",
+      passwordHash: await PasswordService.hash(password),
+      role: UserRole.SUPER_ADMIN,
+      isActive: true,
+      isMfaEnabled: true,
+      mfaSecret,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const res = await request(app)
+      .post("/api/v1/auth/customer/login")
+      .send({ email: "admin.sep@example.com", password });
+
+    expect(res.status).toBe(403);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe("ROLE_LOGIN_RESTRICTED");
+  });
+
+  it("blocks deactivated customer accounts from logging in", async () => {
+    const password = "DisabledCustomerPass1!";
+    await repo.createUser({
+      id: "cust_disabled_1",
+      email: "disabled.cust@example.com",
+      passwordHash: await PasswordService.hash(password),
+      role: UserRole.CUSTOMER,
+      isActive: false,
+      isMfaEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const res = await request(app)
+      .post("/api/v1/auth/customer/login")
+      .send({ email: "disabled.cust@example.com", password });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("ACCOUNT_DISABLED");
+  });
+
+  // --------------------------------------------------------------------------
+  // 3. SELLER LOGIN ENDPOINT ROLE SEPARATION
+  // --------------------------------------------------------------------------
+  it("POST /api/v1/auth/seller/login allows APPROVED_SELLER and rejects CUSTOMER and SUPER_ADMIN", async () => {
+    const pwd = "ValidRolePassword123!";
+    const pwdHash = await PasswordService.hash(pwd);
+
+    const custUser = await repo.createUser({
+      id: "cust_only_1",
+      email: "buyer@example.com",
+      passwordHash: pwdHash,
+      role: UserRole.CUSTOMER,
+      isActive: true,
+      isMfaEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const sellerUser = await repo.createUser({
+      id: "seller_user_1",
+      email: "atelier@example.com",
+      passwordHash: pwdHash,
+      role: UserRole.APPROVED_SELLER,
+      isActive: true,
+      isMfaEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const sellerProfile = await repo.createSellerProfile({
+      id: "seller_prof_1",
+      userId: sellerUser.id,
+      storeName: "Mithila Looms",
+      verificationStatus: VerificationStatus.APPROVED,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await repo.createUser({
+      id: "admin_only_1",
+      email: "owner@example.com",
+      passwordHash: pwdHash,
+      role: UserRole.SUPER_ADMIN,
+      isActive: true,
+      isMfaEnabled: true,
+      mfaSecret: MfaService.generateTotpSecret(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const custAttempt = await request(app)
+      .post("/api/v1/auth/seller/login")
+      .send({ email: custUser.email, password: pwd });
+    expect(custAttempt.status).toBe(403);
+    expect(custAttempt.body.error.code).toBe("SELLER_ROLE_REQUIRED");
+
+    const adminAttempt = await request(app)
+      .post("/api/v1/auth/seller/login")
+      .send({ email: "owner@example.com", password: pwd });
+    expect(adminAttempt.status).toBe(403);
+    expect(adminAttempt.body.error.code).toBe("ROLE_LOGIN_RESTRICTED");
+
+    const sellerSuccess = await request(app)
+      .post("/api/v1/auth/seller/login")
+      .send({ email: sellerUser.email, password: pwd });
+    expect(sellerSuccess.status).toBe(200);
+    expect(sellerSuccess.body.data.accessToken).toBeDefined();
+    expect(sellerSuccess.body.data.user.role).toBe(UserRole.APPROVED_SELLER);
+    expect(sellerSuccess.body.data.user.sellerId).toBe(sellerProfile.id);
+  });
+
+  // --------------------------------------------------------------------------
+  // 4. ADMIN LOGIN STATIC MFA BYPASS REMOVAL
+  // --------------------------------------------------------------------------
+  it("POST /api/v1/auth/admin/login rejects static 123456 bypass and accepts genuine RFC 6238 TOTP", async () => {
+    const adminPwd = "RootGovernancePass99!";
+    const mfaSecret = MfaService.generateTotpSecret();
+    await repo.createUser({
+      id: "super_admin_mfa",
+      email: "root@example.com",
+      passwordHash: await PasswordService.hash(adminPwd),
+      role: UserRole.SUPER_ADMIN,
+      isActive: true,
+      isMfaEnabled: true,
+      mfaSecret,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const staticAttempt = await request(app)
+      .post("/api/v1/auth/admin/login")
+      .send({ email: "root@example.com", password: adminPwd, totpCode: "123456" });
+    expect(staticAttempt.status).toBe(401);
+    expect(staticAttempt.body.error.message).toMatch(/Invalid.*MFA/i);
+
+    const realTotp = MfaService.generateCurrentTotp(mfaSecret);
+    const validLogin = await request(app)
+      .post("/api/v1/auth/admin/login")
+      .send({ email: "root@example.com", password: adminPwd, totpCode: realTotp });
+    expect(validLogin.status).toBe(200);
+    expect(validLogin.body.data.accessToken).toBeDefined();
+    expect(validLogin.body.data.user.role).toBe(UserRole.SUPER_ADMIN);
+  });
+
+  // --------------------------------------------------------------------------
+  // 5. PROTECTED ROUTE RBAC & LOGOUT REVOCATION
+  // --------------------------------------------------------------------------
+  it("enforces RBAC on seller PATCH endpoints, admin endpoints, and revokes tokens on logout", async () => {
+    const pwd = "SecureTestPass2026!";
+    const pwdHash = await PasswordService.hash(pwd);
+
+    const cust = await repo.createUser({
+      id: "cust_rbac",
+      email: "cust.rbac@example.com",
+      passwordHash: pwdHash,
+      role: UserRole.CUSTOMER,
+      isActive: true,
+      isMfaEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const sellerUser = await repo.createUser({
+      id: "sel_rbac",
+      email: "seller.rbac@example.com",
+      passwordHash: pwdHash,
+      role: UserRole.APPROVED_SELLER,
+      isActive: true,
+      isMfaEnabled: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const sellerProfile = await repo.createSellerProfile({
+      id: "seller_rbac_prof",
+      userId: sellerUser.id,
+      storeName: "Kalamkari Works",
+      verificationStatus: VerificationStatus.APPROVED,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const sellerLogin = await request(app)
+      .post("/api/v1/auth/seller/login")
+      .send({ email: sellerUser.email, password: pwd });
+    expect(sellerLogin.status).toBe(200);
+    const sellerToken = sellerLogin.body.data.accessToken;
+
+    const createProdRes = await request(app)
+      .post("/api/v1/seller/products")
+      .set("Authorization", `Bearer ${sellerToken}`)
+      .send({
+        title: "Madhubani Tussar Stole",
+        categoryId: "cat_ethnic",
+        description: "Handpainted pure silk stole.",
+        proposedHsn: "5007",
+        proposedGstRate: 0.05,
+        variants: [
+          {
+            sku: "MAD-STOLE-01",
+            colorName: "Ivory",
+            colorHex: "#F5F0E6",
+            sizeName: "Free Size",
+            price: 3200,
+            mrp: 4000,
+            availableStock: 10,
+            reservedStock: 0,
+          },
+        ],
+      });
+    expect(createProdRes.status).toBe(201);
+    const createdProductId = createProdRes.body.data.product.id;
+    const createdVariantId = createProdRes.body.data.variants[0].id;
+
+    // Unauthenticated & Customer requests to seller/admin routes must be denied
+    expect((await request(app).get("/api/v1/seller/products")).status).toBe(401);
+    expect((await request(app).get("/api/v1/admin/sellers")).status).toBe(401);
+
+    const custLogin = await request(app)
+      .post("/api/v1/auth/customer/login")
+      .send({ email: cust.email, password: pwd });
+    const custToken = custLogin.body.data.accessToken;
+
+    const custToggleAttempt = await request(app)
+      .patch(`/api/v1/seller/products/${createdProductId}/status`)
+      .set("Authorization", `Bearer ${custToken}`)
+      .send({ isActive: false });
+    expect(custToggleAttempt.status).toBe(403);
+
+    const custStockAttempt = await request(app)
+      .patch(`/api/v1/seller/variants/${createdVariantId}/stock`)
+      .set("Authorization", `Bearer ${custToken}`)
+      .send({ availableStock: 99 });
+    expect(custStockAttempt.status).toBe(403);
+
+    // Authenticated seller succeeds, cannot access admin, and token dies on logout
+    const sellerProducts = await request(app)
+      .get("/api/v1/seller/products")
+      .set("Authorization", `Bearer ${sellerToken}`);
+    expect(sellerProducts.status).toBe(200);
+    expect(sellerProducts.body.data.length).toBe(1);
+
+    const sellerAdminAttempt = await request(app)
+      .get("/api/v1/admin/sellers")
+      .set("Authorization", `Bearer ${sellerToken}`);
+    expect(sellerAdminAttempt.status).toBe(403);
+
+    const logoutRes = await request(app)
+      .post("/api/v1/auth/logout")
+      .set("Authorization", `Bearer ${sellerToken}`);
+    expect(logoutRes.status).toBe(200);
+
+    const afterLogout = await request(app)
+      .get("/api/v1/seller/products")
+      .set("Authorization", `Bearer ${sellerToken}`);
+    expect(afterLogout.status).toBe(401);
+  });
+});

@@ -35,15 +35,13 @@ import { ISessionRepository } from "../auth/session-manager.js";
 import { IAuditRepository } from "../audit/audit-logger.js";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import { MfaService } from "../auth/mfa.service.js";
+import { evaluateDemoSeedingPolicy, resolveRuntimeEnvironment, SecurityConfigurationError } from "../config/security-config.js";
+import { IMarketplaceRepository, MarketplacePolicyConfig, OrderCreationOptions } from "./repository.interface.js";
 
-export interface MarketplacePolicyConfig {
-  gstRate: number;
-  freeShippingThreshold: number;
-  standardShippingFee: number;
-  standardCommissionRate: number;
-}
+export type { MarketplacePolicyConfig, IMarketplaceRepository, OrderCreationOptions } from "./repository.interface.js";
 
-export class FoundationRepository implements ISessionRepository, IAuditRepository {
+export class FoundationRepository implements IMarketplaceRepository, ISessionRepository, IAuditRepository {
   private users: Map<string, UserRecord> = new Map();
   private sessions: Map<string, SessionRecord> = new Map();
   private sellerProfiles: Map<string, SellerProfileRecord> = new Map();
@@ -55,6 +53,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private products: Map<string, ProductRecord> = new Map();
   private variants: Map<string, ProductVariantRecord> = new Map();
   private orders: Map<string, CustomerOrderRecord> = new Map();
+  private orderIdempotencyIndex: Map<string, string> = new Map();
   private subOrders: Map<string, FulfilmentSubOrderRecord> = new Map();
   private paymentTransactions: Map<string, PaymentTransactionRecord> = new Map();
   private settlementLedgers: Map<string, SettlementLedgerRecord[]> = new Map(); // sellerId -> entries
@@ -72,53 +71,93 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   // ------------------- INITIAL DEMO USERS SEEDING -------------------
-  public seedDemoUsers(): void {
+  public seedDemoUsers(env: NodeJS.ProcessEnv = process.env): {
+    seeded: boolean;
+    seededCount: number;
+    skippedCount: number;
+    reason: string;
+  } {
+    const runtime = resolveRuntimeEnvironment(env);
+    if (runtime.isProduction) {
+      throw new SecurityConfigurationError(
+        "SECURITY VIOLATION: Demo user seeding is strictly forbidden in production.",
+        "DEMO_SEED_FORBIDDEN_IN_PRODUCTION"
+      );
+    }
+
+    const policy = evaluateDemoSeedingPolicy(env);
+    if (!policy.enabled) {
+      return {
+        seeded: false,
+        seededCount: 0,
+        skippedCount: 0,
+        reason: policy.reason,
+      };
+    }
+
     const sellerPasswordHash = bcrypt.hashSync("WeaverPass2026!#", 10);
     const adminPasswordHash = bcrypt.hashSync("SuperAdminPass2026!#", 10);
     const customerPasswordHash = bcrypt.hashSync("PatronPass2026!#", 10);
 
-    const demoSeller: UserRecord = {
-      id: "user_weaver_banaras",
-      email: "weaver@banaras.local",
-      phone: "+919876543210",
-      passwordHash: sellerPasswordHash,
-      role: UserRole.APPROVED_SELLER,
-      isActive: true,
-      isMfaEnabled: false,
-      mfaSecret: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+    const demoUsers: UserRecord[] = [
+      {
+        id: "user_weaver_banaras",
+        email: "weaver@banaras.local",
+        phone: "+919876543210",
+        passwordHash: sellerPasswordHash,
+        role: UserRole.APPROVED_SELLER,
+        isActive: true,
+        isMfaEnabled: false,
+        mfaSecret: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: "admin_owner_vespera",
+        email: "owner@vespera.local",
+        phone: "+919876500001",
+        passwordHash: adminPasswordHash,
+        role: UserRole.SUPER_ADMIN,
+        isActive: true,
+        isMfaEnabled: true,
+        mfaSecret: MfaService.encryptSecret(MfaService.generateTotpSecret(), env),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: "customer_patron_demo",
+        email: "patron@heritage.local",
+        phone: "+919876599999",
+        passwordHash: customerPasswordHash,
+        role: UserRole.CUSTOMER,
+        isActive: true,
+        isMfaEnabled: false,
+        mfaSecret: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ];
 
-    const demoAdmin: UserRecord = {
-      id: "admin_owner_vespera",
-      email: "owner@vespera.local",
-      phone: "+919876500001",
-      passwordHash: adminPasswordHash,
-      role: UserRole.SUPER_ADMIN,
-      isActive: true,
-      isMfaEnabled: true,
-      mfaSecret: "11223344556677889900aabbccddeeff00112233",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+    let seededCount = 0;
+    let skippedCount = 0;
+    for (const demoUser of demoUsers) {
+      const emailTaken = Array.from(this.users.values()).some(
+        (u) => u.email.toLowerCase() === demoUser.email.toLowerCase()
+      );
+      if (this.users.has(demoUser.id) || emailTaken) {
+        skippedCount += 1;
+        continue;
+      }
+      this.users.set(demoUser.id, demoUser);
+      seededCount += 1;
+    }
 
-    const demoCustomer: UserRecord = {
-      id: "customer_patron_demo",
-      email: "patron@heritage.local",
-      phone: "+919876599999",
-      passwordHash: customerPasswordHash,
-      role: UserRole.CUSTOMER,
-      isActive: true,
-      isMfaEnabled: false,
-      mfaSecret: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    return {
+      seeded: true,
+      seededCount,
+      skippedCount,
+      reason: policy.reason,
     };
-
-    if (!this.users.has(demoSeller.id)) this.users.set(demoSeller.id, demoSeller);
-    if (!this.users.has(demoAdmin.id)) this.users.set(demoAdmin.id, demoAdmin);
-    if (!this.users.has(demoCustomer.id)) this.users.set(demoCustomer.id, demoCustomer);
   }
 
   // ------------------- INITIAL CATEGORY SEEDING -------------------
@@ -564,8 +603,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         throw new Error(`Unique constraint violation: Email '${user.email}' already exists.`);
       }
     }
-    this.users.set(user.id, { ...user });
-    return user;
+    const storedUser: UserRecord = {
+      ...user,
+      mfaSecret: user.mfaSecret ? MfaService.encryptSecret(user.mfaSecret) : null,
+      pendingMfaSecret: user.pendingMfaSecret ? MfaService.encryptSecret(user.pendingMfaSecret) : null,
+    };
+    this.users.set(storedUser.id, storedUser);
+    return { ...storedUser };
   }
 
   public async findUserById(id: string): Promise<UserRecord | null> {
@@ -582,11 +626,41 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return null;
   }
 
+  public async updateCustomerProfile(
+    userId: string,
+    updates: { phone?: string | null }
+  ): Promise<UserRecord> {
+    const user = this.users.get(userId);
+    if (!user) throw new Error("User not found.");
+    if (updates.phone !== undefined) {
+      user.phone = updates.phone;
+    }
+    user.updatedAt = new Date();
+    return { ...user };
+  }
+
   public async updateUserRole(userId: string, role: UserRole): Promise<void> {
     const user = this.users.get(userId);
     if (!user) throw new Error("User not found.");
     user.role = role;
     user.updatedAt = new Date();
+  }
+
+  public async updateUserMfaConfig(
+    userId: string,
+    updates: { isMfaEnabled?: boolean; mfaSecret?: string | null; pendingMfaSecret?: string | null }
+  ): Promise<UserRecord> {
+    const user = this.users.get(userId);
+    if (!user) throw new Error("User not found.");
+    if (updates.isMfaEnabled !== undefined) user.isMfaEnabled = updates.isMfaEnabled;
+    if (updates.mfaSecret !== undefined) {
+      user.mfaSecret = updates.mfaSecret ? MfaService.encryptSecret(updates.mfaSecret) : null;
+    }
+    if (updates.pendingMfaSecret !== undefined) {
+      user.pendingMfaSecret = updates.pendingMfaSecret ? MfaService.encryptSecret(updates.pendingMfaSecret) : null;
+    }
+    user.updatedAt = new Date();
+    return { ...user };
   }
 
   // ------------------- SESSION REPOSITORY -------------------
@@ -673,6 +747,15 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return doc ? { ...doc } : null;
   }
 
+  public async findSellerDocumentByStorageKey(storageKey: string): Promise<SellerDocumentRecord | null> {
+    for (const doc of this.sellerDocuments.values()) {
+      if (doc.privateStorageKey === storageKey) {
+        return { ...doc };
+      }
+    }
+    return null;
+  }
+
   public async listSellerDocuments(sellerId: string): Promise<SellerDocumentRecord[]> {
     const results: SellerDocumentRecord[] = [];
     for (const doc of this.sellerDocuments.values()) {
@@ -705,7 +788,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive) {
         continue;
       }
-      const prodVariants = this.findVariantsByProductId(prod.id);
+      const prodVariants = this.findVariantsByProductIdSync(prod.id);
       const totalStock = prodVariants.reduce((sum, v) => sum + v.availableStock, 0);
       if (totalStock <= 0) continue;
 
@@ -964,7 +1047,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
     this.products.set(productId, updatedProduct);
 
-    const currentVariants = this.findVariantsByProductId(productId);
+    const currentVariants = this.findVariantsByProductIdSync(productId);
     return { product: updatedProduct, variants: currentVariants };
   }
 
@@ -1078,14 +1161,14 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   public async findProductBySlug(slug: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
     for (const prod of this.products.values()) {
       if (prod.slug === slug) {
-        const productVariants = this.findVariantsByProductId(prod.id);
+        const productVariants = this.findVariantsByProductIdSync(prod.id);
         return { product: { ...prod }, variants: productVariants };
       }
     }
     return null;
   }
 
-  public findVariantsByProductId(productId: string): ProductVariantRecord[] {
+  private findVariantsByProductIdSync(productId: string): ProductVariantRecord[] {
     const results: ProductVariantRecord[] = [];
     for (const v of this.variants.values()) {
       if (v.productId === productId) {
@@ -1093,6 +1176,10 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
     }
     return results;
+  }
+
+  public async findVariantsByProductId(productId: string): Promise<ProductVariantRecord[]> {
+    return this.findVariantsByProductIdSync(productId);
   }
 
   public async findVariantById(variantId: string): Promise<ProductVariantRecord | null> {
@@ -1155,7 +1242,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         if (!matchesTitle && !matchesDesc && !matchesFabric) continue;
       }
 
-      const prodVariants = this.findVariantsByProductId(prod.id);
+      const prodVariants = this.findVariantsByProductIdSync(prod.id);
       if (prodVariants.length === 0) continue;
 
       // Requirement 2: Exclude products when out of stock
@@ -1198,7 +1285,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const list: { product: ProductRecord; variants: ProductVariantRecord[] }[] = [];
     for (const prod of this.products.values()) {
       if (prod.sellerId === sellerId) {
-        list.push({ product: { ...prod }, variants: this.findVariantsByProductId(prod.id) });
+        list.push({ product: { ...prod }, variants: this.findVariantsByProductIdSync(prod.id) });
       }
     }
     return list;
@@ -1211,7 +1298,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         const seller = this.sellerProfiles.get(prod.sellerId);
         list.push({
           product: { ...prod },
-          variants: this.findVariantsByProductId(prod.id),
+          variants: this.findVariantsByProductIdSync(prod.id),
           sellerStoreName: seller?.storeName || "Unknown Seller",
         });
       }
@@ -1254,7 +1341,33 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     // Track shipping by seller
     const sellerShippingGroups = new Map<string, { method: ShippingMethod; charge: number; itemsSubtotal: number }>();
 
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      return {
+        items: [],
+        subtotal: 0,
+        taxAmount: 0,
+        shippingFee: 0,
+        totalAmount: 0,
+        currency: "INR",
+        isValidForCheckout: false,
+        validationErrors: ["Shopping bag is empty."],
+      };
+    }
+
+    if (rawItems.length > 50) {
+      throw new Error("Invalid cart payload: Maximum 50 line items allowed per request.");
+    }
+
     for (const item of rawItems) {
+      if (!item || typeof item.variantId !== "string" || !item.variantId.trim()) {
+        validationErrors.push("Each cart item must include a valid variantId.");
+        continue;
+      }
+      if (typeof item.quantity !== "number" || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20) {
+        validationErrors.push(`Invalid quantity for variant '${item.variantId}': Quantity must be an integer between 1 and 20.`);
+        continue;
+      }
+
       const variant = this.variants.get(item.variantId);
       if (!variant) {
         validationErrors.push(`Item variant ID '${item.variantId}' is no longer available.`);
@@ -1388,29 +1501,73 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   // ------------------- CHECKOUT & ORDER SPLITTING -------------------
+  public async findOrderByIdempotencyKey(idempotencyKey: string): Promise<CustomerOrderRecord | null> {
+    const orderId = this.orderIdempotencyIndex.get(idempotencyKey);
+    if (!orderId) return null;
+    const order = this.orders.get(orderId);
+    return order ? { ...order } : null;
+  }
+
   public async createCustomerOrder(
     customerId: string,
     customerEmail: string,
     rawItems: { variantId: string; quantity: number }[],
     shippingAddress: OrderAddress,
-    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID
+    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID,
+    options?: OrderCreationOptions
   ): Promise<CustomerOrderRecord> {
+    if (options?.idempotencyKey) {
+      const existingOrder = await this.findOrderByIdempotencyKey(options.idempotencyKey);
+      if (existingOrder) {
+        return existingOrder;
+      }
+    }
+    // 0. Validate shippingAddress required fields
+    if (
+      !shippingAddress ||
+      typeof shippingAddress.recipientName !== "string" ||
+      !shippingAddress.recipientName.trim() ||
+      typeof shippingAddress.street !== "string" ||
+      !shippingAddress.street.trim() ||
+      typeof shippingAddress.city !== "string" ||
+      !shippingAddress.city.trim() ||
+      typeof shippingAddress.state !== "string" ||
+      !shippingAddress.state.trim() ||
+      typeof shippingAddress.postalCode !== "string" ||
+      !shippingAddress.postalCode.trim() ||
+      typeof shippingAddress.phone !== "string" ||
+      !shippingAddress.phone.trim()
+    ) {
+      throw new Error("Invalid shippingAddress: recipientName, street, city, state, postalCode, and phone are required.");
+    }
+
     // 1. Authoritative Repricing & Stock Verification
     const repriced = await this.repriceCart(rawItems);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
     }
 
-    // 2. Transactional Stock Reservation
+    // 2. Transactional Stock Reservation with Atomic Rollback on Race
+    const reservedSnapshots: { variantId: string; quantity: number }[] = [];
     for (const item of repriced.items) {
       const v = this.variants.get(item.variantId)!;
       if (v.availableStock < item.quantity) {
+        for (const snap of reservedSnapshots) {
+          const prevVar = this.variants.get(snap.variantId);
+          if (prevVar) {
+            prevVar.availableStock += snap.quantity;
+            if (initialPaymentStatus === OrderPaymentStatus.PENDING && prevVar.reservedStock >= snap.quantity) {
+              prevVar.reservedStock -= snap.quantity;
+            }
+          }
+        }
         throw new Error(`Inventory race: Variant '${v.sku}' ran out of stock.`);
       }
       v.availableStock -= item.quantity;
       if (initialPaymentStatus === OrderPaymentStatus.PENDING) {
         v.reservedStock += item.quantity;
       }
+      reservedSnapshots.push({ variantId: item.variantId, quantity: item.quantity });
     }
 
     const parentOrderId = crypto.randomUUID();
@@ -1515,6 +1672,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     };
 
     this.orders.set(parentOrderId, customerOrder);
+    if (options?.idempotencyKey) {
+      this.orderIdempotencyIndex.set(options.idempotencyKey, parentOrderId);
+    }
     return customerOrder;
   }
 
@@ -1687,11 +1847,30 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     carrierName?: string,
     trackingNumber?: string
   ): Promise<void> {
+    if (!status || !Object.values(FulfilmentStatus).includes(status)) {
+      throw new Error("Invalid fulfilment status value.");
+    }
     const sub = this.subOrders.get(subOrderId);
     if (!sub) throw new Error("Sub-order not found.");
+
+    const allowedTransitions: Record<FulfilmentStatus, FulfilmentStatus[]> = {
+      [FulfilmentStatus.PLACED]: [FulfilmentStatus.PROCESSING, FulfilmentStatus.DISPATCHED],
+      [FulfilmentStatus.PROCESSING]: [FulfilmentStatus.DISPATCHED, FulfilmentStatus.IN_TRANSIT, FulfilmentStatus.DELIVERED],
+      [FulfilmentStatus.DISPATCHED]: [FulfilmentStatus.IN_TRANSIT, FulfilmentStatus.DELIVERED],
+      [FulfilmentStatus.IN_TRANSIT]: [FulfilmentStatus.DELIVERED],
+      [FulfilmentStatus.DELIVERED]: [],
+      [FulfilmentStatus.CANCELLED]: [],
+      [FulfilmentStatus.RETURN_REQUESTED]: [FulfilmentStatus.RETURNED],
+      [FulfilmentStatus.RETURNED]: [],
+    };
+
+    if (!allowedTransitions[sub.status].includes(status)) {
+      throw new Error(`Invalid fulfilment transition from '${sub.status}' to '${status}'.`);
+    }
+
     sub.status = status;
-    if (carrierName) sub.carrierName = carrierName;
-    if (trackingNumber) sub.trackingNumber = trackingNumber;
+    if (carrierName) sub.carrierName = String(carrierName).slice(0, 80);
+    if (trackingNumber) sub.trackingNumber = String(trackingNumber).slice(0, 80);
     if (status === FulfilmentStatus.DISPATCHED) sub.dispatchedAt = new Date();
     if (status === FulfilmentStatus.DELIVERED) sub.deliveredAt = new Date();
     sub.updatedAt = new Date();
@@ -1724,19 +1903,25 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
     }
 
-    // 2. Reverse seller accrual in settlement ledger
-    const balanceBefore = await this.getSellerBalance(sub.sellerId);
-    await this.recordLedgerEntry({
-      id: crypto.randomUUID(),
-      sellerId: sub.sellerId,
-      subOrderId,
-      entryType: LedgerEntryType.RETURN_DEBIT,
-      amount: sub.netSellerAmount,
-      balanceAfter: balanceBefore - sub.netSellerAmount,
-      referenceNote: `Cancellation & reversal for sub-order ${sub.subOrderNumber}. Reason: ${reason}`,
-      status: LedgerStatus.SETTLED,
-      createdAt: new Date(),
-    });
+    // 2. Reverse seller accrual in settlement ledger ONLY if a prior credit was recorded for this sub-order
+    const sellerLedger = await this.listSellerLedger(sub.sellerId);
+    const hadSaleCredit = sellerLedger.some(
+      (entry) => entry.subOrderId === subOrderId && entry.entryType === LedgerEntryType.SALE_CREDIT
+    );
+    if (hadSaleCredit) {
+      const balanceBefore = await this.getSellerBalance(sub.sellerId);
+      await this.recordLedgerEntry({
+        id: crypto.randomUUID(),
+        sellerId: sub.sellerId,
+        subOrderId,
+        entryType: LedgerEntryType.RETURN_DEBIT,
+        amount: sub.netSellerAmount,
+        balanceAfter: balanceBefore - sub.netSellerAmount,
+        referenceNote: `Cancellation & reversal for sub-order ${sub.subOrderNumber}. Reason: ${reason}`,
+        status: LedgerStatus.SETTLED,
+        createdAt: new Date(),
+      });
+    }
 
     return { ...sub };
   }
@@ -1798,12 +1983,41 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   public async queryEvents(filter: { actorId?: string; action?: string; limit?: number }): Promise<SecurityAuditEventRecord[]> {
+    const rawLimit = typeof filter.limit === "number" && Number.isFinite(filter.limit) ? Math.floor(filter.limit) : 50;
+    const safeLimit = Math.max(1, Math.min(200, rawLimit));
     return this.auditEvents
       .filter((e) => {
         if (filter.actorId && e.actorId !== filter.actorId) return false;
         if (filter.action && e.action !== filter.action) return false;
         return true;
       })
-      .slice(0, filter.limit || 50);
+      .slice(0, safeLimit);
+  }
+
+  /** Produces a cloned, safe state snapshot for idempotent migration to PostgreSQL. */
+  public exportMigrationSnapshot() {
+    const ledgerEntries: SettlementLedgerRecord[] = [];
+    for (const entries of this.settlementLedgers.values()) {
+      for (const e of entries) ledgerEntries.push({ ...e });
+    }
+    return {
+      schemaVersion: "icm-snapshot-v1" as const,
+      exportedAt: new Date().toISOString(),
+      policyConfig: { ...this.policyConfig },
+      users: Array.from(this.users.values()).map((u) => ({ ...u })),
+      sellerProfiles: Array.from(this.sellerProfiles.values()).map((s) => ({ ...s })),
+      sellerDocuments: Array.from(this.sellerDocuments.values()).map((d) => ({ ...d })),
+      categories: Array.from(this.categories.values()).map((c) => ({ ...c, subcategories: c.subcategories ? c.subcategories.map((s) => ({ ...s })) : [] })),
+      products: Array.from(this.products.values()).map((p) => ({ ...p, images: [...p.images], styleTags: p.styleTags ? [...p.styleTags] : [] })),
+      variants: Array.from(this.variants.values()).map((v) => ({ ...v })),
+      orders: Array.from(this.orders.values()).map((o) => ({
+        ...o,
+        shippingAddress: { ...o.shippingAddress },
+        subOrders: o.subOrders.map((s) => ({ ...s, items: s.items.map((it) => ({ ...it })) })),
+      })),
+      paymentTransactions: Array.from(this.paymentTransactions.values()).map((t) => ({ ...t })),
+      ledgerEntries,
+      auditEvents: this.auditEvents.map((e) => ({ ...e })),
+    };
   }
 }

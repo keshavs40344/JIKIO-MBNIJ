@@ -26,6 +26,7 @@ dist/
 *.db
 *.dump
 *.sql
+!prisma/migrations/**/*.sql
 storage/private/
 uploads/
 private_uploads/

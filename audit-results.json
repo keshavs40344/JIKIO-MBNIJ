@@ -1,0 +1,274 @@
+{
+  "headerMetricsDesktop": {
+    "announcementHeight": 0,
+    "headerHeight": 77,
+    "mainRowHeight": 76,
+    "subbarHeight": 0,
+    "searchWidth": 0,
+    "totalStickyHeight": 77
+  },
+  "headerMetricsMobile": {
+    "announcementHeight": 0,
+    "headerHeight": 52,
+    "mainRowHeight": 58,
+    "mobileSearchHeight": 0,
+    "quickChipsHeight": 0,
+    "totalTopStackHeight": 52
+  },
+  "homeSections": [
+    {
+      "index": 0,
+      "id": "hero-campaign-carousel",
+      "className": "campaign-carousel",
+      "tagName": "section",
+      "heading": "Pure Handspun Silks.\n                  Authentic Mithila Artistry.",
+      "clientHeight": 639,
+      "childCount": 5,
+      "textPreview": "THE SIGNATURE HANDLOOM COLLECTION\n                \n                \n                  Pure Handspun Silks.\n             "
+    },
+    {
+      "index": 1,
+      "id": "category-discovery-section",
+      "className": "section-wrapper homepage-categories-section",
+      "tagName": "section",
+      "heading": "Shop by Category",
+      "clientHeight": 1507,
+      "childCount": 2,
+      "textPreview": "Marketplace Departments\n        Shop by Category\n        Explore authentic handloom weaves, bespoke royal tailoring, and"
+    },
+    {
+      "index": 2,
+      "id": "marketplace-trending-section",
+      "className": "section-wrapper",
+      "tagName": "section",
+      "heading": "Explore All Marketplace Collections",
+      "clientHeight": 1591,
+      "childCount": 4,
+      "textPreview": "Live From Master Handlooms\n          Explore All Marketplace Collections\n          Real handcrafted garments and accesso"
+    },
+    {
+      "index": 3,
+      "id": "homepage-dynamic-category-sections",
+      "className": "",
+      "tagName": "div",
+      "heading": "Ethnic Wear",
+      "clientHeight": 5249,
+      "childCount": 6,
+      "textPreview": "Ancestral Looms\n            Ethnic Wear\n            Timeless handcrafted saris, kurtas, and traditional lehengas.\n      "
+    },
+    {
+      "index": 4,
+      "id": "",
+      "className": "section-wrapper brand-story-section",
+      "tagName": "section",
+      "heading": "Where Every Thread Tells a Sacred Story",
+      "clientHeight": 658,
+      "childCount": 1,
+      "textPreview": "Living Heritage\n            Generational Mithila Weavers\n          \n        \n        \n          Ancestral Craftsmanship\n"
+    },
+    {
+      "index": 5,
+      "id": "guilds-section",
+      "className": "section-wrapper guild-spotlight-section",
+      "tagName": "section",
+      "heading": "Shop by Curated Artisan Guild",
+      "clientHeight": 1180,
+      "childCount": 3,
+      "textPreview": "Independent Verified Collectives\n        Shop by Curated Artisan Guild\n        ICM Madhubani operates as a multi-vendor "
+    },
+    {
+      "index": 6,
+      "id": "virtual-atelier",
+      "className": "virtual-atelier-section",
+      "tagName": "section",
+      "heading": "The Virtual Mithila Atelier",
+      "clientHeight": 2537,
+      "childCount": 1,
+      "textPreview": "Interactive Workshop Experience\n          The Virtual Mithila Atelier\n          \n            Explore the ancient craft d"
+    },
+    {
+      "index": 7,
+      "id": "",
+      "className": "trust-strip",
+      "tagName": "section",
+      "heading": "Handcrafted Purity",
+      "clientHeight": 287,
+      "childCount": 1,
+      "textPreview": "Handcrafted Purity\n            Handwoven wild Tussar, Varanasi Katan, and gossamer Chanderi silks with genuine metal zar"
+    }
+  ],
+  "responsiveAudit": [
+    {
+      "name": "mobile-360",
+      "width": 360,
+      "height": 800,
+      "scrollW": 360,
+      "innerW": 360,
+      "overflow": 0
+    },
+    {
+      "name": "mobile-390",
+      "width": 390,
+      "height": 844,
+      "scrollW": 390,
+      "innerW": 390,
+      "overflow": 0
+    },
+    {
+      "name": "mobile-430",
+      "width": 430,
+      "height": 932,
+      "scrollW": 430,
+      "innerW": 430,
+      "overflow": 0
+    },
+    {
+      "name": "tablet-768",
+      "width": 768,
+      "height": 1024,
+      "scrollW": 768,
+      "innerW": 768,
+      "overflow": 0
+    },
+    {
+      "name": "tablet-1024",
+      "width": 1024,
+      "height": 768,
+      "scrollW": 1024,
+      "innerW": 1024,
+      "overflow": 0
+    },
+    {
+      "name": "desktop-1280",
+      "width": 1280,
+      "height": 800,
+      "scrollW": 1280,
+      "innerW": 1280,
+      "overflow": 0
+    },
+    {
+      "name": "desktop-1440",
+      "width": 1440,
+      "height": 900,
+      "scrollW": 1440,
+      "innerW": 1440,
+      "overflow": 0
+    }
+  ],
+  "drawerInfo": {
+    "exists": true,
+    "linkCount": 26,
+    "links": [
+      {
+        "text": "All Women's Couture",
+        "href": "/women"
+      },
+      {
+        "text": "Sarees & Handlooms (2)",
+        "href": "/category/cat_ethnic"
+      },
+      {
+        "text": "Angrakhas & Separates (1)",
+        "href": "/category/cat_women"
+      },
+      {
+        "text": "Bridal Lehengas (1)",
+        "href": "/category/cat_wedding"
+      },
+      {
+        "text": "Handpainted Stoles (1)",
+        "href": "/category/cat_accessories"
+      },
+      {
+        "text": "All Men's Couture",
+        "href": "/men"
+      },
+      {
+        "text": "Royal Bandhgalas (1)",
+        "href": "/category/cat_men"
+      },
+      {
+        "text": "Zardozi Mojaris (1)",
+        "href": "/category/cat_footwear"
+      },
+      {
+        "text": "The Royal Wedding Edit",
+        "href": "/occasion/wedding"
+      },
+      {
+        "text": "Mulberry Silk Lehengas (1)",
+        "href": "/category/cat_wedding"
+      },
+      {
+        "text": "Imperial Jadau & Polki (1)",
+        "href": "/category/cat_royal_jewelry"
+      },
+      {
+        "text": "Sarees & Handlooms\n            2",
+        "href": "/category/cat_ethnic"
+      },
+      {
+        "text": "Footwear & Mojaris\n            1",
+        "href": "/category/cat_footwear"
+      },
+      {
+        "text": "Bags & Accessories\n            1",
+        "href": "/category/cat_accessories"
+      },
+      {
+        "text": "Imperial Jewelry & Heirlooms\n            1",
+        "href": "/category/cat_royal_jewelry"
+      },
+      {
+        "text": "Kids' Festive Clothing\n            Upcoming (0)",
+        "href": "/kids"
+      },
+      {
+        "text": "Curated Master Guilds\n            3 Guilds",
+        "href": "/brands"
+      },
+      {
+        "text": "The Virtual Mithila Atelier ✨",
+        "href": "/atelier"
+      },
+      {
+        "text": "Patron Profile & Dashboard",
+        "href": "/account"
+      },
+      {
+        "text": "Track Orders & History",
+        "href": "/account/orders"
+      },
+      {
+        "text": "Artisanal Exchanges & Returns",
+        "href": "/account/returns"
+      },
+      {
+        "text": "Saved Wishlist",
+        "href": "/wishlist"
+      },
+      {
+        "text": "Shopping Bag",
+        "href": "/cart"
+      },
+      {
+        "text": "Apply as Verified Artisan Guild →",
+        "href": "/seller/onboarding"
+      },
+      {
+        "text": "Seller Atelier Workspace",
+        "href": "/seller/catalogue"
+      },
+      {
+        "text": "Owner Administration Console →",
+        "href": "/admin"
+      }
+    ]
+  },
+  "textClaims": {
+    "claims": [
+      "Returns policy mentioned",
+      "Authenticity claims mentioned"
+    ]
+  }
+}

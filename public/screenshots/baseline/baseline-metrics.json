@@ -1,0 +1,62 @@
+{
+  "mobile-360": {
+    "firstCardTop": 4283.828125,
+    "productSectionTop": null,
+    "trustBarTop": 592,
+    "heroHeight": 540,
+    "documentHeight": 13123,
+    "hasHorizontalOverflow": false,
+    "scrollWidth": 360,
+    "innerWidth": 360,
+    "aboveFold": "public\\screenshots\\baseline\\baseline-mobile-360-above-fold.png",
+    "fullPage": "public\\screenshots\\baseline\\baseline-mobile-360-full.png"
+  },
+  "mobile-390": {
+    "firstCardTop": 4283.828125,
+    "productSectionTop": null,
+    "trustBarTop": 592,
+    "heroHeight": 540,
+    "documentHeight": 12949,
+    "hasHorizontalOverflow": false,
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "aboveFold": "public\\screenshots\\baseline\\baseline-mobile-390-above-fold.png",
+    "fullPage": "public\\screenshots\\baseline\\baseline-mobile-390-full.png"
+  },
+  "tablet-768": {
+    "firstCardTop": 3864.25,
+    "productSectionTop": null,
+    "trustBarTop": 592,
+    "heroHeight": 540,
+    "documentHeight": 12854,
+    "hasHorizontalOverflow": false,
+    "scrollWidth": 768,
+    "innerWidth": 768,
+    "aboveFold": "public\\screenshots\\baseline\\baseline-tablet-768-above-fold.png",
+    "fullPage": "public\\screenshots\\baseline\\baseline-tablet-768-full.png"
+  },
+  "laptop-1280": {
+    "firstCardTop": 3257.234375,
+    "productSectionTop": null,
+    "trustBarTop": 679.796875,
+    "heroHeight": 588.796875,
+    "documentHeight": 8640,
+    "hasHorizontalOverflow": false,
+    "scrollWidth": 1280,
+    "innerWidth": 1280,
+    "aboveFold": "public\\screenshots\\baseline\\baseline-laptop-1280-above-fold.png",
+    "fullPage": "public\\screenshots\\baseline\\baseline-laptop-1280-full.png"
+  },
+  "desktop-1440": {
+    "firstCardTop": 3322.828125,
+    "productSectionTop": null,
+    "trustBarTop": 731,
+    "heroHeight": 640,
+    "documentHeight": 8802,
+    "hasHorizontalOverflow": false,
+    "scrollWidth": 1440,
+    "innerWidth": 1440,
+    "aboveFold": "public\\screenshots\\baseline\\baseline-desktop-1440-above-fold.png",
+    "fullPage": "public\\screenshots\\baseline\\baseline-desktop-1440-full.png"
+  }
+}

@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ICM Madhubani — Authentic handspun Bhagalpuri silks, master Mithila handpainted sarees, bridal lehengas, and royal bespoke menswear direct from artisanal looms.">
   <title>ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
@@ -244,11 +245,12 @@
           <span class="search-curated-title">Curated Artisan Searches</span>
           <div class="search-curated-pills">
             <button type="button" class="curated-pill" onclick="selectCuratedSearch('Tussar Silk')">Tussar Silk</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Katan Sari')">Katan Sari</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Bandhgala')">Royal Bandhgala</button>
+            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Katan Silk')">Katan Silk</button>
             <button type="button" class="curated-pill" onclick="selectCuratedSearch('Bridal Lehenga')">Bridal Lehenga</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Zardozi Mojari')">Zardozi Mojari</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Jadau Polki')">Jadau Polki</button>
+            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Bandhgala')">Royal Bandhgala</button>
+            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Zardozi')">Zardozi Mojaris</button>
+            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Silk Stole')">Mithila Stoles</button>
+            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Chanderi')">Chanderi Angrakhas</button>
           </div>
         </div>
 
@@ -393,13 +395,15 @@
        ======================================================================== -->
   <main id="view-home" class="page-view active">
 
-    <!-- Large Automatically Sliding Fashion Campaign Hero Carousel (Phase 1.2 Editorial Hero) -->
+    <!-- ========================================================================
+         SECTION 1: HERO CAMPAIGN CAROUSEL (AD-HERO-01)
+         ======================================================================== -->
     <section class="campaign-carousel" id="hero-campaign-carousel" aria-label="Featured Fashion Campaigns" role="region">
       <div class="campaign-carousel__viewport">
         <div class="campaign-carousel__track" id="campaign-carousel-track">
 
           <!-- Slide 1: Signature Handloom Collection -->
-          <div class="campaign-slide active" data-slide-index="0" role="group" aria-roledescription="slide" aria-label="1 of 5: Signature Handloom Collection">
+          <div class="campaign-slide active" data-slide-index="0" role="group" aria-roledescription="slide" aria-label="1 of 3: Signature Handloom Collection">
             <div class="campaign-slide__backdrop">
               <img src="/assets/campaigns/campaign-main-hero.jpg" alt="Signature Handloom Silks and Mithila Artistry" class="campaign-slide__img" loading="eager" fetchpriority="high" width="1920" height="960">
               <div class="campaign-slide__overlay"></div>
@@ -408,6 +412,7 @@
               <div class="campaign-slide__content">
                 <span class="campaign-slide__eyebrow">
                   <span class="eyebrow-pulsing-dot"></span>THE SIGNATURE HANDLOOM COLLECTION
+                  <span class="ad-placement-tag desktop-only" id="ad-hero-tag" style="display: none;">Curated Partner</span>
                 </span>
                 <h1 class="campaign-slide__title">
                   Pure Handspun Silks.<br>
@@ -430,7 +435,7 @@
           </div>
 
           <!-- Slide 2: Bridal & Occasionwear -->
-          <div class="campaign-slide" data-slide-index="1" role="group" aria-roledescription="slide" aria-label="2 of 5: Bridal & Festive Heirlooms">
+          <div class="campaign-slide" data-slide-index="1" role="group" aria-roledescription="slide" aria-label="2 of 3: Bridal & Festive Heirlooms">
             <div class="campaign-slide__backdrop">
               <img src="/assets/campaigns/campaign-bridal.jpg" alt="Bridal & Occasionwear Mulberry Silk Lehengas" class="campaign-slide__img" loading="lazy" width="1920" height="960">
               <div class="campaign-slide__overlay"></div>
@@ -438,7 +443,7 @@
             <div class="campaign-slide__container">
               <div class="campaign-slide__content">
                 <span class="campaign-slide__eyebrow">
-                  <span class="eyebrow-pulsing-dot"></span>BRIDAL & OCCASIONWEAR 2026
+                  <span class="eyebrow-pulsing-dot"></span>BRIDAL &amp; OCCASIONWEAR 2026
                 </span>
                 <h2 class="campaign-slide__title">
                   Opulent Heritage.<br>
@@ -448,7 +453,7 @@
                   Exquisite Mulberry silks, antique silver marodi embroidery, and heirloom bridal ensembles for momentous celebrations.
                 </p>
                 <div class="campaign-slide__actions">
-                  <a href="/category/cat_wedding" class="btn btn-campaign-primary">Shop Bridal & Festive</a>
+                  <a href="/occasion/wedding" class="btn btn-campaign-primary">Shop Bridal &amp; Festive</a>
                   <a href="/shop" class="btn btn-campaign-secondary">Wedding Atelier</a>
                 </div>
                 <div class="campaign-slide__meta">
@@ -461,7 +466,7 @@
           </div>
 
           <!-- Slide 3: Royal Heritage Menswear -->
-          <div class="campaign-slide" data-slide-index="2" role="group" aria-roledescription="slide" aria-label="3 of 5: Royal Heritage Menswear">
+          <div class="campaign-slide" data-slide-index="2" role="group" aria-roledescription="slide" aria-label="3 of 3: Royal Heritage Menswear">
             <div class="campaign-slide__backdrop">
               <img src="/assets/campaigns/campaign-menswear.jpg" alt="Royal Heritage Menswear Tailored Tussar Silk Bandhgala" class="campaign-slide__img" loading="lazy" width="1920" height="960">
               <div class="campaign-slide__overlay"></div>
@@ -484,70 +489,8 @@
                 </div>
                 <div class="campaign-slide__meta">
                   <span class="slide-meta-badge">✓ Handcrafted Jodhpur Cuts</span>
-                  <span class="slide-meta-badge">✓ Pure Tussar Raw Silk</span>
-                  <span class="slide-meta-badge">✓ Bullion Collar Detail</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Slide 4: Contemporary Ethnic Couture -->
-          <div class="campaign-slide" data-slide-index="3" role="group" aria-roledescription="slide" aria-label="4 of 5: Contemporary Ethnic Couture">
-            <div class="campaign-slide__backdrop">
-              <img src="/assets/campaigns/campaign-womens-couture.jpg" alt="Contemporary Ethnic Couture Gossamer Chanderi Silks" class="campaign-slide__img" loading="lazy" width="1920" height="960">
-              <div class="campaign-slide__overlay"></div>
-            </div>
-            <div class="campaign-slide__container">
-              <div class="campaign-slide__content">
-                <span class="campaign-slide__eyebrow">
-                  <span class="eyebrow-pulsing-dot"></span>CONTEMPORARY ETHNIC COUTURE
-                </span>
-                <h2 class="campaign-slide__title">
-                  Ethereal Drapes.<br>
-                  <span class="gold-accent-text">Poetic Grace.</span>
-                </h2>
-                <p class="campaign-slide__description">
-                  Gossamer Chanderi silks, Angrakha kalidars, and handwoven zari borders designed for modern festive elegance.
-                </p>
-                <div class="campaign-slide__actions">
-                  <a href="/category/cat_women" class="btn btn-campaign-primary">Discover Couture</a>
-                  <a href="/shop" class="btn btn-campaign-secondary">New Silhouettes</a>
-                </div>
-                <div class="campaign-slide__meta">
-                  <span class="slide-meta-badge">✓ Handspun Chanderi Weaves</span>
-                  <span class="slide-meta-badge">✓ Handcrafted Potli Accents</span>
-                  <span class="slide-meta-badge">✓ Feathery Lightweight Drapes</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Slide 5: Artisanal Accessories & Mojaris -->
-          <div class="campaign-slide" data-slide-index="4" role="group" aria-roledescription="slide" aria-label="5 of 5: Artisanal Accessories and Footwear">
-            <div class="campaign-slide__backdrop">
-              <img src="/assets/campaigns/campaign-accessories.jpg" alt="Artisanal Accessories and Zardozi Embroidered Mojaris" class="campaign-slide__img" loading="lazy" width="1920" height="960">
-              <div class="campaign-slide__overlay"></div>
-            </div>
-            <div class="campaign-slide__container">
-              <div class="campaign-slide__content">
-                <span class="campaign-slide__eyebrow">
-                  <span class="eyebrow-pulsing-dot"></span>ARTISANAL ACCESSORIES &amp; MOJARIS
-                </span>
-                <h2 class="campaign-slide__title">
-                  Hand-Stitched Luxury.<br>
-                  <span class="gold-accent-text">Finished to Perfection.</span>
-                </h2>
-                <p class="campaign-slide__description">
-                  Zardozi-embroidered antique leather footwear, handpainted pure silk stoles, and heirloom craft accents.
-                </p>
-                <div class="campaign-slide__actions">
-                  <a href="/category/cat_footwear" class="btn btn-campaign-primary">Shop Footwear &amp; Accents</a>
-                  <a href="/category/cat_accessories" class="btn btn-campaign-secondary">Silk Stoles</a>
-                </div>
-                <div class="campaign-slide__meta">
-                  <span class="slide-meta-badge">✓ Vegetable-Tanned Leather</span>
-                  <span class="slide-meta-badge">✓ Hand-Embroidered Zardozi</span>
-                  <span class="slide-meta-badge">✓ Heirloom Keepsakes</span>
+                  <span class="slide-meta-badge">✓ Wild Raw Tussar Silk</span>
+                  <span class="slide-meta-badge">✓ Antique Bullion Collars</span>
                 </div>
               </div>
             </div>
@@ -570,8 +513,6 @@
           <button class="carousel-dot active" data-slide-to="0" role="tab" aria-selected="true" aria-label="Slide 1: Signature Handlooms"></button>
           <button class="carousel-dot" data-slide-to="1" role="tab" aria-selected="false" aria-label="Slide 2: Bridal &amp; Festive"></button>
           <button class="carousel-dot" data-slide-to="2" role="tab" aria-selected="false" aria-label="Slide 3: Royal Menswear"></button>
-          <button class="carousel-dot" data-slide-to="3" role="tab" aria-selected="false" aria-label="Slide 4: Women's Couture"></button>
-          <button class="carousel-dot" data-slide-to="4" role="tab" aria-selected="false" aria-label="Slide 5: Artisanal Accessories"></button>
         </div>
         <button class="carousel-play-pause-btn" id="carousel-play-pause-btn" type="button" onclick="toggleCarouselPause()" aria-label="Pause automatic slide rotation" title="Pause automatic rotation">
           <svg class="icon-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
@@ -585,352 +526,232 @@
       </div>
     </section>
 
-    <!-- Minimalist Trust Proof Strip -->
+    <!-- ========================================================================
+         SECTION 2: COMPACT LUXURY TRUST BAR
+         ======================================================================== -->
     <div class="hero-trust-bar" id="hero-trust-bar">
       <div class="hero-trust-container">
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> 100% Certified Handspun Silks</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Authentic Handspun Pure Silks</div>
         <div class="hero-trust-sep">•</div>
         <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Direct Master Weaver Looms</div>
         <div class="hero-trust-sep">•</div>
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Archival Muslin Packaging</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Carefully Packaged for Dispatch</div>
         <div class="hero-trust-sep">•</div>
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Transparent Artisan Attribution</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Direct Independent Store Settlements</div>
       </div>
     </div>
 
-    <!-- Section C: Shop by Audience (Women, Men, Kids) -->
-    <section class="section-wrapper audience-entry-section reveal-on-scroll" id="audience-entry-section">
-      <div class="section-header text-center">
+    <!-- ========================================================================
+         SECTION 3: SHOP BY DEPARTMENT (Visual Avatar Grid)
+         ======================================================================== -->
+    <section class="section-wrapper department-discovery-section reveal-on-scroll" id="shop-by-department-section">
+      <div class="section-header-compact">
         <span class="section-badge">Marketplace Departments</span>
-        <h2 class="section-title">Shop by Audience</h2>
-        <p class="section-subtitle">Discover curated heritage collections designed for discerning women, men, and upcoming children's festive attire.</p>
+        <h2 class="section-title-sm">Shop by Department</h2>
       </div>
-
-      <div class="audience-cards-grid">
-        <!-- Women Card -->
-        <a href="/women" class="audience-department-card">
-          <div class="audience-card-media">
-            <img src="/assets/campaigns/campaign-womens-couture.jpg" alt="Women's Couture Collection" loading="lazy">
-            <div class="audience-card-overlay"></div>
-          </div>
-          <div class="audience-card-content">
-            <span class="audience-card-tag">Department</span>
-            <h3 class="audience-card-title">Women's Couture</h3>
-            <p class="audience-card-desc">Pure Handloom Sarees, Gossamer Angrakhas &amp; Heirloom Silhouettes</p>
-            <div class="audience-card-footer">
-              <span class="audience-badge">6 Active Heirlooms</span>
-              <span class="audience-cta-text">Explore Women →</span>
-            </div>
-          </div>
+      <div class="department-pills-strip" id="homepage-department-strip">
+        <a href="/women" class="dept-pill-card">
+          <div class="dept-pill-media"><img src="/assets/campaigns/campaign-womens-couture.jpg" alt="Women's Fashion" loading="lazy"></div>
+          <span class="dept-pill-label">Women</span>
         </a>
-
-        <!-- Men Card -->
-        <a href="/men" class="audience-department-card">
-          <div class="audience-card-media">
-            <img src="/assets/campaigns/campaign-menswear.jpg" alt="Men's Royal Couture Collection" loading="lazy">
-            <div class="audience-card-overlay"></div>
-          </div>
-          <div class="audience-card-content">
-            <span class="audience-card-tag">Department</span>
-            <h3 class="audience-card-title">Men's Bespoke</h3>
-            <p class="audience-card-desc">Royal Tussar Bandhgalas, Aristocratic Tailoring &amp; Zardozi Mojaris</p>
-            <div class="audience-card-footer">
-              <span class="audience-badge">2 Active Heirlooms</span>
-              <span class="audience-cta-text">Explore Men →</span>
-            </div>
-          </div>
+        <a href="/men" class="dept-pill-card">
+          <div class="dept-pill-media"><img src="/assets/campaigns/campaign-menswear.jpg" alt="Men's Fashion" loading="lazy"></div>
+          <span class="dept-pill-label">Men</span>
         </a>
-
-        <!-- Kids Card (Truthful upcoming inventory) -->
-        <a href="/kids" class="audience-department-card audience-card-upcoming">
-          <div class="audience-card-media">
-            <img src="/assets/campaigns/campaign-sarees.jpg" alt="Kids' Festive Attire" loading="lazy">
-            <div class="audience-card-overlay"></div>
-            <div class="audience-status-pill">Upcoming Season</div>
-          </div>
-          <div class="audience-card-content">
-            <span class="audience-card-tag">Coming Soon</span>
-            <h3 class="audience-card-title">Kids' Festive</h3>
-            <p class="audience-card-desc">Handcrafted Festive Attire for Children • Traditional Weaves &amp; Pure Fibers</p>
-            <div class="audience-card-footer">
-              <span class="audience-badge audience-badge-muted">0 Active Heirlooms</span>
-              <span class="audience-cta-text">Preview Kids Edit →</span>
-            </div>
-          </div>
+        <a href="/occasion/wedding" class="dept-pill-card">
+          <div class="dept-pill-media"><img src="/assets/campaigns/campaign-bridal.jpg" alt="Wedding &amp; Festive" loading="lazy"></div>
+          <span class="dept-pill-label">Wedding &amp; Festive</span>
+        </a>
+        <a href="/category/cat_ethnic" class="dept-pill-card">
+          <div class="dept-pill-media"><img src="/assets/campaigns/campaign-sarees.jpg" alt="Sarees &amp; Ethnic Wear" loading="lazy"></div>
+          <span class="dept-pill-label">Sarees &amp; Ethnic</span>
+        </a>
+        <a href="/category/cat_footwear" class="dept-pill-card">
+          <div class="dept-pill-media"><img src="/assets/campaigns/campaign-accessories.jpg" alt="Footwear" loading="lazy"></div>
+          <span class="dept-pill-label">Footwear</span>
+        </a>
+        <a href="/category/cat_accessories" class="dept-pill-card">
+          <div class="dept-pill-media"><img src="/assets/campaigns/campaign-craft-storytelling.jpg" alt="Accessories" loading="lazy"></div>
+          <span class="dept-pill-label">Accessories</span>
         </a>
       </div>
     </section>
 
-    <!-- Category Discovery: Explore by Category (Step 7) -->
-    <section class="section-wrapper homepage-categories-section reveal-on-scroll" id="category-discovery-section">
-      <div class="section-header text-center">
-        <span class="section-badge">Marketplace Departments</span>
-        <h2 class="section-title">Shop by Category</h2>
-        <p class="section-subtitle">Explore authentic handloom weaves, bespoke royal tailoring, and handcrafted accessories from independent artisans.</p>
-      </div>
-
-      <div class="category-editorial-grid" id="category-pillars-container">
-        <!-- 6 3:4 cards rendered dynamically via JS -->
-      </div>
-    </section>
-
-    <!-- 1. New Arrivals / All Marketplace Collections (Step 8: Recommended Order Item 1) -->
-    <section class="section-wrapper reveal-on-scroll" id="marketplace-trending-section">
-      <div class="section-header-row">
-        <div>
-          <span class="section-badge">Live From Master Handlooms</span>
-          <h2 class="section-title">Explore All Marketplace Collections</h2>
-          <p class="section-subtitle">Real handcrafted garments and accessories actively produced by our approved seller partners.</p>
+    <!-- ========================================================================
+         SECTION 4: DISCOVER YOUR STYLE (P0 Product Discovery Hub)
+         ======================================================================== -->
+    <section class="section-wrapper product-discovery-section reveal-on-scroll" id="marketplace-trending-section">
+      <div class="section-header-row discovery-header-row">
+        <div class="discovery-header-text">
+          <span class="section-badge">Curated For You</span>
+          <h2 class="section-title">Discover Your Style</h2>
+          <p class="section-subtitle">Explore distinctive styles across Indian fashion, everyday essentials and celebration wear.</p>
         </div>
-        <a href="/shop" class="btn-link-gold desktop-only" id="browse-full-catalog-link">Browse Full Marketplace Catalog →</a>
+        <a href="/shop" class="btn-link-gold desktop-only" id="browse-full-catalog-link">View All Products →</a>
       </div>
 
-      <!-- Real-time Category Filter Tabs (Populated Dynamically from Taxonomy) -->
-      <div class="marketplace-tabs-strip" id="homepage-category-tabs-strip">
-        <button class="mp-tab active" onclick="filterHomepageCatalog('all', this)">All Collections</button>
+      <!-- Refined Shopping Category Navigation Toolbar + Practical Sort -->
+      <div class="discovery-toolbar-container">
+        <div class="discovery-tabs-scroll" role="tablist" id="homepage-category-tabs-strip">
+          <button class="discovery-tab active" role="tab" aria-selected="true" tabindex="0" onclick="filterHomepageCatalog('all', this)">All Products</button>
+        </div>
+        <div class="discovery-sort-wrap desktop-only">
+          <label for="homepage-sort-select" class="discovery-sort-label">Sort By:</label>
+          <select id="homepage-sort-select" class="discovery-sort-select" onchange="sortHomepageCatalog(this.value)" aria-label="Sort products">
+            <option value="featured">Featured Curations</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+          </select>
+        </div>
       </div>
 
-      <!-- Live Product Grid with Real Multi-Seller Cards -->
-      <div class="product-cards-grid product-grid" id="homepage-new-arrivals-grid">
+      <!-- Real Product Grid with Genuine Interactive Cards -->
+      <div class="product-cards-grid product-grid featured-product-grid" id="homepage-new-arrivals-grid">
         <!-- Rendered dynamically via JS from /api/v1/products -->
       </div>
 
-      <div class="text-center mobile-only" style="margin-top: 24px;">
-        <a href="/shop" class="btn btn-outline-gold w-100" id="mobile-view-all-link">View All Collections →</a>
+      <div class="text-center mobile-only discovery-mobile-cta" style="margin-top: 24px;">
+        <a href="/shop" class="btn btn-outline-gold w-100" id="mobile-view-all-link">View All Products →</a>
       </div>
     </section>
 
-    <!-- Section F: The Royal Wedding & Festive Edit -->
-    <section class="section-wrapper wedding-festive-section reveal-on-scroll" id="wedding-festive-section">
+    <!-- ========================================================================
+         SECTION 5: MADE FOR EVERY CELEBRATION (Occasion-Led Merchandising)
+         ======================================================================== -->
+    <section class="section-wrapper celebration-section reveal-on-scroll" id="shop-by-occasion-section">
+      <div class="section-header text-center">
+        <span class="section-badge">Occasion Curation</span>
+        <h2 class="section-title">Made for Every Celebration</h2>
+        <p class="section-subtitle">Curated styles for momentous weddings, festive gatherings, and timeless celebrations.</p>
+      </div>
+      <div class="occasion-cards-grid" id="homepage-occasions-grid">
+        <a href="/occasion/wedding" class="occasion-card">
+          <div class="occasion-media"><img src="/assets/campaigns/campaign-bridal.jpg" alt="Wedding &amp; Bridal" loading="lazy"></div>
+          <div class="occasion-content">
+            <span class="occasion-tag">Ceremonial</span>
+            <h3 class="occasion-name">Wedding &amp; Bridal</h3>
+            <span class="occasion-cta">Explore Bridal Ensembles →</span>
+          </div>
+        </a>
+        <a href="/category/cat_ethnic" class="occasion-card">
+          <div class="occasion-media"><img src="/assets/campaigns/campaign-sarees.jpg" alt="Festive Celebrations" loading="lazy"></div>
+          <div class="occasion-content">
+            <span class="occasion-tag">Tradition</span>
+            <h3 class="occasion-name">Festive Celebrations</h3>
+            <span class="occasion-cta">Shop Festive Sarees →</span>
+          </div>
+        </a>
+        <a href="/category/cat_women" class="occasion-card">
+          <div class="occasion-media"><img src="/assets/campaigns/campaign-womens-couture.jpg" alt="Family Occasions" loading="lazy"></div>
+          <div class="occasion-content">
+            <span class="occasion-tag">Couture</span>
+            <h3 class="occasion-name">Family Occasions</h3>
+            <span class="occasion-cta">View Royal Angrakhas →</span>
+          </div>
+        </a>
+        <a href="/category/cat_men" class="occasion-card">
+          <div class="occasion-media"><img src="/assets/campaigns/campaign-menswear.jpg" alt="Everyday Ethnic Wear" loading="lazy"></div>
+          <div class="occasion-content">
+            <span class="occasion-tag">Menswear</span>
+            <h3 class="occasion-name">Everyday Ethnic Wear</h3>
+            <span class="occasion-cta">Discover Bandhgalas →</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 6: DISCOVER INDEPENDENT STORES (Credible Seller Discovery)
+         ======================================================================== -->
+    <section class="section-wrapper independent-stores-section reveal-on-scroll" id="featured-sellers-section">
       <div class="section-header-row">
         <div>
-          <span class="section-badge">Occasion Curation</span>
-          <h2 class="section-title">The Royal Wedding &amp; Festive Edit</h2>
-          <p class="section-subtitle">Opulent bridal lehengas, pure Katan silk sarees, and imperial accessories curated for grand celebrations.</p>
+          <span class="section-badge">Marketplace Sellers</span>
+          <h2 class="section-title">Discover Independent Stores</h2>
+          <p class="section-subtitle">Shop authentic handlooms, royal tailoring, and heritage craft directly from independent stores and weaving clusters.</p>
         </div>
-        <a href="/occasion/wedding" class="btn-link-gold desktop-only">Explore Full Wedding Curation →</a>
+        <a href="/brands" class="btn-link-gold desktop-only" id="explore-all-guilds-link">View All Stores →</a>
       </div>
 
-      <div class="product-cards-grid product-grid" id="homepage-wedding-grid">
-        <!-- Rendered dynamically by renderHomepageWeddingEdit() -->
-      </div>
-
-      <div class="text-center mobile-only" style="margin-top: 24px;">
-        <a href="/occasion/wedding" class="btn btn-outline-gold w-100">Explore Full Wedding Curation →</a>
-      </div>
-    </section>
-
-    <!-- Section G: Craft Stories & Living Heritage (Ancestral Craftsmanship) -->
-    <section class="section-wrapper brand-story-section reveal-on-scroll">
-      <div class="brand-story-grid">
-        <div class="brand-story-media">
-          <img src="/assets/campaigns/campaign-craft-storytelling.jpg" alt="Artisan hand painting Mithila silk in workshop" loading="lazy">
-          <div class="brand-story-badge">
-            <strong>Living Heritage</strong>
-            <span>Generational Mithila Weavers</span>
-          </div>
-        </div>
-        <div class="brand-story-copy">
-          <span class="section-badge">Ancestral Craftsmanship</span>
-          <h2 class="section-title">Where Every Thread Tells a Sacred Story</h2>
-          <p class="story-lead">
-            ICM Madhubani (Ishani Collection Mithila) was founded to preserve the living integrity of Indian handlooms. We unite generational Mithila artists, Varanasi master weavers, and Jaipur royal tailors directly with patrons worldwide.
-          </p>
-          <div class="story-commitments">
-            <div class="commitment-item">
-              <div class="commitment-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-              </div>
-              <div>
-                <h4>Direct Craft Origin</h4>
-                <p>Connecting generational master weavers and royal ateliers directly with discerning patrons across India.</p>
-              </div>
-            </div>
-            <div class="commitment-item">
-              <div class="commitment-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-              </div>
-              <div>
-                <h4>Authentic Handloom Fibers</h4>
-                <p>Traditional Bhagalpuri wild Tussar, Varanasi Katan, and gossamer Chanderi silks with zero synthetic powerloom blends.</p>
-              </div>
-            </div>
-            <div class="commitment-item">
-              <div class="commitment-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
-              </div>
-              <div>
-                <h4>Plastic-Free Muslin Packaging</h4>
-                <p>Every heirloom garment is rolled in unbleached organic muslin cloth and dispatched in protective archival packaging.</p>
-              </div>
-            </div>
-          </div>
-          <div style="margin-top: 28px;">
-            <a href="/brands" class="btn btn-outline-gold">Meet Our Artisan Guilds →</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Section G (Cont.): The Virtual Mithila Atelier (Rebuilt 2-Column Editorial Component) -->
-    <section class="section-wrapper virtual-atelier-section reveal-on-scroll" id="virtual-atelier">
-      <div class="atelier-inner-container">
-        <div class="section-header text-center">
-          <span class="section-badge">Living Heritage &amp; Craft Origins</span>
-          <h2 class="section-title">The Virtual Mithila Atelier</h2>
-          <p class="section-subtitle">
-            Explore the ancestral craft techniques and GI handloom traditions behind our verified master weaving studios.
-          </p>
-        </div>
-
-        <div class="atelier-editorial-layout">
-          <!-- Left Column: Controlled 4:3 Media Frame -->
-          <div class="atelier-media-frame">
-            <img src="/assets/campaigns/campaign-craft-storytelling.jpg" alt="Artisan Weaving Studio" id="atelier-scene-img" class="atelier-scene-image" loading="lazy">
-            <div class="atelier-media-caption">
-              <span class="atelier-caption-tag" id="atelier-caption-tag">Master Atelier Documentation</span>
-              <span class="atelier-caption-title" id="atelier-caption-title">Madhubani, Mithila Heritage Cluster</span>
-            </div>
-          </div>
-
-          <!-- Right Column: Accessible Custom Tabs & Craft Narratives -->
-          <div class="atelier-content-panel">
-            <!-- Region Tab Controls -->
-            <div class="atelier-tab-controls" role="tablist" aria-label="Select Artisan Studio">
-              <button type="button" class="atelier-tab-btn active" id="atelier-tab-mithila" role="tab" aria-selected="true" onclick="switchAtelierScene('mithila')">
-                <span>Mithila Silk</span>
-              </button>
-              <button type="button" class="atelier-tab-btn" id="atelier-tab-varanasi" role="tab" aria-selected="false" onclick="switchAtelierScene('varanasi')">
-                <span>Varanasi Kadhwa</span>
-              </button>
-              <button type="button" class="atelier-tab-btn" id="atelier-tab-jaipur" role="tab" aria-selected="false" onclick="switchAtelierScene('jaipur')">
-                <span>Jaipur Bespoke</span>
-              </button>
-            </div>
-
-            <!-- Narrative Card -->
-            <div class="atelier-narrative-card">
-              <div class="atelier-card-badge-row">
-                <span class="badge-pill-gold" id="drawer-region-badge">Mithila Master Guild</span>
-                <span class="atelier-provenance-seal">✓ Heritage GI Region</span>
-              </div>
-              <h3 class="atelier-feature-title" id="drawer-feature-title">Bamboo Quill Nib Technique</h3>
-              <p class="atelier-feature-desc" id="drawer-feature-desc">
-                Artisans slice seasoned bamboo stems into microscopic nibs wrapped in raw cotton slivers. This capillary reservoir allows continuous organic linework without mechanical drafting.
-              </p>
-
-              <!-- Provenance Specs Grid -->
-              <div class="atelier-specs-grid">
-                <div class="atelier-spec-item">
-                  <span class="spec-label">Technique Origin</span>
-                  <span class="spec-value" id="drawer-meta-origin">Jitwarpur, Madhubani (GI Origin)</span>
-                </div>
-                <div class="atelier-spec-item">
-                  <span class="spec-label">Production Time</span>
-                  <span class="spec-value" id="drawer-meta-time">24–36 Days per Saree</span>
-                </div>
-                <div class="atelier-spec-item">
-                  <span class="spec-label">Purity Standard</span>
-                  <span class="spec-value" id="drawer-meta-purity">Pure Hand-Drawn Natural Silk</span>
-                </div>
-              </div>
-
-              <div class="atelier-action-row">
-                <a href="/atelier" class="btn btn-gold btn-sm">Explore Full Atelier →</a>
-                <a href="/category/cat_ethnic" class="btn btn-outline-gold btn-sm">Shop Artisan Heirlooms</a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Section H: Featured Sellers & Curated Artisan Guilds -->
-    <section class="section-wrapper guild-spotlight-section reveal-on-scroll" id="guilds-section">
-      <div class="section-header text-center">
-        <span class="section-badge">Independent Verified Collectives</span>
-        <h2 class="section-title">Shop by Curated Artisan Guild</h2>
-        <p class="section-subtitle">ICM Madhubani operates as a multi-vendor platform. Meet our verified master weaver collectives and explore their dedicated ateliers.</p>
-      </div>
-
-      <!-- 3 Real Seller Guild Cards -->
+      <!-- Seller Storefront Cards Grid (Hydrated dynamically from /api/v1/sellers) -->
       <div class="guild-grid" id="homepage-guilds-grid">
         <!-- Rendered dynamically from /api/v1/sellers -->
       </div>
 
-      <!-- Seller Partner Onboarding Banner (Secondary Placement - Honest Commercial Terms) -->
-      <div class="seller-onboarding-card">
-        <div class="seller-onboarding-content">
-          <span class="badge-pill-gold">Artisan Partner Program</span>
-          <h3 class="seller-onboarding-title">Are you a Master Handloom Weaver, GI Craft Collective, or Royal Atelier?</h3>
-          <p class="seller-onboarding-copy">
-            Join ICM Madhubani's curated fashion marketplace. Connect directly with discerning patrons across India with transparent commercial terms, prompt settlements, and verified artisan attribution.
-          </p>
-          <div class="seller-onboarding-actions">
-            <a href="/seller/onboarding" class="btn btn-gold">Apply to Join as a Seller Partner</a>
-            <a href="/seller/login" class="btn btn-outline-white">Seller Partner Portal Login</a>
+      <div class="text-center mobile-only" style="margin-top: 24px;">
+        <a href="/brands" class="btn btn-outline-gold w-100">View All Stores →</a>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 7: CRAFT HERITAGE EDITORIAL BILLBOARD (AD-BILLBOARD-02)
+         ======================================================================== -->
+    <section class="editorial-billboard-section reveal-on-scroll" id="editorial-billboard-section">
+      <div class="editorial-billboard-wrap">
+        <div class="billboard-media-backdrop">
+          <img src="/assets/campaigns/campaign-hero.jpg" alt="The Art of the Indian Heirloom" class="billboard-img" loading="lazy">
+          <div class="billboard-gradient-overlay"></div>
+        </div>
+        <div class="billboard-content-container">
+          <div class="billboard-text-block">
+            <span class="billboard-eyebrow">
+              <span>✦</span> CRAFT HERITAGE EDITORIAL
+              <span class="ad-placement-tag desktop-only" id="ad-billboard-tag" style="display: none;">Marketplace Feature</span>
+            </span>
+            <h2 class="billboard-title">The Art of the Indian Heirloom</h2>
+            <p class="billboard-description">
+              Preserving generational pit-loom weaves, pure wild Tussar silks, and sacred Mithila iconography. Directly supporting independent master weaver collectives and royal ateliers across India.
+            </p>
+            <div class="billboard-actions">
+              <a href="/category/cat_ethnic" class="btn btn-gold">Explore All Handloom Heirlooms →</a>
+              <a href="/brands" class="btn btn-outline-white">Explore Independent Stores</a>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Section: Recently Viewed Heirlooms (Privacy-conscious, hidden until items exist) -->
+    <!-- ========================================================================
+         SECTION 8: REGIONAL CRAFT & COLLECTION BANNER (AD-CAT-SPONSOR-03)
+         ======================================================================== -->
+    <section class="section-wrapper regional-craft-section reveal-on-scroll" id="regional-craft-banner-section">
+      <div class="regional-craft-split-card">
+        <div class="regional-craft-media">
+          <img src="/assets/campaigns/campaign-womens-couture.jpg" alt="Bhagalpuri Wild Tussar Silks" loading="lazy">
+          <span class="regional-craft-origin-pill">📍 Bhagalpur &amp; Mithila Weave Cluster</span>
+        </div>
+        <div class="regional-craft-copy">
+          <span class="section-badge">Regional Handloom Heritage</span>
+          <h3 class="regional-craft-title">Bhagalpuri Wild Tussar &amp; Ahimsa Silks</h3>
+          <p class="regional-craft-desc">
+            Hand-harvested wild forest cocoons spun into deeply textured, breathable luxury textiles. Every sari, angrakha, and stole is crafted on authentic village pit-looms without powerloom intervention.
+          </p>
+          <div class="regional-craft-badges">
+            <span class="craft-spec-badge">✦ Natural Earth Tones</span>
+            <span class="craft-spec-badge">✦ Handspun Texture</span>
+            <span class="craft-spec-badge">✦ 100% Pure Silk</span>
+          </div>
+          <div class="regional-craft-action">
+            <a href="/category/cat_ethnic" class="btn btn-gold">Discover Tussar Collection →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 10: RECENTLY VIEWED PRODUCTS
+         ======================================================================== -->
     <section class="section-wrapper recently-viewed-section reveal-on-scroll" id="recently-viewed-section" style="display: none;">
       <div class="section-header-row">
         <div>
-          <span class="section-badge">Personal Curation</span>
-          <h2 class="section-title">Recently Viewed Heirlooms</h2>
-          <p class="section-subtitle">Creations you explored during your current browsing session.</p>
+          <span class="section-badge">Your Browsing History</span>
+          <h2 class="section-title">Recently Viewed</h2>
         </div>
         <button type="button" class="btn-link-gold desktop-only" onclick="clearRecentlyViewed()" style="background: none; border: none; cursor: pointer;">Clear History</button>
       </div>
       <div class="product-cards-grid product-grid" id="recently-viewed-grid"></div>
     </section>
 
-    <!-- Transparency & Craft Values Strip -->
-    <section class="trust-strip reveal-on-scroll">
-      <div class="trust-container">
-        <div class="trust-item">
-          <div class="trust-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-          </div>
-          <div>
-            <h4 class="trust-title">Handcrafted Purity</h4>
-            <p class="trust-desc">Handwoven wild Tussar, Varanasi Katan, and gossamer Chanderi silks with genuine metal zari on traditional pit-looms.</p>
-          </div>
-        </div>
-
-        <div class="trust-item">
-          <div class="trust-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-          </div>
-          <div>
-            <h4 class="trust-title">Two-Tier Quality Review</h4>
-            <p class="trust-desc">Artisan collectives and individual catalog pieces are vetted separately before publication to ensure quality standards.</p>
-          </div>
-        </div>
-
-        <div class="trust-item">
-          <div class="trust-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-          </div>
-          <div>
-            <h4 class="trust-title">Direct Seller Settlements</h4>
-            <p class="trust-desc">Proceeds are disbursed directly to approved artisan collectives and sellers via a transparent platform repository ledger.</p>
-          </div>
-        </div>
-
-        <div class="trust-item">
-          <div class="trust-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle></svg>
-          </div>
-          <div>
-            <h4 class="trust-title">Careful Packaging & Dispatch</h4>
-            <p class="trust-desc">Breathable muslin packaging, dedicated courier tracking across India, and 7-day exchange on all standard creations.</p>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <!-- ========================================================================
@@ -968,8 +789,18 @@
         </div>
       </div>
 
+            <!-- Mobile Filter Toggle Bar -->
+      <div class="mobile-filter-bar mobile-only">
+        <button type="button" class="btn-mobile-filter-toggle" id="btn-toggle-filters" onclick="toggleCatalogFilters()" aria-expanded="false" aria-controls="catalog-toolbar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+          <span>Filters &amp; Sort</span>
+          <span class="active-filter-badge-count" id="mobile-filter-count" style="display: none;">0</span>
+        </button>
+        <span class="mobile-active-sort-label" id="mobile-sort-label">Featured Heirlooms</span>
+      </div>
+
       <!-- Filters & Sorting Bar -->
-      <div class="catalog-toolbar">
+      <div class="catalog-toolbar" id="catalog-toolbar">
         <div class="toolbar-left">
           <!-- Category Filter -->
           <div class="filter-pill-select">
@@ -1111,7 +942,7 @@
           <div class="pdp-option-section">
             <div class="size-header-row">
               <label class="option-label">Size: <span class="selected-val" id="pdp-selected-size">-</span></label>
-              <button class="size-guide-btn" onclick="openSizeGuideModal()">Size Guide</button>
+              <button type="button" class="size-guide-btn" id="pdp-size-guide-btn" onclick="openSizeGuideModal()">Size Guide</button>
             </div>
             <div class="size-pills-row" id="pdp-size-pills"></div>
           </div>
@@ -1154,14 +985,14 @@
             <details class="pdp-acc-item">
               <summary>Care & Preservation</summary>
               <div class="acc-body">
-                <p id="pdp-spec-care">Professional dry clean only. Store in unbleached archival muslin wrap.</p>
+                <p id="pdp-spec-care">Professional dry clean only. Store wrapped in protective cloth.</p>
               </div>
             </details>
 
             <details class="pdp-acc-item">
               <summary>Premium White-Glove Delivery</summary>
               <div class="acc-body">
-                <p>Complimentary insured courier across India on orders over ₹2,999. Dispatched in archival wooden chest packaging within 24–48 business hours.</p>
+                <p>Complimentary insured courier across India on orders over ₹2,999. Dispatched within 3 business days directly from the master weaver atelier.</p>
               </div>
             </details>
 
@@ -1412,6 +1243,7 @@
       <div class="checkout-layout-grid" id="checkout-main-grid">
         <!-- Left: Shipping Address & Payment Selection -->
         <div class="checkout-form-col">
+          <div id="checkout-auth-banner" class="checkout-auth-banner"></div>
           <form id="checkout-form" onsubmit="submitPatronOrder(event)">
             <div class="checkout-section-block">
               <h3 class="checkout-section-title">1. Delivery Address</h3>
@@ -1468,6 +1300,7 @@
               </div>
             </div>
 
+            <div id="checkout-submit-error" class="auth-error-msg" role="alert" aria-live="polite" style="display: none; margin-bottom: 14px;"></div>
             <button type="submit" class="btn btn-gold btn-lg w-100" id="btn-place-order">
               Authorize & Place Order
             </button>
@@ -1503,10 +1336,11 @@
       <!-- Order Confirmation Screen (Hidden until order completes) -->
       <div class="order-confirmation-card" id="order-success-screen" style="display: none;">
         <div class="success-icon">✓</div>
-        <h2>Artisanal Order Confirmed</h2>
-        <p class="order-success-lead">
-          Your commission has been logged with our master artisan guilds. An archival muslin packaging parcel is being prepared.
+        <h2 id="order-confirmation-title">Artisanal Order Confirmed</h2>
+        <p class="order-success-lead" id="order-confirmation-lead">
+          Your commission has been logged with our master artisan guilds. Your parcel is being prepared for dispatch.
         </p>
+        <p id="order-payment-status-notice" style="display: none; margin: 12px auto; max-width: 520px; padding: 10px 14px; border-radius: 6px; background: rgba(212,175,55,0.12); border: 1px solid rgba(212,175,55,0.35); font-size: 0.88rem;"></p>
         <div class="order-id-box">
           <span>Order Reference ID:</span>
           <strong id="confirmed-order-id">-</strong>
@@ -1531,18 +1365,58 @@
 
       <h1 class="page-main-title">Patron Atelier Dashboard</h1>
 
-      <div class="account-dashboard-grid">
+      <div id="customer-auth-gate" class="portal-auth-gate" style="display: none;">
+        <div class="portal-auth-card">
+          <span class="badge-pill">Patron Account</span>
+          <h2 class="portal-auth-title">Sign In or Create Your Account</h2>
+          <p class="portal-auth-subtitle">Your guest shopping bag and wishlist are preserved when you sign in.</p>
+          <div class="auth-tabs-toggle" role="tablist">
+            <button type="button" id="cust-tab-signin" class="auth-tab-btn active" onclick="switchCustomerAuthMode('login')">Sign In</button>
+            <button type="button" id="cust-tab-register" class="auth-tab-btn" onclick="switchCustomerAuthMode('register')">Create Account</button>
+          </div>
+          <div id="customer-auth-error" class="auth-error-msg" style="display: none;"></div>
+          <form id="customer-login-form" onsubmit="handleCustomerLogin(event)">
+            <div class="form-field">
+              <label for="customer-login-email">Email Address *</label>
+              <input type="email" id="customer-login-email" required autocomplete="email" placeholder="you@example.com">
+            </div>
+            <div class="form-field">
+              <label for="customer-login-password">Password *</label>
+              <input type="password" id="customer-login-password" required autocomplete="current-password" placeholder="Enter your password">
+            </div>
+            <button type="submit" class="btn btn-gold w-100">Sign In to Account</button>
+          </form>
+          <form id="customer-register-form" onsubmit="handleCustomerRegister(event)" style="display: none;">
+            <div class="form-field">
+              <label for="customer-reg-email">Email Address *</label>
+              <input type="email" id="customer-reg-email" required autocomplete="email" placeholder="you@example.com">
+            </div>
+            <div class="form-field">
+              <label for="customer-reg-phone">Mobile Number (Optional)</label>
+              <input type="tel" id="customer-reg-phone" autocomplete="tel" placeholder="+919876543210">
+            </div>
+            <div class="form-field">
+              <label for="customer-reg-password">Password (min 8 characters) *</label>
+              <input type="password" id="customer-reg-password" required minlength="8" autocomplete="new-password" placeholder="Create a strong password">
+            </div>
+            <button type="submit" class="btn btn-gold w-100">Create Patron Account</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="customer-account-content" class="account-dashboard-grid" style="display: none;">
         <div class="account-card profile-card">
           <div class="profile-header">
             <div class="user-avatar-circle">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
             </div>
             <div>
-              <h3 id="acc-user-email">patron@icm-madhubani.local</h3>
+              <h3 id="acc-user-email">—</h3>
               <span class="badge-pill">Authenticated Patron</span>
             </div>
           </div>
           <p class="account-meta-text">Member of the ICM Madhubani Handloom Guild Community. Your personal data is protected by strict DPDP-ready controls.</p>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="btn-customer-logout" onclick="customerLogout()" style="margin-top: 12px;">Sign Out</button>
         </div>
 
         <div class="account-actions-grid">
@@ -1665,7 +1539,7 @@
           <h3>Artisanal Return Policy</h3>
           <ul class="policy-bullet-list">
             <li><strong>7 Calendar Days:</strong> Requests must be submitted within 7 days of package delivery.</li>
-            <li><strong>Intact Security Ribbon:</strong> Security tags and archival muslin wrapping must be present.</li>
+            <li><strong>Intact Security Ribbon:</strong> Security tags and original packaging must be present.</li>
             <li><strong>Zero Cost Pickup:</strong> Our insured courier partner will collect the return from your shipping address.</li>
             <li><strong>Refund Release:</strong> Upon verification by our quality desk, refund or replacement is disbursed within 48 hours.</li>
           </ul>
@@ -1680,6 +1554,28 @@
        ======================================================================== -->
   <main id="view-seller" class="portal-view">
     <div class="section-wrapper page-container">
+      <div id="seller-auth-gate" class="portal-auth-gate">
+        <div class="portal-auth-card">
+          <span class="badge-pill">Seller Workspace</span>
+          <h2 class="portal-auth-title">Artisan &amp; Seller Partner Sign-In</h2>
+          <p class="portal-auth-subtitle">Sign in with your approved Seller Partner account to manage orders, workshop catalogue, inventory, and settlements.</p>
+          <div id="seller-login-error" class="auth-error-msg" style="display: none;"></div>
+          <form id="seller-login-form" onsubmit="handleSellerLogin(event)">
+            <div class="form-field">
+              <label for="seller-login-email">Partner Email *</label>
+              <input type="email" id="seller-login-email" required autocomplete="email" placeholder="partner@atelier.com">
+            </div>
+            <div class="form-field">
+              <label for="seller-login-password">Password *</label>
+              <input type="password" id="seller-login-password" required autocomplete="current-password" placeholder="Enter your partner password">
+            </div>
+            <button type="submit" class="btn btn-gold w-100" id="btn-seller-login-submit">Sign In to Seller Workspace</button>
+          </form>
+          <p class="portal-auth-footnote">Only verified Seller Partner accounts may access workshop operations. Customers can browse storefronts via the <a href="/brands">Stores Directory</a>.</p>
+        </div>
+      </div>
+
+      <div id="seller-workspace-content" style="display: none;">
       <div class="section-header">
         <div>
           <span class="badge-pill">Seller Workspace</span>
@@ -1690,6 +1586,7 @@
           <button class="tab-btn" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
           <button class="tab-btn" onclick="switchSellerSubRoute('inventory')">Inventory</button>
           <button class="tab-btn" onclick="switchSellerSubRoute('settlements')">Settlements (88%)</button>
+          <button type="button" class="tab-btn portal-logout-btn" id="btn-seller-logout" onclick="sellerLogout()">Sign Out</button>
         </div>
       </div>
 
@@ -1806,6 +1703,7 @@
           </table>
         </div>
       </div>
+      </div>
     </div>
   </main>
 
@@ -1814,6 +1712,31 @@
        ======================================================================== -->
   <main id="view-admin" class="portal-view">
     <div class="section-wrapper page-container">
+      <div id="admin-auth-gate" class="portal-auth-gate">
+        <div class="portal-auth-card">
+          <span class="badge-pill">Restricted Governance Access</span>
+          <h2 class="portal-auth-title">Platform Owner Sign-In (MFA)</h2>
+          <p class="portal-auth-subtitle">Super Admin governance requires valid operational credentials and an active 6-digit authenticator TOTP verification code.</p>
+          <div id="admin-login-error" class="auth-error-msg" style="display: none;"></div>
+          <form id="admin-login-form" onsubmit="handleAdminLogin(event)">
+            <div class="form-field">
+              <label for="admin-login-email">Administrator Email *</label>
+              <input type="email" id="admin-login-email" required autocomplete="email" placeholder="admin@domain.com">
+            </div>
+            <div class="form-field">
+              <label for="admin-login-password">Password *</label>
+              <input type="password" id="admin-login-password" required autocomplete="current-password" placeholder="Enter administrator password">
+            </div>
+            <div class="form-field">
+              <label for="admin-login-totp">6-Digit Authenticator MFA Code *</label>
+              <input type="text" id="admin-login-totp" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000">
+            </div>
+            <button type="submit" class="btn btn-gold w-100" id="btn-admin-login-submit">Verify MFA &amp; Enter Console</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="admin-workspace-content" style="display: none;">
       <div class="section-header">
         <div>
           <span class="badge-pill">Owner Governance Console</span>
@@ -1826,6 +1749,7 @@
           <button class="tab-btn" onclick="switchAdminSubRoute('audit')">Audit Logs</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('tax')">Tax Verification &amp; Policy</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('integrations')">Settings &rarr; API &amp; Integrations</button>
+          <button type="button" class="tab-btn portal-logout-btn" id="btn-admin-logout" onclick="adminLogout()">Sign Out</button>
         </div>
       </div>
 
@@ -2211,6 +2135,7 @@
           </div>
         </div>
       </div>
+      </div>
     </div>
   </main>
 
@@ -2563,9 +2488,9 @@
         <h5>Provenance & Trust</h5>
         <ul>
           <li><a href="/brands">Handloom Craft Origin</a></li>
-          <li><a href="/brands">Two-Tier Quality Review</a></li>
+          <li><a href="/brands">Handloom Quality Review</a></li>
           <li><a href="/shop">Authentic Master Artisan Craft</a></li>
-          <li><a href="mailto:desk@icm-madhubani.local">Public Grievance Desk</a></li>
+          <li><a href="mailto:care@icmmadhubani.com">Customer Care & Support</a></li>
         </ul>
       </div>
 
@@ -2582,15 +2507,170 @@
 
     <div class="footer-bottom">
       <div>
-        © 2026 ICM Madhubani (Ishani Collection Mithila). All rights reserved. Platform owner personal data is protected by design.
+        © 2026 ICM Madhubani (Ishani Collection Mithila). All rights reserved. Handcrafted luxury and living heritage fashion.
       </div>
       <div class="discrete-portal-links">
-        <a href="/seller/orders" class="discrete-portal-link">Artisan & Seller Partner Portal</a>
+        <a href="/seller/onboarding" class="discrete-portal-link">Artisan & Guild Partner Program</a>
+        <span style="color: #444;">•</span>
+        <a href="/seller/login" class="discrete-portal-link">Partner Atelier Login</a>
         <span id="footer-admin-separator" style="color: #444; display: none;">•</span>
         <a href="/admin/moderation" class="discrete-portal-link" id="footer-admin-link" style="display: none;">Platform Owner Governance Console</a>
       </div>
     </div>
   </footer>
+
+  <!-- Size Guide Modal -->
+  <div class="modal-overlay" id="modal-size-guide" aria-hidden="true" role="dialog" style="display: none;">
+    <div class="modal-container size-guide-modal-container">
+      <div class="modal-header">
+        <div>
+          <span class="auth-pill-badge">Atelier Sizing</span>
+          <h3 id="modal-size-guide-title" style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.35rem;">Garment Sizing &amp; Measurement Guide</h3>
+          <p style="font-size: 0.82rem; color: var(--color-ink-muted); margin: 4px 0 0 0;">All bespoke and handloom dimensions are measured in standard Indian garment metrics.</p>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeSizeGuideModal()" aria-label="Close Size Guide">&times;</button>
+      </div>
+
+      <div class="size-guide-tabs-nav">
+        <button type="button" class="size-guide-tab-btn active" data-tab="womenswear" onclick="switchSizeGuideTab('womenswear')">Women's Couture</button>
+        <button type="button" class="size-guide-tab-btn" data-tab="menswear" onclick="switchSizeGuideTab('menswear')">Royal Menswear</button>
+        <button type="button" class="size-guide-tab-btn" data-tab="footwear" onclick="switchSizeGuideTab('footwear')">Footwear (Mojaris)</button>
+        <button type="button" class="size-guide-tab-btn" data-tab="sarees" onclick="switchSizeGuideTab('sarees')">Sarees &amp; Drapes</button>
+      </div>
+
+      <div class="size-guide-body modal-content-pad">
+        <!-- Women's Couture Tab -->
+        <div class="size-guide-tab-content" id="size-tab-womenswear">
+          <table class="size-guide-table">
+            <thead>
+              <tr>
+                <th>Size</th>
+                <th>Bust (inches)</th>
+                <th>Waist (inches)</th>
+                <th>Hip (inches)</th>
+                <th>Length (inches)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>S (Small)</strong></td>
+                <td>34 – 36</td>
+                <td>28 – 30</td>
+                <td>36 – 38</td>
+                <td>48</td>
+              </tr>
+              <tr>
+                <td><strong>M (Medium)</strong></td>
+                <td>36 – 38</td>
+                <td>30 – 32</td>
+                <td>38 – 40</td>
+                <td>49</td>
+              </tr>
+              <tr>
+                <td><strong>L (Large)</strong></td>
+                <td>38 – 40</td>
+                <td>32 – 34</td>
+                <td>40 – 42</td>
+                <td>50</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="size-note">Tailored with 2-inch side seam margins for effortless bespoke alterations.</p>
+        </div>
+
+        <!-- Royal Menswear Tab -->
+        <div class="size-guide-tab-content" id="size-tab-menswear" style="display: none;">
+          <table class="size-guide-table">
+            <thead>
+              <tr>
+                <th>Size</th>
+                <th>Chest (inches)</th>
+                <th>Shoulder (inches)</th>
+                <th>Sleeve (inches)</th>
+                <th>Length (inches)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>38 (S)</strong></td>
+                <td>38 – 40</td>
+                <td>17.5</td>
+                <td>24.5</td>
+                <td>28.5</td>
+              </tr>
+              <tr>
+                <td><strong>40 (M)</strong></td>
+                <td>40 – 42</td>
+                <td>18.5</td>
+                <td>25.0</td>
+                <td>29.5</td>
+              </tr>
+              <tr>
+                <td><strong>42 (L)</strong></td>
+                <td>42 – 44</td>
+                <td>19.5</td>
+                <td>25.5</td>
+                <td>30.5</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="size-note">Bandhgalas feature structured royal chest padding and clean tailored shoulders.</p>
+        </div>
+
+        <!-- Footwear Tab -->
+        <div class="size-guide-tab-content" id="size-tab-footwear" style="display: none;">
+          <table class="size-guide-table">
+            <thead>
+              <tr>
+                <th>Size (India / UK)</th>
+                <th>EU Size</th>
+                <th>US Size</th>
+                <th>Foot Length (cm)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>UK 8</strong></td>
+                <td>42</td>
+                <td>9</td>
+                <td>26.5 cm</td>
+              </tr>
+              <tr>
+                <td><strong>UK 9</strong></td>
+                <td>43</td>
+                <td>10</td>
+                <td>27.5 cm</td>
+              </tr>
+              <tr>
+                <td><strong>UK 10</strong></td>
+                <td>44</td>
+                <td>11</td>
+                <td>28.5 cm</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="size-note">Handcrafted pure leather mojaris naturally soften and mould to your foot shape after initial wear.</p>
+        </div>
+
+        <!-- Sarees & Drapes Tab -->
+        <div class="size-guide-tab-content" id="size-tab-sarees" style="display: none;">
+          <div class="drape-dimensions-box">
+            <h4>Heirloom Handloom Saree Dimensions</h4>
+            <p><strong>Standard Length:</strong> 5.50 metres (pure handloom silk body and elaborate pallu).</p>
+            <p><strong>Blouse Fabric:</strong> 0.80 metres unstitched matching pure silk fabric included.</p>
+            <p><strong>Width:</strong> 44 – 46 inches standard drape fall.</p>
+            <hr style="margin: 12px 0; border: none; border-top: 1px solid var(--color-border);" />
+            <h4>Mithila Silk Stole / Dupatta</h4>
+            <p><strong>Dimensions:</strong> 2.20 metres length &times; 0.60 metres width.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--color-border); text-align: right;">
+        <button type="button" class="btn btn-outline-dark" onclick="closeSizeGuideModal()">Close Guide</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Product Quick View Modal Backdrop & Modal -->
   <div class="quick-view-backdrop" id="quick-view-backdrop" onclick="closeQuickView()" style="display: none;"></div>

@@ -1,0 +1,19 @@
+# Isolated local test PostgreSQL service for ICM Madhubani IMPL-02B verification.
+# Use ONLY for local automated integration testing — never use these local test credentials in production.
+services:
+  icm-postgres-test:
+    image: postgres:16-alpine
+    container_name: icm-madhubani-pg-test
+    environment:
+      POSTGRES_USER: icm_test_user
+      POSTGRES_PASSWORD: icm_local_test_only_pw
+      POSTGRES_DB: icm_madhubani_test
+    ports:
+      - "55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U icm_test_user -d icm_madhubani_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
