@@ -2375,7 +2375,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const sellerId = Array.isArray(req.params.sellerId) ? req.params.sellerId[0] : req.params.sellerId;
       const { amount, bankReference } = req.body;
 
-      if (!amount || typeof amount !== "number" || amount <= 0 || !bankReference) {
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100)) || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001 || typeof bankReference !== "string" || !/^[A-Za-z0-9_-]{3,128}$/.test(bankReference.trim())) {
         res.status(400).json({ success: false, error: { message: "Positive payout amount and valid bankReference are required." } });
         return;
       }
@@ -2386,7 +2386,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const entry = await repo.disburseSellerPayout(sellerId, amount, req.user!.userId, bankReference);
+      const entry = await repo.disburseSellerPayout(sellerId, amount, req.user!.userId, bankReference.trim());
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -2398,7 +2398,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         details: { amount, bankReference, balanceAfter: entry.balanceAfter },
       });
 
-      res.status(200).json({ success: true, message: "Settlement payout disbursed and logged.", data: entry });
+      res.status(200).json({ success: true, message: "Manual payout ledger entry recorded. Bank transfer is not independently verified.", data: entry });
     } catch (err) {
       next(err);
     }
