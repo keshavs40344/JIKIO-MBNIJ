@@ -164,7 +164,7 @@ describe("IMPL-01C MFA Hardening, Rate Limiting & RBAC Regression", () => {
       expiresAt: new Date(Date.now() + 15 * 60 * 1000),
       createdAt: new Date(),
     });
-    const applicantToken = tokenService.signAccessToken({
+    let applicantToken = tokenService.signAccessToken({
       userId: applicant.id,
       email: applicant.email,
       role: applicant.role,
@@ -180,6 +180,9 @@ describe("IMPL-01C MFA Hardening, Rate Limiting & RBAC Regression", () => {
           registeredAddress: "Station Road, Madhubani, Bihar 847211",
         });
       expect([201, 409]).toContain(res.status);
+      if (res.status === 201) {
+        applicantToken = tokenService.signAccessToken({ userId: applicant.id, email: applicant.email, role: UserRole.SELLER_APPLICANT, sessionId: sessId });
+      }
     }
 
     const sixthOnboard = await request(app)
