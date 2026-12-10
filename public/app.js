@@ -2555,14 +2555,14 @@ function renderCheckoutAuthBanner() {
   if (!banner) return;
 
   if (state.customerToken) {
-    const label = state.customerUser?.email ? `Signed in as <strong>${state.customerUser.email}</strong>` : 'Signed in to your Patron Account';
+    const label = state.customerUser?.email ? `Signed in as <strong>${escapeHtml(state.customerUser.email)}</strong>` : 'Signed in to your Patron Account';
     banner.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
         <span style="font-size: 0.88rem; color: #171513;">✓ ${label}</span>
         <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-dynamic="customerLogout">Sign Out</button>
       </div>
     `;
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) submitBtn.disabled = state.checkoutSubmitting || !state.repricedCart;
   } else {
     banner.innerHTML = `
       <div>
@@ -2595,8 +2595,16 @@ async function renderCheckoutPage() {
     return;
   }
 
+  const submit = document.getElementById('btn-place-order');
+  if (submit) submit.disabled = true;
+  clearCheckoutSubmitError();
   const reprice = await repriceCartOnBackend();
-  if (!reprice) return;
+  if (!reprice) {
+    for (const id of ['chk-subtotal-val','chk-tax-val','chk-shipping-val','chk-total-val']) { const el = document.getElementById(id); if (el) el.textContent = '—'; }
+    showCheckoutSubmitError('Unable to verify cart prices. Reload checkout and try again.');
+    return;
+  }
+  if (submit) submit.disabled = !state.customerToken || state.checkoutSubmitting;
 
   const itemsList = document.getElementById('checkout-items-list');
   if (itemsList) {
@@ -2604,7 +2612,7 @@ async function renderCheckoutPage() {
       .map(
         (i) => `
       <div class="summary-line">
-        <span>${i.productTitle} (${i.sizeName}) × ${i.quantity}</span>
+        <span>${escapeHtml(i.productTitle)} (${escapeHtml(i.sizeName)}) × ${i.quantity}</span>
         <strong>₹${i.lineTotal.toLocaleString('en-IN')}</strong>
       </div>
     `
@@ -2670,10 +2678,16 @@ async function submitPatronOrder(e) {
   const city = document.getElementById('chk-city').value.trim();
   const stateVal = document.getElementById('chk-state').value.trim();
   const pincode = document.getElementById('chk-pincode').value.trim();
-  const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PAYTM';
+  const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || '';
+  if (!name || !address || !city || !stateVal || !/^[1-9][0-9]{5}$/.test(pincode) || !/^(?:\+91[ -]?)?[6-9][0-9]{9}$/.test(phone)) {
+    showCheckoutSubmitError('Enter a complete delivery address, valid Indian PIN code and mobile number.');
+    return;
+  }
+  if (!['COD', 'PAYTM'].includes(paymentMethod)) { showCheckoutSubmitError('Select a payment method.'); return; }
+  if (!state.repricedCart) { showCheckoutSubmitError('Cart prices are not verified. Reload checkout.'); return; }
 
   const payload = {
-    items: state.cart,
+    items: state.cart.map(item => ({ variantId: item.variantId, quantity: item.quantity })),
     paymentMethod,
     shippingAddress: {
       recipientName: name,
@@ -2727,6 +2741,7 @@ async function submitPatronOrder(e) {
 
       // Clear cart
       state.cart = [];
+      state.repricedCart = null;
       localStorage.setItem('icm_cart', '[]');
       updateCartBadge();
 
@@ -2751,7 +2766,7 @@ async function submitPatronOrder(e) {
         if (titleEl) titleEl.textContent = 'Order Logged — Awaiting Online Payment';
         if (leadEl) {
           leadEl.textContent =
-            'Your order has been reserved in pending payment status. Complete your Paytm payment to confirm fulfillment — this order is not marked as paid until payment verification completes.';
+            'Your order has been reserved in pending payment status. Online payment is not confirmed. Check your order status before attempting another payment.';
         }
         if (noticeEl) {
           noticeEl.style.display = 'block';
@@ -2759,10 +2774,10 @@ async function submitPatronOrder(e) {
         }
         showToast(`Order ${displayOrderRef} logged with PENDING online payment status.`);
       } else {
-        if (titleEl) titleEl.textContent = 'Commission Logged';
+        if (titleEl) titleEl.textContent = 'Order received';
         if (leadEl) {
           leadEl.textContent =
-            "Thank you for supporting India's finest traditional artists. Your bespoke pieces are being prepared.";
+            "Your order has been recorded. Check order details for the latest fulfillment status.";
         }
         if (noticeEl) {
           noticeEl.style.display = 'block';
@@ -2774,20 +2789,20 @@ async function submitPatronOrder(e) {
       const rawMsg = json?.error?.message || 'Please check stock or payment options and try again.';
       const isPaytmUnconfigured =
         paymentMethod === 'PAYTM' &&
-        res.status === 400 &&
+        [400, 503].includes(res.status) &&
         /paytm|gateway|configured/i.test(rawMsg);
       const displayMsg = isPaytmUnconfigured
-        ? 'Online payment (Paytm) is currently unavailable because gateway credentials are not configured. Please select Cash on Delivery (COD) below to complete your order.'
+        ? 'Online payment (Paytm) is currently unavailable at this time. Please select Cash on Delivery (COD) below to complete your order.'
         : `Order placement failed: ${rawMsg}`;
       showCheckoutSubmitError(displayMsg);
     }
   } catch (err) {
     console.error('Order submission error:', err);
-    showCheckoutSubmitError('An unexpected network error occurred while confirming your order. Please try again.');
+    showCheckoutSubmitError('Order confirmation could not be retrieved. Check your orders or retry with the same details to avoid a duplicate order.');
   } finally {
     state.checkoutSubmitting = false;
     if (submitBtn) {
-      submitBtn.disabled = false;
+      submitBtn.disabled = !state.customerToken || !state.repricedCart;
       submitBtn.removeAttribute('aria-busy');
       submitBtn.textContent = originalBtnText;
     }
