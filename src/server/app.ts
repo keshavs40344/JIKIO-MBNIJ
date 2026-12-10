@@ -443,6 +443,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const seller = await repo.findSellerProfileById(result.product.sellerId);
+      if (!seller || seller.verificationStatus !== VerificationStatus.APPROVED) {
+        res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
+        return;
+      }
       const sanitized = sanitizePublicProduct({
         product: result.product,
         variants: result.variants,
