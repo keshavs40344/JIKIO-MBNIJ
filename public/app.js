@@ -1302,7 +1302,7 @@ async function renderHomepageNewArrivals() {
         const matchingCount = arrivals.filter(cat.match).length;
         if (cat.id !== 'all' && matchingCount === 0) return ''; // Hide empty categories
         const isSelected = currentTab === cat.id;
-        return `<button class="discovery-tab ${isSelected ? 'active' : ''}" role="tab" aria-selected="${isSelected ? 'true' : 'false'}" tabindex="0" onclick="filterHomepageCatalog('${cat.id}', this)">${cat.label}</button>`;
+        return `<button class="discovery-tab ${isSelected ? 'active' : ''}" role="tab" aria-selected="${isSelected ? 'true' : 'false'}" tabindex="0" data-jikio-dynamic="filterHomepageCatalog" data-jikio-arg="${escapeHtml(String(cat.id))}">${cat.label}</button>`;
       }).join('');
     }
 
@@ -1506,7 +1506,7 @@ async function renderCatalogPage() {
       const allActive = !state.activeSubcategory;
       subcatBar.innerHTML = `
         <div class="subcat-pills-container">
-          <button type="button" class="subcat-pill ${allActive ? 'active' : ''}" onclick="selectSubcategory('')">
+          <button type="button" class="subcat-pill ${allActive ? 'active' : ''}" data-jikio-dynamic="clearSubcategory">
             All Creations
           </button>
           ${availableSubs
@@ -1770,8 +1770,8 @@ function renderProductCardHtml(item) {
     <div class="product-card" data-product-id="${escapeHtml(prod.id)}">
       <div class="product-card__image product-card-img-wrap product-card-media">
         <a href="/product/${encodeURIComponent(prod.slug)}" class="product-card-link-overlay" aria-label="${safeTitle}">
-          <img src="${safeMainImg}" alt="${safeTitle}" class="product-card-img-primary" loading="lazy" onerror="this.onerror=null;this.src='/assets/campaigns/campaign-sarees.jpg';">
-          ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} (alternate view)" class="product-card-img-secondary" loading="lazy" onerror="this.onerror=null;this.src='/assets/campaigns/campaign-sarees.jpg';">` : ''}
+          <img src="${safeMainImg}" alt="${safeTitle}" class="product-card-img-primary" loading="lazy" data-jikio-image-fallback="true">
+          ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} (alternate view)" class="product-card-img-secondary" loading="lazy" data-jikio-image-fallback="true">` : ''}
         </a>
         <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
         <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" data-jikio-dynamic="toggleWishlistItem" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
@@ -1866,7 +1866,7 @@ async function renderProductDetailPage(slug) {
       thumbStrip.innerHTML = prod.images
         .map(
           (img, idx) => `
-        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" onclick="switchPdpImage('${img}', this)">
+        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-jikio-dynamic="switchPdpImage" data-jikio-arg="${escapeHtml(String(img))}">
           <img src="${img}" alt="${prod.title} thumbnail">
         </div>
       `
@@ -2405,9 +2405,9 @@ async function renderCartPage() {
           <span class="cart-item-meta">SKU: ${escapeHtml(item.sku)}</span>
           <div class="cart-item-actions">
             <div class="pdp-quantity-stepper">
-              <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity - 1})">−</button>
+              <button data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity - 1))}">−</button>
               <span>${item.quantity}</span>
-              <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity + 1})">+</button>
+              <button data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity + 1))}">+</button>
             </div>
             <button class="btn-remove-item" data-jikio-dynamic="removeCartItem" data-jikio-arg="${escapeHtml(String(item.variantId))}">Remove</button>
           </div>
@@ -2535,7 +2535,7 @@ function renderCheckoutAuthBanner() {
     banner.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
         <span style="font-size: 0.88rem; color: #171513;">✓ ${label}</span>
-        <button type="button" class="btn btn-outline-dark btn-sm" onclick="customerLogout()">Sign Out</button>
+        <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-dynamic="customerLogout">Sign Out</button>
       </div>
     `;
     if (submitBtn) submitBtn.disabled = false;
@@ -2550,8 +2550,8 @@ function renderCheckoutAuthBanner() {
           <input type="password" id="checkout-auth-password" placeholder="Password (min 8 chars)" autocomplete="current-password">
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-gold btn-sm" onclick="handleCustomerLogin(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' })">Sign In</button>
-          <button type="button" class="btn btn-outline-dark btn-sm" onclick="handleCustomerRegister(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' })">Create Account &amp; Continue</button>
+          <button type="button" class="btn btn-gold btn-sm" data-jikio-dynamic="handleCustomerLogin">Sign In</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-dynamic="handleCustomerRegister">Create Account &amp; Continue</button>
         </div>
       </div>
     `;
@@ -2840,7 +2840,7 @@ async function renderAccountOrders() {
       container.innerHTML = `
         <div class="order-card" role="alert">
           <p style="margin: 0 0 12px; color: var(--color-warm-white);">${errMsg}</p>
-          <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrders()">Retry</button>
+          <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrders">Retry</button>
         </div>
       `;
       return;
@@ -2912,7 +2912,7 @@ async function renderAccountOrders() {
     container.innerHTML = `
       <div class="order-card" role="alert">
         <p style="margin: 0 0 12px; color: var(--color-warm-white);">A network error occurred while loading your orders.</p>
-        <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrders()">Retry</button>
+        <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrders">Retry</button>
       </div>
     `;
   }
@@ -3346,7 +3346,7 @@ async function loadSellerCatalog() {
         <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
         <td>${p.product.isActive ? 'Active' : 'Unpublished'}</td>
         <td>
-          <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
+          <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="toggleProductActive" data-jikio-arg="${escapeHtml(String(p.product.id))}" data-jikio-value="${escapeHtml(String(!p.product.isActive))}">
             ${p.product.isActive ? 'Unpublish' : 'Publish'}
           </button>
         </td>
@@ -3395,7 +3395,7 @@ async function loadSellerInventory() {
       </td>
       <td>${v.reservedStock || 0}</td>
       <td>
-        <button class="btn btn-outline-dark btn-sm" onclick="promptUpdateStock('${v.id}', ${v.availableStock})">
+        <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="promptUpdateStock" data-jikio-arg="${escapeHtml(String(v.id))}" data-jikio-value="${escapeHtml(String(v.availableStock))}">
           Update Stock
         </button>
       </td>
@@ -3946,7 +3946,7 @@ async function loadAdminCategories() {
           </td>
           <td>
             <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="openAdminCategoryModal" data-jikio-arg="${escapeHtml(String(c.id))}">Edit</button>
-            <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" onclick="toggleAdminCategoryStatus('${c.id}', ${!c.isActive})">
+            <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" data-jikio-dynamic="toggleAdminCategoryStatus" data-jikio-arg="${escapeHtml(String(c.id))}" data-jikio-value="${escapeHtml(String(!c.isActive))}">
               ${c.isActive ? 'Deactivate' : 'Activate'}
             </button>
           </td>
@@ -4196,9 +4196,9 @@ async function loadAdminTaxProposals() {
             <td><span class="status-pill ${item.product.taxVerificationStatus === 'APPROVED' ? 'paid' : item.product.taxVerificationStatus === 'REJECTED' ? 'cancelled' : 'under_review'}">${escapeHtml(item.product.taxVerificationStatus || 'PENDING_REVIEW')}</span></td>
             <td>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button class="btn btn-gold btn-sm" onclick="adminDecideTax('${item.product.id}', 'APPROVED', ${item.product.proposedGstRate ?? 0.05})">Approve</button>
-                <button class="btn btn-outline-dark btn-sm" onclick="adminDecideTax('${item.product.id}', 'CHANGES_REQUESTED')">Req. Changes</button>
-                <button class="btn btn-outline-dark btn-sm" onclick="adminDecideTax('${item.product.id}', 'REJECTED')">Reject</button>
+                <button class="btn btn-gold btn-sm" data-jikio-dynamic="taxAPPROVED" data-jikio-arg="${escapeHtml(String(item.product.id))}" data-jikio-value="${escapeHtml(String(item.product.proposedGstRate ?? 0.05))}">Approve</button>
+                <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="taxCHANGES_REQUESTED" data-jikio-arg="${escapeHtml(String(item.product.id))}">Req. Changes</button>
+                <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="taxREJECTED" data-jikio-arg="${escapeHtml(String(item.product.id))}">Reject</button>
               </div>
             </td>
           </tr>
@@ -4820,7 +4820,7 @@ function handleSearchOverlayInput(e) {
             const img = Array.isArray(p.images) ? p.images[0] : (typeof p.images === 'string' ? p.images.split(' ')[0] : (p.media && p.media[0] ? p.media[0].url : '/images/placeholder.webp'));
             const price = item.variants && item.variants[0] ? item.variants[0].price : (p.variants && p.variants[0] ? p.variants[0].price : 0);
             return `
-        <a href="/product/${p.id}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
+        <a href="/product/${p.id}" class="search-live-item" data-jikio-dynamic="closeSearchOverlay" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
           <img src="${img}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
           <div style="flex: 1; min-width: 0;">
             <div style="font-family: var(--font-serif-display, serif); font-size: 0.92rem; font-weight: 500; color: #171513; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(p.title)}</div>
@@ -5021,14 +5021,14 @@ async function openQuickView(productId) {
   content.innerHTML = `
     <div class="quick-view-grid">
       <div class="quick-view-media-wrap">
-        <div class="quick-view-media" id="quick-view-stage" onclick="toggleQuickViewZoom(this)">
+        <div class="quick-view-media" id="quick-view-stage" data-jikio-dynamic="toggleQuickViewZoom">
           <img src="${mainImage}" alt="${prod.title}" id="quick-view-main-img">
           <span class="quick-view-zoom-hint">Click to Zoom 2×</span>
         </div>
         ${images.length > 1 ? `
           <div class="quick-view-thumbs-strip">
             ${images.map((img, idx) => `
-              <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" onclick="switchQuickViewImg('${img}', this)">
+              <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" data-jikio-dynamic="switchQuickViewImg" data-jikio-arg="${escapeHtml(String(img))}">
                 <img src="${img}" alt="${prod.title} thumbnail ${idx + 1}">
               </div>
             `).join('')}
@@ -5053,10 +5053,10 @@ async function openQuickView(productId) {
           <li><strong>Occasion & Fit:</strong> ${prod.occasion || 'Festive'} • ${prod.fit || 'Tailored'}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" data-jikio-dynamic="closeQuickView">
             View Full Product Details →
           </a>
-          <button type="button" class="btn btn-outline-dark btn-block" onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
+          <button type="button" class="btn btn-outline-dark btn-block" data-jikio-dynamic="quickAddAndClose" data-jikio-arg="${escapeHtml(String(primaryVariant.id))}">
             Quick Add to Bag (${formatPrice(primaryVariant.price)})
           </button>
         </div>
@@ -5144,7 +5144,27 @@ document.addEventListener("click", event => {
   const target = event.target instanceof Element ? event.target.closest("[data-jikio-dynamic]") : null;
   if (!target) return;
   const arg = target.getAttribute("data-jikio-arg") || "";
+  const value = target.getAttribute("data-jikio-value") || "";
   switch (target.getAttribute("data-jikio-dynamic")) {
+    case "filterHomepageCatalog": filterHomepageCatalog(arg, target); break;
+    case "clearSubcategory": selectSubcategory(''); break;
+    case "switchPdpImage": switchPdpImage(arg, target); break;
+    case "updateCartItemQty": updateCartItemQty(arg, Number(value)); break;
+    case "customerLogout": customerLogout(); break;
+    case "handleCustomerLogin": handleCustomerLogin(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' }); break;
+    case "handleCustomerRegister": handleCustomerRegister(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' }); break;
+    case "renderAccountOrders": renderAccountOrders(); break;
+    case "toggleProductActive": toggleProductActive(arg, value === "true"); break;
+    case "promptUpdateStock": promptUpdateStock(arg, Number(value)); break;
+    case "toggleAdminCategoryStatus": toggleAdminCategoryStatus(arg, value === "true"); break;
+    case "taxAPPROVED": adminDecideTax(arg, "APPROVED", Number(value)); break;
+    case "taxCHANGES_REQUESTED": adminDecideTax(arg, "CHANGES_REQUESTED"); break;
+    case "taxREJECTED": adminDecideTax(arg, "REJECTED"); break;
+    case "closeSearchOverlay": closeSearchOverlay(); break;
+    case "toggleQuickViewZoom": toggleQuickViewZoom(target); break;
+    case "switchQuickViewImg": switchQuickViewImg(arg, target); break;
+    case "closeQuickView": closeQuickView(); break;
+    case "quickAddAndClose": quickAddProductToCart(arg); closeQuickView(); break;
     case "selectSubcategory": selectSubcategory(arg); break;
     case "removeFilter": removeFilter(arg); break;
     case "openQuickView": openQuickView(arg); break;
@@ -5160,3 +5180,11 @@ document.addEventListener("click", event => {
     case "openAdminCategoryModal": openAdminCategoryModal(arg); break;
   }
 });
+
+document.addEventListener("error", event => {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && img.hasAttribute("data-jikio-image-fallback")) {
+    img.removeAttribute("data-jikio-image-fallback");
+    img.src = "/assets/campaigns/campaign-sarees.jpg";
+  }
+}, true);
