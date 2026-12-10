@@ -10,18 +10,22 @@ export interface ISessionRepository {
 export class SessionManager {
   constructor(private readonly sessionRepo: ISessionRepository) {}
 
-  public async validateSession(sessionId: string): Promise<{ valid: boolean; reason?: string }> {
+  public async validateSession(sessionId: string, expectedUserId?: string): Promise<{ valid: boolean; reason?: string }> {
     const session = await this.sessionRepo.findSessionById(sessionId);
 
     if (!session) {
       return { valid: false, reason: "Session not found." };
     }
 
+    if (expectedUserId !== undefined && session.userId !== expectedUserId) {
+      return { valid: false, reason: "Session identity mismatch." };
+    }
+
     if (session.revokedAt) {
       return { valid: false, reason: "Session has been revoked." };
     }
 
-    if (new Date() > new Date(session.expiresAt)) {
+    if (!Number.isFinite(new Date(session.expiresAt).getTime()) || Date.now() >= new Date(session.expiresAt).getTime()) {
       return { valid: false, reason: "Session has expired." };
     }
 
