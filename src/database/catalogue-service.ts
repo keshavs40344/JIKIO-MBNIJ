@@ -37,4 +37,12 @@ export class CatalogueService {
   const result=await this.db.query("SELECT public.jikio_moderate_product($1,$2) AS updated",[productId,decision]);
   return result.rows[0]?.updated===true;
  }
+ async sellerInventory(sellerId:string) {
+  return (await this.db.query("SELECT i.sku,i.available FROM public.jikio_inventory i JOIN public.jikio_sellers s ON s.seller_id=i.seller_id WHERE i.seller_id=$1 AND s.status='approved' ORDER BY i.sku LIMIT 100", [sellerId])).rows;
+ }
+ async adjustStock(sellerId:string,sku:string,adjustmentId:string,delta:number) {
+  if (![sellerId,sku,adjustmentId].every(v=>typeof v==="string"&&v.trim()&&v.length<=200) || !Number.isSafeInteger(delta) || delta===0) throw new Error("Invalid stock adjustment");
+  const result=await this.db.query("SELECT public.jikio_adjust_stock($1,$2,$3,$4::bigint) AS updated",[adjustmentId,sellerId,sku,delta]);
+  return result.rows[0]?.updated===true;
+ }
 }
