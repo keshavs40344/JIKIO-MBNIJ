@@ -45,4 +45,19 @@ export class CatalogueService {
   const result=await this.db.query("SELECT public.jikio_adjust_stock($1,$2,$3,$4::bigint) AS updated",[adjustmentId,sellerId,sku,delta]);
   return result.rows[0]?.updated===true;
  }
+ async createVariant(sellerId:string,productId:string,sku:string,size:string,colour:string,initialStock:number,pricePaise:number|null) {
+  if (![sellerId,productId,sku].every(v=>typeof v==="string"&&v.trim()&&v.length<=200) || ![size,colour].every(v=>typeof v==="string"&&v.length<=100) || !Number.isSafeInteger(initialStock) || initialStock<0 || (pricePaise!==null&&(!Number.isSafeInteger(pricePaise)||pricePaise<0))) throw new Error("Invalid variant");
+  const result=await this.db.query(`WITH eligible AS (
+    SELECT p.product_id,p.seller_id FROM public.jikio_products p JOIN public.jikio_sellers s USING(seller_id)
+    WHERE p.product_id=$2 AND p.seller_id=$1 AND s.status='approved' FOR SHARE OF p,s
+  ), stock AS (
+    INSERT INTO public.jikio_inventory(sku,seller_id,available)
+    SELECT $3,seller_id,$6::bigint FROM eligible RETURNING sku,seller_id
+  ) INSERT INTO public.jikio_product_variants(sku,product_id,seller_id,size_label,colour_label,price_override_paise)
+    SELECT sku,$2,seller_id,$4,$5,$7::bigint FROM stock RETURNING sku`,[sellerId,productId,sku,size,colour,initialStock,pricePaise]);
+  return result.rows.length===1;
+ }
+ async sellerVariants(sellerId:string,productId:string) {
+  return (await this.db.query("SELECT v.sku,v.size_label,v.colour_label,v.price_override_paise,v.active,i.available FROM public.jikio_product_variants v JOIN public.jikio_inventory i USING(sku,seller_id) JOIN public.jikio_sellers s USING(seller_id) WHERE v.seller_id=$1 AND v.product_id=$2 AND s.status='approved' ORDER BY v.sku LIMIT 100",[sellerId,productId])).rows;
+ }
 }
