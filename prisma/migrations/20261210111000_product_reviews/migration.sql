@@ -1,5 +1,5 @@
 BEGIN;
-SET LOCAL search_path TO "jikio_app";
+-- Use the schema selected by the Prisma migration connection.
 
 -- CreateEnum
 CREATE TYPE "ProductReviewStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
