@@ -145,6 +145,12 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
   // --------------------------------------------------------------------------
   // 3. SELLER LOGIN ENDPOINT ROLE SEPARATION
   // --------------------------------------------------------------------------
+  it("rejects malformed seller login inputs", async () => {
+    const endpoint = "/api/v1/auth/seller/login";
+    expect((await request(app).post(endpoint).send({ email: {}, password: "TestPassword123!" })).status).toBe(401);
+    expect((await request(app).post(endpoint).send({ email: "seller@example.com", password: 12345678 })).status).toBe(401);
+  });
+
   it("POST /api/v1/auth/seller/login allows APPROVED_SELLER and rejects CUSTOMER and SUPER_ADMIN", async () => {
     const pwd = "ValidRolePassword123!";
     const pwdHash = await PasswordService.hash(pwd);
@@ -206,7 +212,7 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
 
     const sellerSuccess = await request(app)
       .post("/api/v1/auth/seller/login")
-      .send({ email: sellerUser.email, password: pwd });
+      .send({ email: "  " + sellerUser.email.toUpperCase() + "  ", password: pwd });
     expect(sellerSuccess.status).toBe(200);
     expect(sellerSuccess.body.data.accessToken).toBeDefined();
     expect(sellerSuccess.body.data.user.role).toBe(UserRole.APPROVED_SELLER);
