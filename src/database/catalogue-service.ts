@@ -21,4 +21,20 @@ export class CatalogueService {
   const images = await this.db.query("SELECT i.position,i.storage_key,i.alt_text FROM public.jikio_product_images i JOIN public.jikio_marketplace_catalogue p ON p.product_id=i.product_id WHERE i.product_id=$1 ORDER BY i.position",[productId]);
   return {...products.rows[0],variants:variants.rows,images:images.rows};
  }
+ async saveProduct(sellerId:string, productId:string, title:string, description:string, pricePaise:number, publication:string) {
+  if (![sellerId,productId,title].every(v=>typeof v==="string"&&v.trim()&&v.length<=200) || typeof description!=="string" || description.length>10000 || !Number.isSafeInteger(pricePaise) || pricePaise<0 || !["draft","marketplace","store","both"].includes(publication)) throw new Error("Invalid product");
+  const result=await this.db.query("SELECT public.jikio_save_product($1,$2,$3,$4,$5::bigint,$6) AS saved",[productId,sellerId,title,description,pricePaise,publication]);
+  return result.rows[0]?.saved===true;
+ }
+ async sellerProducts(sellerId:string) {
+  return (await this.db.query("SELECT product_id,title,description,price_paise,publication,moderation FROM public.jikio_products WHERE seller_id=$1 ORDER BY created_at DESC,product_id LIMIT 100",[sellerId])).rows;
+ }
+ async moderationQueue() {
+  return (await this.db.query("SELECT product_id,seller_id,title,description,price_paise,publication FROM public.jikio_products WHERE moderation='pending' ORDER BY created_at,product_id LIMIT 100",[])).rows;
+ }
+ async moderate(productId:string, decision:string) {
+  if (!productId.trim() || productId.length>200 || !["approved","rejected"].includes(decision)) throw new Error("Invalid moderation");
+  const result=await this.db.query("SELECT public.jikio_moderate_product($1,$2) AS updated",[productId,decision]);
+  return result.rows[0]?.updated===true;
+ }
 }
