@@ -250,6 +250,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      const currentUser = await repo.findUserById(decoded.userId);
+      if (!currentUser || !currentUser.isActive || currentUser.role !== decoded.role) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(401).json({
+          success: false,
+          error: { code: "SESSION_INVALID", message: "Account or permissions changed. Please sign in again." },
+          meta: { requestId: req.requestId },
+        });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
       req.user = decoded;
       next();
     } catch {
@@ -269,7 +280,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         const decoded = tokenService.verifyAccessToken(authHeader.substring(7));
         const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
         if (sessionCheck.valid) {
-          req.user = decoded;
+          const currentUser = await repo.findUserById(decoded.userId);
+          if (currentUser?.isActive && currentUser.role === decoded.role) {
+            _res.setHeader("Cache-Control", "no-store");
+            req.user = decoded;
+          }
         }
       } catch {
         // Guest mode continues
