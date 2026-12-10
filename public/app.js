@@ -1513,7 +1513,7 @@ async function renderCatalogPage() {
             .map((sub) => {
               const isSubActive = state.activeSubcategory === sub.id || state.activeSubcategory === sub.slug;
               return `
-                <button type="button" class="subcat-pill ${isSubActive ? 'active' : ''}" onclick="selectSubcategory('${sub.slug || sub.id}')">
+                <button type="button" class="subcat-pill ${isSubActive ? 'active' : ''}" data-jikio-dynamic="selectSubcategory" data-jikio-arg="${escapeHtml(String(sub.slug || sub.id))}">
                   ${sub.name}
                 </button>
               `;
@@ -1642,7 +1642,7 @@ function renderActiveFilterChips() {
         (chip) => `
       <span class="active-chip">
         ${chip.label}
-        <button onclick="removeFilter('${chip.key}')" aria-label="Remove filter">✕</button>
+        <button data-jikio-dynamic="removeFilter" data-jikio-arg="${escapeHtml(String(chip.key))}" aria-label="Remove filter">✕</button>
       </span>
     `
       )
@@ -1748,11 +1748,11 @@ function renderProductCardHtml(item) {
     : '';
 
   const actionButtonHtml = requiresSizeSelection
-    ? `<button type="button" class="btn btn-card-quick-add btn-card-select-size" onclick="openQuickView('${prod.id}')" aria-label="Select size for ${prod.title}">
+    ? `<button type="button" class="btn btn-card-quick-add btn-card-select-size" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Select size for ${prod.title}">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
         <span>Select Size</span>
       </button>`
-    : `<button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${prod.title} to Shopping Bag">
+    : `<button type="button" class="btn btn-card-quick-add" data-jikio-dynamic="quickAddProductToCart" data-jikio-arg="${escapeHtml(String(primaryVariant.id))}" aria-label="Add ${prod.title} to Shopping Bag">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
         <span>Add to Bag</span>
       </button>`;
@@ -1774,11 +1774,11 @@ function renderProductCardHtml(item) {
           ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} (alternate view)" class="product-card-img-secondary" loading="lazy" onerror="this.onerror=null;this.src='/assets/campaigns/campaign-sarees.jpg';">` : ''}
         </a>
         <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
-        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
+        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" data-jikio-dynamic="toggleWishlistItem" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${prod.title}">
+        <button type="button" class="card-quick-view-btn desktop-only" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Quick preview ${prod.title}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
@@ -1959,7 +1959,7 @@ function renderPdpVariants() {
         style="background: ${v.colorHex};" 
         title="${v.colorName}"
         aria-label="${v.colorName}"
-        onclick="selectPdpColor('${v.colorHex}')">
+        data-jikio-dynamic="selectPdpColor" data-jikio-arg="${escapeHtml(String(v.colorHex))}">
       </button>
     `
       )
@@ -1987,7 +1987,7 @@ function renderPdpVariants() {
         <button type="button" class="size-pill-btn ${isSelected ? 'active' : ''} ${isOutOfStock ? 'disabled' : ''}"
           ${isOutOfStock ? 'disabled' : ''}
           aria-label="${v.sizeName} ${isOutOfStock ? '(Out of stock)' : ''}"
-          onclick="selectPdpVariant('${v.id}')">
+          data-jikio-dynamic="selectPdpVariant" data-jikio-arg="${escapeHtml(String(v.id))}">
           ${v.sizeName}
         </button>
       `;
@@ -2409,7 +2409,7 @@ async function renderCartPage() {
               <span>${item.quantity}</span>
               <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity + 1})">+</button>
             </div>
-            <button class="btn-remove-item" onclick="removeCartItem('${item.variantId}')">Remove</button>
+            <button class="btn-remove-item" data-jikio-dynamic="removeCartItem" data-jikio-arg="${escapeHtml(String(item.variantId))}">Remove</button>
           </div>
           <span class="cart-item-price">₹${item.lineTotal.toLocaleString('en-IN')}</span>
         </div>
@@ -2977,7 +2977,7 @@ async function renderAccountOrderDetail(orderId) {
       container.innerHTML = `
         <div class="order-card" role="alert">
           <p style="margin: 0 0 12px;">Unable to display order details due to an unexpected response format.</p>
-          <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrderDetail('${escapeHtml(orderId)}')">Retry</button>
+          <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrderDetail" data-jikio-arg="${escapeHtml(String(orderId))}">Retry</button>
         </div>
       `;
       return;
@@ -3076,7 +3076,7 @@ async function renderAccountOrderDetail(orderId) {
     container.innerHTML = `
       <div class="order-card" role="alert">
         <p style="margin: 0 0 12px;">A network error occurred while loading order details.</p>
-        <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrderDetail('${escapeHtml(orderId)}')">Retry</button>
+        <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrderDetail" data-jikio-arg="${escapeHtml(String(orderId))}">Retry</button>
       </div>
     `;
   }
@@ -3265,7 +3265,7 @@ async function loadSellerOrders() {
             <td>
               ${
                 subStatus === 'PLACED' || subStatus === 'PROCESSING'
-                  ? `<button class="btn btn-gold btn-sm" onclick="fulfillOrder('${escapeHtml(o.id)}')">Dispatch</button>`
+                  ? `<button class="btn btn-gold btn-sm" data-jikio-dynamic="fulfillOrder" data-jikio-arg="${escapeHtml(String(o.id))}">Dispatch</button>`
                   : escapeHtml(subStatus)
               }
             </td>
@@ -3855,8 +3855,8 @@ async function loadAdminModeration() {
             <td>${escapeHtml(p.product.fabricMaterial)}</td>
             <td><span class="status-pill under_review">${escapeHtml(p.product.moderationStatus)}</span></td>
             <td>
-              <button class="btn btn-gold btn-sm" onclick="adminApproveProduct('${p.product.id}')">Approve</button>
-              <button class="btn btn-outline-dark btn-sm" onclick="adminRejectProduct('${p.product.id}')">Reject</button>
+              <button class="btn btn-gold btn-sm" data-jikio-dynamic="adminApproveProduct" data-jikio-arg="${escapeHtml(String(p.product.id))}">Approve</button>
+              <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="adminRejectProduct" data-jikio-arg="${escapeHtml(String(p.product.id))}">Reject</button>
             </td>
           </tr>
         `
@@ -3945,7 +3945,7 @@ async function loadAdminCategories() {
             </span>
           </td>
           <td>
-            <button class="btn btn-outline-dark btn-sm" onclick="openAdminCategoryModal('${c.id}')">Edit</button>
+            <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="openAdminCategoryModal" data-jikio-arg="${escapeHtml(String(c.id))}">Edit</button>
             <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" onclick="toggleAdminCategoryStatus('${c.id}', ${!c.isActive})">
               ${c.isActive ? 'Deactivate' : 'Activate'}
             </button>
@@ -5138,3 +5138,25 @@ function scrollToTop() {
   });
 }
 
+
+// Delegated dynamic actions: data stays separate from executable JavaScript.
+document.addEventListener("click", event => {
+  const target = event.target instanceof Element ? event.target.closest("[data-jikio-dynamic]") : null;
+  if (!target) return;
+  const arg = target.getAttribute("data-jikio-arg") || "";
+  switch (target.getAttribute("data-jikio-dynamic")) {
+    case "selectSubcategory": selectSubcategory(arg); break;
+    case "removeFilter": removeFilter(arg); break;
+    case "openQuickView": openQuickView(arg); break;
+    case "quickAddProductToCart": quickAddProductToCart(arg); break;
+    case "toggleWishlistItem": toggleWishlistItem(arg); break;
+    case "selectPdpColor": selectPdpColor(arg); break;
+    case "selectPdpVariant": selectPdpVariant(arg); break;
+    case "removeCartItem": removeCartItem(arg); break;
+    case "renderAccountOrderDetail": renderAccountOrderDetail(arg); break;
+    case "fulfillOrder": fulfillOrder(arg); break;
+    case "adminApproveProduct": adminApproveProduct(arg); break;
+    case "adminRejectProduct": adminRejectProduct(arg); break;
+    case "openAdminCategoryModal": openAdminCategoryModal(arg); break;
+  }
+});
