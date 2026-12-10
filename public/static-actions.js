@@ -63,3 +63,36 @@
     if (action) element.addEventListener("click", action);
   });
 })();
+
+// Bind remaining static form and input events without inline scripts.
+(() => {
+  const bindings = [
+    ["b0", "submit", function(event) { handleOverlaySearchSubmit(event); }],
+    ["b1", "input", function(event) { handleSearchOverlayInput(event); }],
+    ["b2", "click", function(event) { filterHomepageCatalog('all', this); }],
+    ["b3", "change", function(event) { sortHomepageCatalog(this.value); }],
+    ["b4", "change", function(event) { onFilterChange(); }],
+    ["b5", "keydown", function(event) { if(event.key==='Enter') executeSearchPage(); }],
+    ["b6", "submit", function(event) { submitPatronOrder(event); }],
+    ["b7", "submit", function(event) { handleCustomerLogin(event); }],
+    ["b8", "submit", function(event) { handleCustomerRegister(event); }],
+    ["b9", "submit", function(event) { submitReturnRequest(event); }],
+    ["b10", "change", function(event) { populateReturnItems(); }],
+    ["b11", "submit", function(event) { handleSellerLogin(event); }],
+    ["b12", "submit", function(event) { handleAdminLogin(event); }],
+    ["b13", "click", function(event) { openCredentialModal('paytm', 'Paytm Merchant Key'); }],
+    ["b14", "submit", function(event) { savePaytmConfig(event); }],
+    ["b15", "submit", function(event) { submitSellerProduct(event); }],
+    ["b16", "change", function(event) { handleProductCategoryChange(); }],
+    ["b17", "input", function(event) { updateSellerPricingPreview(); }],
+    ["b18", "change", function(event) { updateSellerPricingPreview(); }],
+    ["b19", "change", function(event) { toggleSellerDeliveryChargeInput(); }],
+    ["b20", "submit", function(event) { submitAdminCategory(event); }],
+    ["b21", "submit", function(event) { submitCredentialReplacement(event); }],
+  ];
+  for (const [id, event, handler] of bindings) {
+    document.querySelectorAll('[data-jikio-event-' + event + '="' + id + '"]').forEach(element => {
+      element.addEventListener(event, handler);
+    });
+  }
+})();
