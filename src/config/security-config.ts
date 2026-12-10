@@ -400,12 +400,15 @@ function validatePostgresConnectionUri(
     if (!parsed.hostname) {
       throw new Error("missing host");
     }
-    if (
-      isProduction &&
-      (!parsed.password || (isInsecureOrPlaceholderSecret(parsed.password) && parsed.password.length < 8))
-    ) {
+    const password = decodeURIComponent(parsed.password);
+    const weakDatabasePassword =
+      password.trim().length < 8 ||
+      new Set(password).size < 4 ||
+      INSECURE_SECRET_MARKERS.some((marker) => password.toLowerCase().includes(marker)) ||
+      /^(password|postgres|admin|qwerty)[0-9!@#$%^&*]*$/i.test(password);
+    if (isProduction && (!parsed.username || weakDatabasePassword)) {
       throw new SecurityConfigurationError(
-        `Insecure production configuration: ${varName} must include a non-trivial database password.`,
+        `Insecure production configuration: ${varName} must include a username and a non-trivial database password.`,
         `INSECURE_${varName}`
       );
     }
