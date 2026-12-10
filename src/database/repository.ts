@@ -792,7 +792,7 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
     }
 
     for (const prod of this.products.values()) {
-      if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive) {
+      if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive || this.sellerProfiles.get(prod.sellerId)?.verificationStatus !== VerificationStatus.APPROVED) {
         continue;
       }
       const prodVariants = this.findVariantsByProductIdSync(prod.id);
@@ -1209,7 +1209,7 @@ export class FoundationRepository implements IMarketplaceRepository, ISessionRep
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
     for (const prod of this.products.values()) {
-      if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive) {
+      if (prod.moderationStatus !== ProductModerationStatus.APPROVED || !prod.isActive || this.sellerProfiles.get(prod.sellerId)?.verificationStatus !== VerificationStatus.APPROVED) {
         continue;
       }
 
