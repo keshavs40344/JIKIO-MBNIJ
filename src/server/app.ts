@@ -721,8 +721,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.post("/api/v1/auth/admin/login", adminLoginLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password, totpCode } = req.body;
-      const user = await repo.findUserByEmail(email || "");
+      const { email: rawEmail, password, totpCode } = req.body ?? {};
+      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+      if (!email || email.length > 254 || typeof password !== "string" || !password) {
+        res.status(401).json({ success: false, error: { message: "Invalid administrative credentials or MFA verification code." } });
+        return;
+      }
+      const user = await repo.findUserByEmail(email);
 
       if (!user || user.role !== UserRole.SUPER_ADMIN || !(await PasswordService.verify(password || "", user.passwordHash))) {
         await auditLogger.logSecurityEvent({
