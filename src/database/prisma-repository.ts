@@ -2299,7 +2299,9 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       if (!order) {
         throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
       }
-      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+      // Treat failure as a terminal state to avoid duplicate inventory release,
+      // status history and payment records on webhook retries.
+      if (order.paymentStatus === OrderPaymentStatus.PAID || order.paymentStatus === OrderPaymentStatus.FAILED) {
         return order;
       }
 
@@ -2682,9 +2684,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     adminUserId: string,
     bankReference: string
   ): Promise<SettlementLedgerRecord> {
-    if (amount <= 0) throw new Error("Payout amount must be a positive number.");
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error("Payout amount must be a positive number.");
 
     const created = await this.runSerializableTransaction(async (tx: any) => {
+        const duplicate = await tx.sellerSettlement.findFirst({ where: { bankReference } });
+        if (duplicate) throw new Error("Duplicate bank payout reference.");
         const sellerLedger = await tx.settlementLedger.findMany({ where: { sellerId } });
         const currentBalance = computeLedgerBalance(
           sellerLedger.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
@@ -2704,7 +2708,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             entryType: LedgerEntryType.PAYOUT_DISBURSEMENT,
             amount,
             balanceAfter: currentBalance - amount,
-            referenceNote: `Verified bank payout disburse ref: ${bankReference}. Authorized by admin: ${adminUserId}`,
+            referenceNote: `Manual bank payout reference: ${bankReference}. Authorized by admin: ${adminUserId}`,
             status: LedgerStatus.SETTLED,
           },
         });

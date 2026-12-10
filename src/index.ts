@@ -8,7 +8,6 @@ import { TokenService } from "./auth/token.service.js";
 import { LocalProtectedStorageProvider, SafeStorageService } from "./storage/storage.service.js";
 import { IntegrationManager } from "./integrations/integration-manager.js";
 import {
-  redactDatabaseCredentials,
   resolveIntegrationsMasterKey,
   resolveJwtSecret,
   resolveRateLimitConfig,
@@ -16,6 +15,14 @@ import {
   validateRuntimeSecurityConfig,
   ValidatedRuntimeConfigSummary,
 } from "./config/security-config.js";
+
+// Lifecycle logs intentionally omit raw exceptions and environment secrets.
+function lifecycleLog(level: "info" | "warn" | "error", event: string, fields: Record<string, string | number | boolean> = {}): void {
+  const entry = JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...fields });
+  if (level === "error") console.error(entry);
+  else if (level === "warn") console.warn(entry);
+  else console.log(entry);
+}
 
 export interface BootstrapServerResult {
   app: express.Application;
@@ -31,9 +38,7 @@ export function bootstrapServerApplication(
   const configSummary = validateRuntimeSecurityConfig(env);
   const rateLimitConfig = resolveRateLimitConfig(env);
   if (configSummary.isProduction && !rateLimitConfig.hasSharedStoreConfigured && !options?.integrationStoragePath) {
-    console.warn(
-      "[SECURITY WARNING] InMemoryRateLimitStore is active in production without a distributed shared store (REDIS_URL / RATE_LIMIT_SHARED_STORE_URL). Cross-instance brute-force protection requires injecting a shared IRateLimitStore."
-    );
+    lifecycleLog("warn", "distributed_rate_limit_not_configured");
   }
 
   let repo: IMarketplaceRepository;
@@ -50,7 +55,7 @@ export function bootstrapServerApplication(
   if (configSummary.demoSeedEnabled) {
     const seedResult = repo.seedDemoUsers(env);
     if (seedResult instanceof Promise) {
-      seedResult.catch((err) => console.error("[STARTUP] Demo user seeding failed:", err?.message || err));
+      seedResult.catch(() => lifecycleLog("error", "demo_seed_failed"));
     }
   }
 
@@ -77,7 +82,10 @@ const currentModulePath = path.resolve(fileURLToPath(import.meta.url));
 const entryArgPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
 
 if (entryArgPath === currentModulePath && !isTestRuntime) {
-  const PORT = process.env.PORT || 3000;
+  const PORT = Number(process.env.PORT ?? "3000");
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error("PORT must be an integer between 1 and 65535.");
+  }
   const { app, repo, backend, configSummary } = bootstrapServerApplication(process.env);
 
   (async () => {
@@ -87,46 +95,38 @@ if (entryArgPath === currentModulePath && !isTestRuntime) {
     }
 
     const server = app.listen(PORT, () => {
-      console.log("================================================================");
-      console.log("  VESPERA ATELIER ? FASHION MARKETPLACE ENGINE ACTIVE");
-      console.log(`  Environment:          ${configSummary.environment}`);
-      console.log(`  Persistence Backend:  ${backend === "postgres" ? "PostgreSQL (Prisma)" : "In-Memory (Dev Only)"}`);
-      console.log(`  Storefront & Portals: http://localhost:${PORT}`);
-      console.log(`  API Base URL:         http://localhost:${PORT}/api/v1`);
-      console.log(`  Health Check:         http://localhost:${PORT}/api/v1/health`);
-      console.log(`  Readiness Check:      http://localhost:${PORT}/api/v1/ready`);
-      console.log(`  Demo User Seeding:    ${configSummary.demoSeedEnabled ? "ENABLED (Local Dev Only)" : "DISABLED"}`);
-      console.log("================================================================");
+      lifecycleLog("info", "server_started", { port: PORT, environment: configSummary.environment, backend, demoSeedEnabled: configSummary.demoSeedEnabled });
     });
 
     server.requestTimeout = 30_000;
     server.headersTimeout = 15_000;
     server.keepAliveTimeout = 5_000;
 
+    let shuttingDown = false;
     const shutdown = (signal: string) => {
-      console.log(`[SHUTDOWN] Received ${signal}. Closing HTTP server gracefully...`);
+      if (shuttingDown) return;
+      shuttingDown = true;
+      lifecycleLog("info", "shutdown_started", { signal });
       server.close(async (err) => {
         try {
           await repo.disconnect?.();
-        } catch (disconnectErr: any) {
-          console.error(
-            "[SHUTDOWN] Error disconnecting repository:",
-            redactDatabaseCredentials(disconnectErr?.message || String(disconnectErr))
-          );
+        } catch {
+          process.exitCode = 1;
+          lifecycleLog("error", "repository_disconnect_failed");
         }
         if (err) {
-          console.error("[SHUTDOWN] Error during server close:", err.message);
+          lifecycleLog("error", "http_server_close_failed");
           process.exit(1);
         }
-        process.exit(0);
+        process.exit(process.exitCode || 0);
       });
       setTimeout(() => process.exit(1), 10_000).unref();
     };
 
     process.on("SIGINT", () => shutdown("SIGINT"));
     process.on("SIGTERM", () => shutdown("SIGTERM"));
-  })().catch((err) => {
-    console.error("[FATAL STARTUP ERROR]", redactDatabaseCredentials(err?.message || String(err)));
+  })().catch(() => {
+    lifecycleLog("error", "startup_failed");
     process.exit(1);
   });
 }

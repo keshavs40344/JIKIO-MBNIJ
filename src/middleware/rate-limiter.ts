@@ -32,6 +32,7 @@ export class InMemoryRateLimitStore implements IRateLimitStore {
   private lastPruneAtMs = 0;
 
   public async increment(key: string, windowMs: number, nowMs: number = Date.now()): Promise<RateLimitConsumeResult> {
+    if (!Number.isSafeInteger(windowMs) || windowMs <= 0) throw new Error("Invalid rate limit window.");
     this.pruneExpired(nowMs);
 
     const existing = this.buckets.get(key);
@@ -113,7 +114,7 @@ export function createRateLimiter(options: RateLimiterOptions) {
           tightestResetAtMs = result.resetAtMs;
         }
 
-        if (result.count > rule.maxRequests && !exceededRule) {
+        if (result.count > rule.maxRequests && (!exceededRule || result.resetAtMs > exceededRule.resetAtMs)) {
           exceededRule = { scope: rule.scope, resetAtMs: result.resetAtMs };
         }
       }
@@ -127,6 +128,7 @@ export function createRateLimiter(options: RateLimiterOptions) {
       if (exceededRule) {
         const retryAfterSeconds = Math.max(1, Math.ceil((exceededRule.resetAtMs - nowMs) / 1000));
         res.setHeader("Retry-After", String(retryAfterSeconds));
+        res.setHeader("Cache-Control", "no-store");
 
         if (options.auditLogger) {
           await options.auditLogger.logSecurityEvent({

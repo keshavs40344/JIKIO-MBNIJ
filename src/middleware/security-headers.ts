@@ -90,7 +90,8 @@ export function applySecurityHeadersMiddleware(env: NodeJS.ProcessEnv = process.
       "Content-Security-Policy",
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline'",
+        "script-src 'self'",
+        "script-src-attr 'none'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' https: data:",
@@ -98,10 +99,26 @@ export function applySecurityHeadersMiddleware(env: NodeJS.ProcessEnv = process.
         "object-src 'none'",
         "frame-ancestors 'none'",
         "base-uri 'self'",
+        "form-action 'self'",
       ].join("; ")
     );
 
-    if (runtime.isProduction || req.secure || req.headers["x-forwarded-proto"] === "https") {
+    // Stage strict script policy without breaking existing inline storefront handlers.
+    res.setHeader("Content-Security-Policy-Report-Only", [
+      "default-src 'self'",
+      "script-src 'self'",
+      "script-src-attr 'none'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' https: data:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "));
+
+    if (runtime.isProduction || req.secure) {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     }
 
@@ -123,7 +140,7 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
       .filter(Boolean)
   );
 
-  function isOriginPermitted(originHeader: string, reqHost?: string): boolean {
+  function isOriginPermitted(originHeader: string, reqHost?: string, reqProtocol?: string): boolean {
     let parsed: URL;
     try {
       parsed = new URL(originHeader);
@@ -131,11 +148,15 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
       return false;
     }
 
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.origin !== originHeader) {
+      return false;
+    }
+
     if (configuredOrigins.has(parsed.origin)) {
       return true;
     }
 
-    if (reqHost && (parsed.host.toLowerCase() === reqHost.toLowerCase())) {
+    if (reqHost && parsed.protocol === `${reqProtocol}:` && parsed.host.toLowerCase() === reqHost.toLowerCase()) {
       return true;
     }
 
@@ -149,6 +170,7 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
   }
 
   return (req: Request, res: Response, next: NextFunction): void => {
+    res.vary("Origin");
     const origin = req.headers.origin;
     if (!origin) {
       next();
@@ -156,10 +178,9 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
     }
 
     const hostHeader = typeof req.headers.host === "string" ? req.headers.host : undefined;
-    const allowed = isOriginPermitted(origin, hostHeader);
+    const allowed = isOriginPermitted(origin, hostHeader, req.protocol);
 
     if (allowed) {
-      res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key");

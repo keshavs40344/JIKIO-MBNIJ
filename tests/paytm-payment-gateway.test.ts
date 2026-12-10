@@ -402,7 +402,7 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
-    expect(res.body.error.message).toContain("cryptographic checksum verification failed");
+    expect(res.body.error.message).toBe("Payment verification failed.");
 
     // Ensure order is not paid and ledger has no accrual
     const order = await repo.findOrderByOrderNumber(orderNumber);
@@ -444,7 +444,7 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
       .send(roguePayload);
 
     expect(res.status).toBe(400);
-    expect(res.body.error.message).toContain("Merchant ID mismatch");
+    expect(res.body.error.message).toBe("Payment verification failed.");
   });
 
   it("6. Handles failed payment: marks order FAILED and releases reserved stock back to available", async () => {
@@ -594,8 +594,11 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
       .set("Authorization", `Bearer ${customerToken}`);
 
     expect(statusRes.status).toBe(200);
-    expect(statusRes.body.data.paymentStatus).not.toBe(OrderPaymentStatus.PAID);
-    expect(statusRes.body.data.paymentStatus).toBe(OrderPaymentStatus.FAILED);
+    expect(statusRes.body.data.paymentStatus).toBe(OrderPaymentStatus.PENDING);
+    const variant = await repo.findVariantById(testVariantId);
+    expect(variant?.availableStock).toBe(4);
+    expect(variant?.reservedStock).toBe(1);
+    expect(await repo.getSellerBalance(sellerProfileId)).toBe(0);
   });
 
   it("9. Super Admin can view payment transactions in the financial control center", async () => {

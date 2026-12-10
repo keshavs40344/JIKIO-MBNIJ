@@ -39,11 +39,12 @@ async function quickAddSelectedQuickViewVariant() {
 // ==========================================================================
 // PHASE 3: CATALOG & PDP ENHANCEMENTS (Filters, Sizing & Modals)
 // ==========================================================================
-function toggleCatalogFilters() {
+function toggleCatalogFilters(forceState) {
   const toolbar = document.getElementById('catalog-toolbar');
   const btn = document.getElementById('btn-toggle-filters');
   if (!toolbar) return;
-  const isOpen = toolbar.classList.toggle('mobile-open');
+  const isOpen = typeof forceState === 'boolean' ? forceState : !toolbar.classList.contains('mobile-open');
+  toolbar.classList.toggle('mobile-open', isOpen);
   if (btn) {
     btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     btn.classList.toggle('active', isOpen);
@@ -685,6 +686,10 @@ async function customerLogout(callApi = true) {
   if (ordersList) ordersList.innerHTML = '';
   const orderDetail = document.getElementById('order-detail-content');
   if (orderDetail) orderDetail.innerHTML = '';
+  const returnOrders = document.getElementById('return-order-select');
+  if (returnOrders) returnOrders.innerHTML = '<option value="">Select an order</option>';
+  const returnItems = document.getElementById('return-item-select');
+  if (returnItems) returnItems.innerHTML = '<option value="">Select an item</option>';
   const accEmail = document.getElementById('acc-user-email');
   if (accEmail) accEmail.textContent = '—';
   if (state.currentPath === '/checkout') {
@@ -1302,7 +1307,7 @@ async function renderHomepageNewArrivals() {
         const matchingCount = arrivals.filter(cat.match).length;
         if (cat.id !== 'all' && matchingCount === 0) return ''; // Hide empty categories
         const isSelected = currentTab === cat.id;
-        return `<button class="discovery-tab ${isSelected ? 'active' : ''}" role="tab" aria-selected="${isSelected ? 'true' : 'false'}" tabindex="0" onclick="filterHomepageCatalog('${cat.id}', this)">${cat.label}</button>`;
+        return `<button class="discovery-tab ${isSelected ? 'active' : ''}" role="tab" aria-selected="${isSelected ? 'true' : 'false'}" tabindex="0" data-jikio-dynamic="filterHomepageCatalog" data-jikio-arg="${escapeHtml(String(cat.id))}">${cat.label}</button>`;
       }).join('');
     }
 
@@ -1506,14 +1511,14 @@ async function renderCatalogPage() {
       const allActive = !state.activeSubcategory;
       subcatBar.innerHTML = `
         <div class="subcat-pills-container">
-          <button type="button" class="subcat-pill ${allActive ? 'active' : ''}" onclick="selectSubcategory('')">
+          <button type="button" class="subcat-pill ${allActive ? 'active' : ''}" data-jikio-dynamic="clearSubcategory">
             All Creations
           </button>
           ${availableSubs
             .map((sub) => {
               const isSubActive = state.activeSubcategory === sub.id || state.activeSubcategory === sub.slug;
               return `
-                <button type="button" class="subcat-pill ${isSubActive ? 'active' : ''}" onclick="selectSubcategory('${sub.slug || sub.id}')">
+                <button type="button" class="subcat-pill ${isSubActive ? 'active' : ''}" data-jikio-dynamic="selectSubcategory" data-jikio-arg="${escapeHtml(String(sub.slug || sub.id))}">
                   ${sub.name}
                 </button>
               `;
@@ -1641,8 +1646,8 @@ function renderActiveFilterChips() {
       .map(
         (chip) => `
       <span class="active-chip">
-        ${chip.label}
-        <button onclick="removeFilter('${chip.key}')" aria-label="Remove filter">✕</button>
+        ${escapeHtml(chip.label)}
+        <button data-jikio-dynamic="removeFilter" data-jikio-arg="${escapeHtml(String(chip.key))}" aria-label="Remove filter">✕</button>
       </span>
     `
       )
@@ -1717,7 +1722,7 @@ function clearAllFilters() {
 
 function renderProductCardHtml(item) {
   const prod = item.product;
-  const primaryVariant = item.variants[0] || {};
+  const primaryVariant = (item.variants || [])[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
   const discountPct =
     primaryVariant.mrp && primaryVariant.price && primaryVariant.mrp > primaryVariant.price
@@ -1725,8 +1730,8 @@ function renderProductCardHtml(item) {
       : 0;
 
   // Use distinct assigned image per product or valid catalog images
-  const mainImage = PRODUCT_IMAGE_OVERRIDE[prod.id] || (prod.images && prod.images[0]) || '/assets/campaigns/campaign-sarees.jpg';
-  const secondaryImage = (prod.images && prod.images[1]) || (mainImage !== '/assets/campaigns/campaign-craft-storytelling.jpg' ? '/assets/campaigns/campaign-craft-storytelling.jpg' : null);
+  const mainImage = (prod.images && prod.images[0]) || PRODUCT_IMAGE_OVERRIDE[prod.id] || '/assets/campaigns/campaign-sarees.jpg';
+  const secondaryImage = (prod.images && prod.images[1]) || null;
 
   // Extract unique sizes to determine if customer size selection is required
   const uniqueSizes = Array.from(new Set((item.variants || []).map((v) => v.size).filter(Boolean)));
@@ -1735,24 +1740,26 @@ function renderProductCardHtml(item) {
   // Extract unique colors for swatches
   const colorMap = new Map();
   (item.variants || []).forEach((v) => {
-    if (v.colorHex && !colorMap.has(v.colorHex)) {
+    if (typeof v.colorHex === 'string' && /^#[0-9a-f]{6}$/i.test(v.colorHex) && !colorMap.has(v.colorHex)) {
       colorMap.set(v.colorHex, v.colorName || 'Color');
     }
   });
   const colorSwatchesHtml = colorMap.size > 1
     ? `<div class="product-swatches" aria-label="Available colours">
         ${Array.from(colorMap.entries()).slice(0, 4).map(([hex, name]) =>
-          `<span class="color-swatch-dot" style="background-color: ${hex};" title="${name}"></span>`
+          `<span class="color-swatch-dot" style="background-color: ${hex};" title="${escapeHtml(String(name))}"></span>`
         ).join('')}
        </div>`
     : '';
 
-  const actionButtonHtml = requiresSizeSelection
-    ? `<button type="button" class="btn btn-card-quick-add btn-card-select-size" onclick="openQuickView('${prod.id}')" aria-label="Select size for ${prod.title}">
+  const actionButtonHtml = !primaryVariant.id || (item.variants || []).every(v => Number(v.availableStock) <= 0)
+    ? `<button type="button" class="btn btn-card-quick-add" disabled>Unavailable</button>`
+    : requiresSizeSelection
+    ? `<button type="button" class="btn btn-card-quick-add btn-card-select-size" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Select size for ${escapeHtml(String(prod.title))}">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
         <span>Select Size</span>
       </button>`
-    : `<button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${prod.title} to Shopping Bag">
+    : `<button type="button" class="btn btn-card-quick-add" data-jikio-dynamic="quickAddProductToCart" data-jikio-arg="${escapeHtml(String(primaryVariant.id))}" aria-label="Add ${escapeHtml(String(prod.title))} to Shopping Bag">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
         <span>Add to Bag</span>
       </button>`;
@@ -1770,15 +1777,15 @@ function renderProductCardHtml(item) {
     <div class="product-card" data-product-id="${escapeHtml(prod.id)}">
       <div class="product-card__image product-card-img-wrap product-card-media">
         <a href="/product/${encodeURIComponent(prod.slug)}" class="product-card-link-overlay" aria-label="${safeTitle}">
-          <img src="${safeMainImg}" alt="${safeTitle}" class="product-card-img-primary" loading="lazy" onerror="this.onerror=null;this.src='/assets/campaigns/campaign-sarees.jpg';">
-          ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} (alternate view)" class="product-card-img-secondary" loading="lazy" onerror="this.onerror=null;this.src='/assets/campaigns/campaign-sarees.jpg';">` : ''}
+          <img src="${safeMainImg}" alt="${safeTitle}" class="product-card-img-primary" loading="lazy" data-jikio-image-fallback="true">
+          ${safeSecondaryImg ? `<img src="${safeSecondaryImg}" alt="${safeTitle} (alternate view)" class="product-card-img-secondary" loading="lazy" data-jikio-image-fallback="true">` : ''}
         </a>
-        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
-        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
+        ${prod.fabricMaterial ? `<span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial)}</span>` : ''}
+        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" data-jikio-dynamic="toggleWishlistItem" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" aria-pressed="${isWishlisted}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${prod.title}">
+        <button type="button" class="card-quick-view-btn desktop-only" data-jikio-dynamic="openQuickView" data-jikio-arg="${escapeHtml(String(prod.id))}" aria-label="Quick preview ${escapeHtml(String(prod.title))}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
@@ -1811,14 +1818,14 @@ async function renderProductDetailPage(slug) {
   const relatedSection = document.getElementById('pdp-related-section');
 
   try {
-    const res = await fetch(`/api/v1/products/${slug}`);
+    const res = await fetch(`/api/v1/products/${encodeURIComponent(slug)}`);
     const json = await res.json();
 
     if (!json.success || !json.data) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
       if (notFoundState) notFoundState.style.display = 'block';
-      document.title = 'Garment Not Found — ICM Madhubani';
+      document.title = 'Product Not Found — JIKIO';
       return;
     }
 
@@ -1828,16 +1835,17 @@ async function renderProductDetailPage(slug) {
 
     const item = json.data;
     const prod = item.product;
-    const variants = item.variants;
+    const variants = Array.isArray(item.variants) ? item.variants : [];
     state.activePdpProduct = prod;
     state.activePdpVariants = variants;
-    state.selectedVariant = variants[0] || null;
+    state.selectedVariant = variants.find(v => v.availableStock > 0) || variants[0] || null;
     state.pdpQuantity = 1;
+    document.getElementById("pdp-qty-val").textContent = "1";
 
     // Track in recently viewed
     trackRecentlyViewed(prod.id);
 
-    document.title = `${prod.title} — ICM Madhubani Handcrafted Luxury`;
+    document.title = `${prod.title} — JIKIO`;
 
     // Hierarchical Breadcrumbs
     const breadcrumbsNav = document.getElementById('pdp-breadcrumbs');
@@ -1846,29 +1854,29 @@ async function renderProductDetailPage(slug) {
       const sub = cat?.subcategories?.find((s) => s.id === prod.subcategoryId || s.slug === prod.subcategoryId);
       let bHtml = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a>`;
       if (cat) {
-        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${cat.name}</a>`;
+        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${escapeHtml(cat.name)}</a>`;
         if (sub) {
-          bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
+          bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${escapeHtml(sub.name)}</a>`;
         }
       }
-      bHtml += ` <span>/</span> <span class="current">${prod.title}</span>`;
+      bHtml += ` <span>/</span> <span class="current">${escapeHtml(prod.title)}</span>`;
       breadcrumbsNav.innerHTML = bHtml;
     }
 
     // Gallery & Weave Inspection Zoom
     const mainImg = document.getElementById('pdp-main-img');
     const thumbStrip = document.getElementById('pdp-thumbnails');
-    if (mainImg && prod.images.length) {
-      mainImg.src = prod.images[0];
+    if (mainImg) {
+      mainImg.src = safeMediaUrl(prod.images?.[0] || "/assets/campaigns/campaign-sarees.jpg");
       mainImg.alt = prod.title;
     }
     if (thumbStrip) {
-      thumbStrip.innerHTML = prod.images
+      thumbStrip.innerHTML = (prod.images || [])
         .map(
           (img, idx) => `
-        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" onclick="switchPdpImage('${img}', this)">
-          <img src="${img}" alt="${prod.title} thumbnail">
-        </div>
+        <button type="button" class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-jikio-dynamic="switchPdpImage" data-jikio-arg="${escapeHtml(String(img))}">
+          <img src="${safeMediaUrl(img)}" alt="${escapeHtml(prod.title)} thumbnail">
+        </button>
       `
         )
         .join('');
@@ -1907,7 +1915,7 @@ async function renderProductDetailPage(slug) {
 
 function switchPdpImage(src, thumbEl) {
   const mainImg = document.getElementById('pdp-main-img');
-  if (mainImg) mainImg.src = src;
+  if (mainImg) mainImg.src = safeMediaUrl(src);
   document.querySelectorAll('.pdp-thumb').forEach((el) => el.classList.remove('active'));
   if (thumbEl) thumbEl.classList.add('active');
 }
@@ -1934,7 +1942,13 @@ function initPdpZoom() {
 function renderPdpVariants() {
   const variants = state.activePdpVariants;
   const current = state.selectedVariant;
-  if (!variants.length || !current) return;
+  if (!variants.length || !current) {
+    for (const id of ["pdp-btn-add-bag", "pdp-btn-buy-now"]) { const el = document.getElementById(id); if (el) el.disabled = true; }
+    document.getElementById("pdp-stock-text").textContent = "Unavailable";
+    return;
+  }
+  state.pdpQuantity = Math.max(1, Math.min(state.pdpQuantity || 1, current.availableStock || 1));
+  document.getElementById("pdp-qty-val").textContent = state.pdpQuantity;
 
   // Colors
   const colorsSection = document.getElementById('pdp-colors-section');
@@ -1956,10 +1970,10 @@ function renderPdpVariants() {
       .map(
         (v) => `
       <button class="color-swatch-btn ${v.colorHex === current.colorHex ? 'active' : ''}" 
-        style="background: ${v.colorHex};" 
-        title="${v.colorName}"
-        aria-label="${v.colorName}"
-        onclick="selectPdpColor('${v.colorHex}')">
+        style="background: ${/^#[0-9a-f]{6}$/i.test(v.colorHex) ? v.colorHex : "#ddd"};" 
+        title="${escapeHtml(String(v.colorName || ""))}"
+        aria-label="${escapeHtml(String(v.colorName || ""))}"
+        data-jikio-dynamic="selectPdpColor" data-jikio-arg="${escapeHtml(String(v.colorHex))}">
       </button>
     `
       )
@@ -1986,9 +2000,9 @@ function renderPdpVariants() {
         return `
         <button type="button" class="size-pill-btn ${isSelected ? 'active' : ''} ${isOutOfStock ? 'disabled' : ''}"
           ${isOutOfStock ? 'disabled' : ''}
-          aria-label="${v.sizeName} ${isOutOfStock ? '(Out of stock)' : ''}"
-          onclick="selectPdpVariant('${v.id}')">
-          ${v.sizeName}
+          aria-label="${escapeHtml(String(v.sizeName || v.size || ""))} ${isOutOfStock ? '(Out of stock)' : ''}"
+          data-jikio-dynamic="selectPdpVariant" data-jikio-arg="${escapeHtml(String(v.id))}">
+          ${escapeHtml(String(v.sizeName || v.size || ""))}
         </button>
       `;
       })
@@ -2001,10 +2015,10 @@ function renderPdpVariants() {
   const discountEl = document.getElementById('pdp-discount');
 
   if (priceEl) priceEl.textContent = `₹${current.price.toLocaleString('en-IN')}`;
-  if (mrpEl) mrpEl.textContent = `₹${current.mrp.toLocaleString('en-IN')}`;
+  if (mrpEl) mrpEl.textContent = current.mrp > current.price ? formatPrice(current.mrp) : "";
   if (discountEl) {
     const pct = Math.round(((current.mrp - current.price) / current.mrp) * 100);
-    discountEl.textContent = `${pct}% OFF`;
+    discountEl.textContent = Number.isFinite(pct) && pct > 0 ? `${pct}% OFF` : "";
   }
 
   // Stock Status Indicator
@@ -2073,7 +2087,7 @@ function decrementPdpQty() {
 let isPdpAddingToBag = false;
 
 async function handlePdpAddToBag() {
-  if (isPdpAddingToBag || !state.selectedVariant) return;
+  if (isPdpAddingToBag || !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity) return;
   const btn = document.getElementById('pdp-btn-add-bag');
   try {
     isPdpAddingToBag = true;
@@ -2089,14 +2103,14 @@ async function handlePdpAddToBag() {
   } finally {
     isPdpAddingToBag = false;
     if (btn) {
-      btn.disabled = false;
+      btn.disabled = !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity;
       btn.style.opacity = '1';
     }
   }
 }
 
 async function handlePdpBuyNow() {
-  if (isPdpAddingToBag || !state.selectedVariant) return;
+  if (isPdpAddingToBag || !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity) return;
   const btn = document.getElementById('pdp-btn-buy-now');
   try {
     isPdpAddingToBag = true;
@@ -2112,7 +2126,7 @@ async function handlePdpBuyNow() {
   } finally {
     isPdpAddingToBag = false;
     if (btn) {
-      btn.disabled = false;
+      btn.disabled = !state.selectedVariant || state.selectedVariant.availableStock < state.pdpQuantity;
       btn.style.opacity = '1';
     }
   }
@@ -2243,7 +2257,10 @@ async function renderSellerStorefrontPage(sellerId) {
 // --------------------------------------------------------------------------
 // PAGE 6: SEARCH RESULTS PAGE (/search)
 // --------------------------------------------------------------------------
+let searchPageRequest = 0;
 async function renderSearchPage(query) {
+  const request = ++searchPageRequest;
+  query = String(query || '').trim();
   const container = document.getElementById('search-products-grid');
   const emptyState = document.getElementById('search-empty-state');
   const countBadge = document.getElementById('search-results-count');
@@ -2251,7 +2268,7 @@ async function renderSearchPage(query) {
   const title = document.getElementById('search-title');
 
   if (searchInput) searchInput.value = query;
-  if (title) title.textContent = query ? `Search Results for "${query}"` : 'Search Handcrafted Archives';
+  if (title) title.textContent = query ? `Search Results for "${query}"` : 'Search products';
 
   if (!query) {
     if (container) container.innerHTML = '';
@@ -2260,10 +2277,15 @@ async function renderSearchPage(query) {
     return;
   }
 
+  if (container) { container.innerHTML = ''; container.setAttribute('aria-busy', 'true'); }
+  if (emptyState) emptyState.style.display = 'none';
+  if (countBadge) countBadge.textContent = 'Searching…';
   try {
     const res = await fetch(`/api/v1/products?q=${encodeURIComponent(query)}`);
     const json = await res.json();
-    const products = json.success ? json.data : [];
+    if (request !== searchPageRequest) return;
+    if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error('Search unavailable');
+    const products = json.data;
 
     if (countBadge) countBadge.textContent = `${products.length} Result${products.length === 1 ? '' : 's'}`;
 
@@ -2277,7 +2299,9 @@ async function renderSearchPage(query) {
       }
     }
   } catch (err) {
-    console.error('Error executing search:', err);
+    if (request === searchPageRequest && countBadge) countBadge.textContent = 'Search unavailable. Please try again.';
+  } finally {
+    if (request === searchPageRequest && container) container.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -2368,7 +2392,9 @@ function updateWishlistBadge() {
 // --------------------------------------------------------------------------
 // PAGE 8: SHOPPING BAG / CART (/cart)
 // --------------------------------------------------------------------------
+let cartRenderVersion = 0;
 async function renderCartPage() {
+  const version = ++cartRenderVersion;
   const container = document.getElementById('cart-items-container');
   const emptyState = document.getElementById('cart-empty-state');
   const contentGrid = document.getElementById('cart-content-grid');
@@ -2383,10 +2409,14 @@ async function renderCartPage() {
   if (contentGrid) contentGrid.style.display = 'grid';
 
   // Request Authoritative Repricing from Backend
+  if (container) container.setAttribute('aria-busy', 'true');
   const repriceData = await repriceCartOnBackend();
+  if (version !== cartRenderVersion) return;
+  if (container) container.setAttribute('aria-busy', 'false');
 
   if (!repriceData || !repriceData.items) {
-    if (container) container.innerHTML = '<p>Error loading cart details.</p>';
+    if (container) container.textContent = 'Unable to refresh cart prices. Please reload and try again.';
+    for (const id of ['cart-subtotal-val','cart-tax-val','cart-shipping-val','cart-total-val']) { const el = document.getElementById(id); if (el) el.textContent = '—'; }
     return;
   }
 
@@ -2397,7 +2427,7 @@ async function renderCartPage() {
         (item) => `
       <div class="cart-item-row">
         <div class="cart-item-thumb">
-          <img src="${safeMediaUrl(item.imageUrl || item.productImage, 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=300&q=80')}" alt="${escapeHtml(item.productTitle)}">
+          <img src="${safeMediaUrl(item.imageUrl || item.productImage)}" alt="${escapeHtml(item.productTitle)}">
         </div>
         <div class="cart-item-info">
           <h4 class="cart-item-title">${escapeHtml(item.productTitle)}</h4>
@@ -2405,11 +2435,11 @@ async function renderCartPage() {
           <span class="cart-item-meta">SKU: ${escapeHtml(item.sku)}</span>
           <div class="cart-item-actions">
             <div class="pdp-quantity-stepper">
-              <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity - 1})">−</button>
+              <button type="button" aria-label="Decrease quantity" data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity - 1))}">−</button>
               <span>${item.quantity}</span>
-              <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity + 1})">+</button>
+              <button data-jikio-dynamic="updateCartItemQty" data-jikio-arg="${escapeHtml(String(item.variantId))}" data-jikio-value="${escapeHtml(String(item.quantity + 1))}">+</button>
             </div>
-            <button class="btn-remove-item" onclick="removeCartItem('${item.variantId}')">Remove</button>
+            <button class="btn-remove-item" data-jikio-dynamic="removeCartItem" data-jikio-arg="${escapeHtml(String(item.variantId))}">Remove</button>
           </div>
           <span class="cart-item-price">₹${item.lineTotal.toLocaleString('en-IN')}</span>
         </div>
@@ -2436,26 +2466,22 @@ async function renderCartPage() {
   // Shipping Progress
   const progressText = document.getElementById('shipping-progress-text');
   const progressFill = document.getElementById('shipping-progress-fill');
-  if (repriceData.subtotal >= 2999) {
-    if (progressText) progressText.textContent = '✓ You qualify for Complimentary Secure Express Delivery';
-    if (progressFill) progressFill.style.width = '100%';
-  } else {
-    const diff = 2999 - repriceData.subtotal;
-    if (progressText) progressText.textContent = `Add ₹${diff.toLocaleString('en-IN')} more for Complimentary Secure Delivery`;
-    if (progressFill) progressFill.style.width = `${Math.min(100, Math.round((repriceData.subtotal / 2999) * 100))}%`;
-  }
+  if (progressText) progressText.textContent = shipping === 0 ? 'No delivery charge in current estimate' : 'Delivery charge included in current estimate';
+  if (progressFill) progressFill.style.width = shipping === 0 ? '100%' : '0%';
 }
 
 async function repriceCartOnBackend() {
+  state.repricedCart = null;
   if (state.cart.length === 0) return null;
+  const snapshot = JSON.stringify(state.cart);
   try {
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: state.cart }),
+      body: JSON.stringify({ items: JSON.parse(snapshot) }),
     });
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success && Array.isArray(json.data?.items) && snapshot === JSON.stringify(state.cart)) {
       state.repricedCart = json.data;
       return json.data;
     }
@@ -2466,6 +2492,7 @@ async function repriceCartOnBackend() {
 }
 
 async function addVariantToCart(variantId, qty = 1) {
+  if (typeof variantId !== 'string' || !variantId || !Number.isSafeInteger(qty) || qty < 1) throw new Error('Invalid cart item');
   const existing = state.cart.find((i) => i.variantId === variantId);
   if (existing) {
     existing.quantity += qty;
@@ -2474,7 +2501,7 @@ async function addVariantToCart(variantId, qty = 1) {
   }
   localStorage.setItem('icm_cart', JSON.stringify(state.cart));
   updateCartBadge();
-  await repriceCartOnBackend();
+  if (!await repriceCartOnBackend()) throw new Error('Cart price could not be verified');
 }
 
 let isQuickAddingToBag = false;
@@ -2493,6 +2520,7 @@ async function quickAddProductToCart(variantId) {
 }
 
 async function updateCartItemQty(variantId, newQty) {
+  if (!Number.isSafeInteger(newQty)) return;
   if (newQty <= 0) {
     removeCartItem(variantId);
     return;
@@ -2531,14 +2559,14 @@ function renderCheckoutAuthBanner() {
   if (!banner) return;
 
   if (state.customerToken) {
-    const label = state.customerUser?.email ? `Signed in as <strong>${state.customerUser.email}</strong>` : 'Signed in to your Patron Account';
+    const label = state.customerUser?.email ? `Signed in as <strong>${escapeHtml(state.customerUser.email)}</strong>` : 'Signed in to your Patron Account';
     banner.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
         <span style="font-size: 0.88rem; color: #171513;">✓ ${label}</span>
-        <button type="button" class="btn btn-outline-dark btn-sm" onclick="customerLogout()">Sign Out</button>
+        <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-dynamic="customerLogout">Sign Out</button>
       </div>
     `;
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) submitBtn.disabled = state.checkoutSubmitting || !state.repricedCart;
   } else {
     banner.innerHTML = `
       <div>
@@ -2550,8 +2578,8 @@ function renderCheckoutAuthBanner() {
           <input type="password" id="checkout-auth-password" placeholder="Password (min 8 chars)" autocomplete="current-password">
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-gold btn-sm" onclick="handleCustomerLogin(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' })">Sign In</button>
-          <button type="button" class="btn btn-outline-dark btn-sm" onclick="handleCustomerRegister(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' })">Create Account &amp; Continue</button>
+          <button type="button" class="btn btn-gold btn-sm" data-jikio-dynamic="handleCustomerLogin">Sign In</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-dynamic="handleCustomerRegister">Create Account &amp; Continue</button>
         </div>
       </div>
     `;
@@ -2571,8 +2599,16 @@ async function renderCheckoutPage() {
     return;
   }
 
+  const submit = document.getElementById('btn-place-order');
+  if (submit) submit.disabled = true;
+  clearCheckoutSubmitError();
   const reprice = await repriceCartOnBackend();
-  if (!reprice) return;
+  if (!reprice) {
+    for (const id of ['chk-subtotal-val','chk-tax-val','chk-shipping-val','chk-total-val']) { const el = document.getElementById(id); if (el) el.textContent = '—'; }
+    showCheckoutSubmitError('Unable to verify cart prices. Reload checkout and try again.');
+    return;
+  }
+  if (submit) submit.disabled = !state.customerToken || state.checkoutSubmitting;
 
   const itemsList = document.getElementById('checkout-items-list');
   if (itemsList) {
@@ -2580,7 +2616,7 @@ async function renderCheckoutPage() {
       .map(
         (i) => `
       <div class="summary-line">
-        <span>${i.productTitle} (${i.sizeName}) × ${i.quantity}</span>
+        <span>${escapeHtml(i.productTitle)} (${escapeHtml(i.sizeName)}) × ${i.quantity}</span>
         <strong>₹${i.lineTotal.toLocaleString('en-IN')}</strong>
       </div>
     `
@@ -2646,10 +2682,16 @@ async function submitPatronOrder(e) {
   const city = document.getElementById('chk-city').value.trim();
   const stateVal = document.getElementById('chk-state').value.trim();
   const pincode = document.getElementById('chk-pincode').value.trim();
-  const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PAYTM';
+  const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || '';
+  if (!name || !address || !city || !stateVal || !/^[1-9][0-9]{5}$/.test(pincode) || !/^(?:\+91[ -]?)?[6-9][0-9]{9}$/.test(phone)) {
+    showCheckoutSubmitError('Enter a complete delivery address, valid Indian PIN code and mobile number.');
+    return;
+  }
+  if (!['COD', 'PAYTM'].includes(paymentMethod)) { showCheckoutSubmitError('Select a payment method.'); return; }
+  if (!state.repricedCart) { showCheckoutSubmitError('Cart prices are not verified. Reload checkout.'); return; }
 
   const payload = {
-    items: state.cart,
+    items: state.cart.map(item => ({ variantId: item.variantId, quantity: item.quantity })),
     paymentMethod,
     shippingAddress: {
       recipientName: name,
@@ -2703,6 +2745,7 @@ async function submitPatronOrder(e) {
 
       // Clear cart
       state.cart = [];
+      state.repricedCart = null;
       localStorage.setItem('icm_cart', '[]');
       updateCartBadge();
 
@@ -2727,7 +2770,7 @@ async function submitPatronOrder(e) {
         if (titleEl) titleEl.textContent = 'Order Logged — Awaiting Online Payment';
         if (leadEl) {
           leadEl.textContent =
-            'Your order has been reserved in pending payment status. Complete your Paytm payment to confirm fulfillment — this order is not marked as paid until payment verification completes.';
+            'Your order has been reserved in pending payment status. Online payment is not confirmed. Check your order status before attempting another payment.';
         }
         if (noticeEl) {
           noticeEl.style.display = 'block';
@@ -2735,10 +2778,10 @@ async function submitPatronOrder(e) {
         }
         showToast(`Order ${displayOrderRef} logged with PENDING online payment status.`);
       } else {
-        if (titleEl) titleEl.textContent = 'Commission Logged';
+        if (titleEl) titleEl.textContent = 'Order received';
         if (leadEl) {
           leadEl.textContent =
-            "Thank you for supporting India's finest traditional artists. Your bespoke pieces are being prepared.";
+            "Your order has been recorded. Check order details for the latest fulfillment status.";
         }
         if (noticeEl) {
           noticeEl.style.display = 'block';
@@ -2750,20 +2793,20 @@ async function submitPatronOrder(e) {
       const rawMsg = json?.error?.message || 'Please check stock or payment options and try again.';
       const isPaytmUnconfigured =
         paymentMethod === 'PAYTM' &&
-        res.status === 400 &&
+        [400, 503].includes(res.status) &&
         /paytm|gateway|configured/i.test(rawMsg);
       const displayMsg = isPaytmUnconfigured
-        ? 'Online payment (Paytm) is currently unavailable because gateway credentials are not configured. Please select Cash on Delivery (COD) below to complete your order.'
+        ? 'Online payment (Paytm) is currently unavailable at this time. Please select Cash on Delivery (COD) below to complete your order.'
         : `Order placement failed: ${rawMsg}`;
       showCheckoutSubmitError(displayMsg);
     }
   } catch (err) {
     console.error('Order submission error:', err);
-    showCheckoutSubmitError('An unexpected network error occurred while confirming your order. Please try again.');
+    showCheckoutSubmitError('Order confirmation could not be retrieved. Check your orders or retry with the same details to avoid a duplicate order.');
   } finally {
     state.checkoutSubmitting = false;
     if (submitBtn) {
-      submitBtn.disabled = false;
+      submitBtn.disabled = !state.customerToken || !state.repricedCart;
       submitBtn.removeAttribute('aria-busy');
       submitBtn.textContent = originalBtnText;
     }
@@ -2784,10 +2827,12 @@ async function renderAccountOverview() {
     return;
   }
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch('/api/v1/customer/profile', {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
     if (res.status === 401 || res.status === 403) {
       await customerLogout(false);
       if (authGate) authGate.style.display = 'flex';
@@ -2795,6 +2840,8 @@ async function renderAccountOverview() {
       return;
     }
     const json = await res.json();
+      if (state.customerToken !== requestToken) return;
+    if (state.customerToken !== requestToken) return;
     if (json.success && json.data) {
       state.customerUser = json.data;
       if (emailEl) emailEl.textContent = json.data.email || 'Authenticated Patron';
@@ -2802,6 +2849,7 @@ async function renderAccountOverview() {
       if (content) content.style.display = 'grid';
     }
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error loading customer profile:', err);
   }
 }
@@ -2819,10 +2867,12 @@ async function renderAccountOrders() {
   if (emptyState) emptyState.style.display = 'none';
   container.innerHTML = '<div class="order-card" role="status">Loading your orders...</div>';
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch('/api/v1/customer/orders', {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
     if (res.status === 401 || res.status === 403) {
       await customerLogout(false);
       return;
@@ -2831,6 +2881,7 @@ async function renderAccountOrders() {
     let json = null;
     try {
       json = await res.json();
+      if (state.customerToken !== requestToken) return;
     } catch {
       json = null;
     }
@@ -2840,7 +2891,7 @@ async function renderAccountOrders() {
       container.innerHTML = `
         <div class="order-card" role="alert">
           <p style="margin: 0 0 12px; color: var(--color-warm-white);">${errMsg}</p>
-          <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrders()">Retry</button>
+          <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrders">Retry</button>
         </div>
       `;
       return;
@@ -2908,11 +2959,12 @@ async function renderAccountOrders() {
       })
       .join('');
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error loading account orders:', err);
     container.innerHTML = `
       <div class="order-card" role="alert">
         <p style="margin: 0 0 12px; color: var(--color-warm-white);">A network error occurred while loading your orders.</p>
-        <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrders()">Retry</button>
+        <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrders">Retry</button>
       </div>
     `;
   }
@@ -2932,10 +2984,12 @@ async function renderAccountOrderDetail(orderId) {
 
   container.innerHTML = '<div class="order-card" role="status">Loading order details...</div>';
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch(`/api/v1/customer/orders/${encodeURIComponent(orderId)}`, {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
 
     if (res.status === 401) {
       await customerLogout(false);
@@ -2945,6 +2999,7 @@ async function renderAccountOrderDetail(orderId) {
     let json = null;
     try {
       json = await res.json();
+      if (state.customerToken !== requestToken) return;
     } catch {
       json = null;
     }
@@ -2977,7 +3032,7 @@ async function renderAccountOrderDetail(orderId) {
       container.innerHTML = `
         <div class="order-card" role="alert">
           <p style="margin: 0 0 12px;">Unable to display order details due to an unexpected response format.</p>
-          <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrderDetail('${escapeHtml(orderId)}')">Retry</button>
+          <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrderDetail" data-jikio-arg="${escapeHtml(String(orderId))}">Retry</button>
         </div>
       `;
       return;
@@ -3016,7 +3071,7 @@ async function renderAccountOrderDetail(orderId) {
           : ''
       }
 
-      <h3 style="font-family: var(--font-heading); margin: 24px 0 12px; color: var(--color-warm-white);">Artisan Guild Packages (${subOrders.length})</h3>
+      <h3 style="font-family: var(--font-heading); margin: 24px 0 12px; color: var(--color-warm-white);">Shipment packages (${subOrders.length})</h3>
       <div style="display: flex; flex-direction: column; gap: 16px;">
         ${
           subOrders.length === 0
@@ -3043,7 +3098,7 @@ async function renderAccountOrderDetail(orderId) {
                 })
                 .join('')}
             </div>
-            ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong> (${escapeHtml(so.carrierName || 'Handloom Express')})</span>` : ''}
+            ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong> (${escapeHtml(so.carrierName || 'Carrier not provided')})</span>` : ''}
           </div>
         `;
                 })
@@ -3072,11 +3127,12 @@ async function renderAccountOrderDetail(orderId) {
       </div>
     `;
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error loading order detail:', err);
     container.innerHTML = `
       <div class="order-card" role="alert">
         <p style="margin: 0 0 12px;">A network error occurred while loading order details.</p>
-        <button type="button" class="btn btn-outline-gold btn-sm" onclick="renderAccountOrderDetail('${escapeHtml(orderId)}')">Retry</button>
+        <button type="button" class="btn btn-outline-gold btn-sm" data-jikio-dynamic="renderAccountOrderDetail" data-jikio-arg="${escapeHtml(String(orderId))}">Retry</button>
       </div>
     `;
   }
@@ -3091,14 +3147,18 @@ async function renderAccountReturns() {
     return;
   }
 
+  const requestToken = state.customerToken;
   try {
     const res = await fetch('/api/v1/customer/orders', {
       headers: { Authorization: `Bearer ${state.customerToken}` },
     });
+    if (state.customerToken !== requestToken) return;
     const json = await res.json();
+      if (state.customerToken !== requestToken) return;
+    if (state.customerToken !== requestToken) return;
     if (json.success && json.data.length) {
       orderSelect.innerHTML =
-        '<option value="">Select an eligible order</option>' +
+        '<option value="">Select an order</option>' +
         json.data
           .map(
             (o) =>
@@ -3107,31 +3167,21 @@ async function renderAccountReturns() {
           .join('');
     }
   } catch (err) {
+    if (state.customerToken !== requestToken) return;
     console.error('Error populating return orders:', err);
   }
 }
 
 function populateReturnItems() {
-  const orderId = document.getElementById('return-order-select').value;
   const itemSelect = document.getElementById('return-item-select');
   if (!itemSelect) return;
-
-  if (!orderId) {
-    itemSelect.innerHTML = '<option value="">Select an item from the order</option>';
-    return;
-  }
-
-  // Populate placeholder or real item
-  itemSelect.innerHTML = `
-    <option value="item_1">Handcrafted Silk Couture Garment (Standard Fit)</option>
-    <option value="item_2">Entire Multi-Garment Commission Package</option>
-  `;
+  itemSelect.innerHTML = '<option value="">Online returns are not currently available</option>';
+  itemSelect.disabled = true;
 }
 
 function submitReturnRequest(e) {
   e.preventDefault();
-  showToast('Your artisanal return request has been submitted to the ICM Concierge. A pickup agent will be dispatched within 48 hours.');
-  navigateTo('/account');
+  showToast('Online return requests are not currently available. No request has been submitted.');
 }
 
 // --------------------------------------------------------------------------
@@ -3265,7 +3315,7 @@ async function loadSellerOrders() {
             <td>
               ${
                 subStatus === 'PLACED' || subStatus === 'PROCESSING'
-                  ? `<button class="btn btn-gold btn-sm" onclick="fulfillOrder('${escapeHtml(o.id)}')">Dispatch</button>`
+                  ? `<button class="btn btn-gold btn-sm" data-jikio-dynamic="fulfillOrder" data-jikio-arg="${escapeHtml(String(o.id))}">Dispatch</button>`
                   : escapeHtml(subStatus)
               }
             </td>
@@ -3282,6 +3332,10 @@ async function loadSellerOrders() {
 
 async function fulfillOrder(subOrderId) {
   if (!state.sellerToken) return;
+  const trackingNumber = window.prompt('Enter actual courier tracking number')?.trim();
+  if (!trackingNumber) return;
+  const carrierName = window.prompt('Enter actual courier name')?.trim();
+  if (!carrierName) return;
   try {
     const res = await fetch(`/api/v1/seller/orders/${encodeURIComponent(subOrderId)}/fulfill`, {
       method: 'PUT',
@@ -3291,16 +3345,16 @@ async function fulfillOrder(subOrderId) {
       },
       body: JSON.stringify({
         status: 'DISPATCHED',
-        trackingNumber: `EXP-${Math.floor(100000 + Math.random() * 900000)}`,
-        carrierName: 'Handloom Express Air',
+        trackingNumber,
+        carrierName,
       }),
     });
     if (res.ok) {
       showToast('Order successfully marked as dispatched with tracking number.');
       loadSellerOrders();
-    }
+    } else { showToast('Dispatch update failed. Check order status and try again.'); }
   } catch (err) {
-    console.error('Fulfill order error:', err);
+    showToast('Unable to update dispatch. Check order status before retrying.');
   }
 }
 
@@ -3346,7 +3400,7 @@ async function loadSellerCatalog() {
         <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
         <td>${p.product.isActive ? 'Active' : 'Unpublished'}</td>
         <td>
-          <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
+          <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="toggleProductActive" data-jikio-arg="${escapeHtml(String(p.product.id))}" data-jikio-value="${escapeHtml(String(!p.product.isActive))}">
             ${p.product.isActive ? 'Unpublish' : 'Publish'}
           </button>
         </td>
@@ -3384,9 +3438,9 @@ async function loadSellerInventory() {
     .map(
       (v) => `
     <tr>
-      <td><code>${v.sku}</code></td>
-      <td>${v.colorName}</td>
-      <td><strong>${v.sizeName}</strong></td>
+      <td><code>${escapeHtml(v.sku)}</code></td>
+      <td>${escapeHtml(v.colorName)}</td>
+      <td><strong>${escapeHtml(v.sizeName)}</strong></td>
       <td>₹${v.price.toLocaleString('en-IN')}</td>
       <td>
         <span class="${v.availableStock > 0 ? 'text-success' : 'text-danger'}" style="font-weight: 600;">
@@ -3395,7 +3449,7 @@ async function loadSellerInventory() {
       </td>
       <td>${v.reservedStock || 0}</td>
       <td>
-        <button class="btn btn-outline-dark btn-sm" onclick="promptUpdateStock('${v.id}', ${v.availableStock})">
+        <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="promptUpdateStock" data-jikio-arg="${escapeHtml(String(v.id))}" data-jikio-value="${escapeHtml(String(v.availableStock))}">
           Update Stock
         </button>
       </td>
@@ -3472,11 +3526,11 @@ async function submitSellerProduct(event) {
   const colorName = document.getElementById('var-color')?.value.trim() || 'Madder Crimson';
   const sizeName = document.getElementById('var-size')?.value || 'Free Size';
   const sku = document.getElementById('var-sku')?.value.trim() || `ICM-${Date.now().toString().slice(-4)}`;
-  const mrp = Number(document.getElementById('var-mrp')?.value) || 15000;
-  const price = Number(document.getElementById('var-price')?.value) || 12000;
+  const mrp = Number(document.getElementById('var-mrp')?.value);
+  const price = Number(document.getElementById('var-price')?.value);
   const costPriceRaw = document.getElementById('var-cost')?.value;
   const costPrice = costPriceRaw ? Number(costPriceRaw) : undefined;
-  const availableStock = Number(document.getElementById('var-stock')?.value) || 5;
+  const availableStock = Number(document.getElementById('var-stock')?.value);
 
   const proposedHsn = document.getElementById('prod-hsn')?.value.trim() || undefined;
   const proposedGstRate = Number(document.getElementById('prod-gst-rate')?.value) || 0.05;
@@ -3485,6 +3539,10 @@ async function submitSellerProduct(event) {
   const sellerDeliveryCharge = Number(document.getElementById('prod-delivery-charge')?.value) || 0;
   const dispatchLeadDays = Number(document.getElementById('prod-dispatch-days')?.value) || 3;
 
+  if (!title || !categoryId || !description || !Number.isFinite(price) || price <= 0 || !Number.isFinite(mrp) || mrp < price || !Number.isSafeInteger(availableStock) || availableStock < 0 || !document.getElementById('var-stock')?.value.trim()) {
+    showToast('Enter valid product details, price, MRP and stock quantity.');
+    return;
+  }
   const payload = {
     title,
     categoryId,
@@ -3530,7 +3588,7 @@ async function submitSellerProduct(event) {
     });
 
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       showToast('Garment submitted for authenticity moderation!');
       closeAddProductModal();
       document.getElementById('seller-add-product-form')?.reset();
@@ -3855,8 +3913,8 @@ async function loadAdminModeration() {
             <td>${escapeHtml(p.product.fabricMaterial)}</td>
             <td><span class="status-pill under_review">${escapeHtml(p.product.moderationStatus)}</span></td>
             <td>
-              <button class="btn btn-gold btn-sm" onclick="adminApproveProduct('${p.product.id}')">Approve</button>
-              <button class="btn btn-outline-dark btn-sm" onclick="adminRejectProduct('${p.product.id}')">Reject</button>
+              <button class="btn btn-gold btn-sm" data-jikio-dynamic="adminApproveProduct" data-jikio-arg="${escapeHtml(String(p.product.id))}">Approve</button>
+              <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="adminRejectProduct" data-jikio-arg="${escapeHtml(String(p.product.id))}">Reject</button>
             </td>
           </tr>
         `
@@ -3872,7 +3930,7 @@ async function loadAdminModeration() {
 async function adminApproveProduct(productId) {
   if (!state.adminToken) return;
   try {
-    const res = await fetch(`/api/v1/admin/products/${productId}/moderation`, {
+    const res = await fetch(`/api/v1/admin/products/${encodeURIComponent(productId)}/moderation`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -3882,8 +3940,8 @@ async function adminApproveProduct(productId) {
     });
 
     const json = await res.json();
-    if (json.success) {
-      showToast('Product approved and published to customer catalogue!');
+    if (res.ok && json.success) {
+      showToast('Product moderation approved.');
       await loadAllProducts();
       await loadCategories();
       loadAdminModeration();
@@ -3894,48 +3952,55 @@ async function adminApproveProduct(productId) {
         renderHomepageNewArrivals();
         renderHomepageCategoryGrids();
       }
-    }
+    } else { showToast('Moderation update rejected by server.'); }
   } catch (err) {
-    console.error('Approve product error:', err);
+    showToast('Unable to confirm approval. Refresh moderation queue.');
   }
 }
 
 async function adminRejectProduct(productId) {
   if (!state.adminToken) return;
+  const reason = window.prompt('Enter the actual moderation rejection reason')?.trim();
+  if (!reason || reason.length > 500) return;
   try {
-    const res = await fetch(`/api/v1/admin/products/${productId}/moderation`, {
+    const res = await fetch(`/api/v1/admin/products/${encodeURIComponent(productId)}/moderation`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${state.adminToken}`,
       },
-      body: JSON.stringify({ status: 'REJECTED', reason: 'Authenticity standards requirement not met' }),
+      body: JSON.stringify({ status: 'REJECTED', reason }),
     });
 
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       showToast('Product rejected.');
       loadAdminModeration();
-    }
+    } else { showToast('Moderation update rejected by server.'); }
   } catch (err) {
-    console.error('Reject product error:', err);
+    showToast('Unable to confirm rejection. Refresh moderation queue.');
   }
 }
 
+let adminCategoryCache = [];
 async function loadAdminCategories() {
+  if (!state.adminToken) return;
+  const token = state.adminToken;
   const tbody = document.getElementById('admin-categories-table-body');
   if (!tbody) return;
 
   try {
-    const res = await fetch('/api/v1/categories?includeInactive=true');
+    const res = await fetch('/api/v1/categories?includeInactive=true', { headers: { Authorization: `Bearer ${token}` } });
     const json = await res.json();
-    if (json.success) {
+    if (state.adminToken !== token) return;
+    if (res.ok && json.success && Array.isArray(json.data)) {
+      adminCategoryCache = json.data;
       tbody.innerHTML = json.data
         .map(
           (c) => `
         <tr>
-          <td><code>${c.id}</code></td>
-          <td><strong>${c.name}</strong><br><small style="color: var(--color-ink-muted);">${c.subtitle || ''}</small></td>
+          <td><code>${escapeHtml(c.id)}</code></td>
+          <td><strong>${escapeHtml(c.name)}</strong><br><small style="color: var(--color-ink-muted);">${escapeHtml(c.subtitle || '')}</small></td>
           <td>${c.displayOrder}</td>
           <td><span class="badge" style="background: var(--color-surface-warm);">${c.productCount || 0} items</span></td>
           <td>${c.showOnHomepage ? '✓ Yes' : 'No'}</td>
@@ -3945,8 +4010,8 @@ async function loadAdminCategories() {
             </span>
           </td>
           <td>
-            <button class="btn btn-outline-dark btn-sm" onclick="openAdminCategoryModal('${c.id}')">Edit</button>
-            <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" onclick="toggleAdminCategoryStatus('${c.id}', ${!c.isActive})">
+            <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="openAdminCategoryModal" data-jikio-arg="${escapeHtml(String(c.id))}">Edit</button>
+            <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" data-jikio-dynamic="toggleAdminCategoryStatus" data-jikio-arg="${escapeHtml(String(c.id))}" data-jikio-value="${escapeHtml(String(!c.isActive))}">
               ${c.isActive ? 'Deactivate' : 'Activate'}
             </button>
           </td>
@@ -3971,7 +4036,8 @@ function openAdminCategoryModal(catId) {
   const idInput = document.getElementById('cat-form-id');
 
   if (catId) {
-    const category = (state.categories || []).find((c) => c.id === catId);
+    const category = adminCategoryCache.find((c) => c.id === catId);
+    if (!category) { showToast('Category not loaded. Refresh the list.'); return; }
     if (category) {
       if (titleEl) titleEl.textContent = 'Edit Marketplace Category';
       if (idInput) idInput.value = category.id;
@@ -4118,21 +4184,24 @@ async function toggleAdminCategoryStatus(categoryId, newStatus) {
 
 async function loadAdminSellers() {
   if (!state.adminToken) return;
+  const token = state.adminToken;
   try {
     const res = await fetch('/api/v1/admin/sellers', {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
+    if (state.adminToken !== token) return;
+    if (res.status === 401 || res.status === 403) { await adminLogout(false); return; }
     const tbody = document.getElementById('admin-sellers-table-body');
-    if (json.success && tbody) {
+    if (res.ok && json.success && Array.isArray(json.data) && tbody) {
       tbody.innerHTML = json.data
         .map(
           (s) => `
         <tr>
           <td><strong>${escapeHtml(s.storeName)}</strong></td>
-          <td><code>${escapeHtml(s.userId.substring(0, 8))}</code></td>
-          <td><span class="status-pill paid">${escapeHtml(s.verificationStatus)}</span></td>
-          <td>Curated Guild</td>
+          <td><code>${escapeHtml(String(s.userId || '').substring(0, 8))}</code></td>
+          <td><span class="status-pill ${s.verificationStatus === 'APPROVED' ? 'paid' : 'under_review'}">${escapeHtml(s.verificationStatus)}</span></td>
+          <td>Seller</td>
         </tr>
       `
         )
@@ -4145,13 +4214,16 @@ async function loadAdminSellers() {
 
 async function loadAdminAuditLogs() {
   if (!state.adminToken) return;
+  const token = state.adminToken;
   try {
     const res = await fetch('/api/v1/admin/audit-logs', {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
+    if (state.adminToken !== token) return;
+    if (res.status === 401 || res.status === 403) { await adminLogout(false); return; }
     const tbody = document.getElementById('admin-audit-table-body');
-    if (json.success && tbody) {
+    if (res.ok && json.success && Array.isArray(json.data) && tbody) {
       tbody.innerHTML = json.data
         .slice(0, 10)
         .map(
@@ -4161,7 +4233,7 @@ async function loadAdminAuditLogs() {
           <td>${escapeHtml(log.action)}</td>
           <td>${escapeHtml(log.actorRole)}</td>
           <td>${escapeHtml(log.targetType || '-')}</td>
-          <td>${new Date(log.timestamp).toLocaleTimeString()}</td>
+          <td>${escapeHtml(new Date(log.timestamp).toLocaleString('en-IN'))}</td>
         </tr>
       `
         )
@@ -4174,15 +4246,18 @@ async function loadAdminAuditLogs() {
 
 async function loadAdminTaxProposals() {
   if (!state.adminToken) return;
+  const token = state.adminToken;
   try {
     const res = await fetch('/api/v1/admin/tax/proposals', {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
+    if (state.adminToken !== token) return;
+    if (res.status === 401 || res.status === 403) { await adminLogout(false); return; }
     const tbody = document.getElementById('admin-tax-table-body');
-    if (json.success && tbody) {
+    if (res.ok && json.success && Array.isArray(json.data) && tbody) {
       if (json.data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No tax proposals in queue. All active products verified.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No tax proposals in queue.</td></tr>';
       } else {
         tbody.innerHTML = json.data
           .map(
@@ -4191,14 +4266,14 @@ async function loadAdminTaxProposals() {
             <td><strong>${escapeHtml(item.product.title)}</strong></td>
             <td>${escapeHtml(item.seller?.storeName || item.product.sellerId)}</td>
             <td><code>${escapeHtml(item.product.proposedHsn || item.product.approvedTaxConfig?.hsnCode || 'N/A')}</code></td>
-            <td><strong>${typeof item.product.proposedGstRate === 'number' ? (item.product.proposedGstRate * 100) + '%' : (item.product.approvedTaxConfig ? (item.product.approvedTaxConfig.approvedGstRate * 100) + '%' : '5%')}</strong></td>
-            <td><span style="font-size: 0.8rem; color: #555;">${escapeHtml(item.product.taxClassificationNotes || 'Artisanal handloom garment')}</span></td>
+            <td><strong>${typeof item.product.proposedGstRate === 'number' ? (item.product.proposedGstRate * 100) + '%' : (item.product.approvedTaxConfig ? (item.product.approvedTaxConfig.approvedGstRate * 100) + '%' : 'Not provided')}</strong></td>
+            <td><span style="font-size: 0.8rem; color: #555;">${escapeHtml(item.product.taxClassificationNotes || 'No notes provided')}</span></td>
             <td><span class="status-pill ${item.product.taxVerificationStatus === 'APPROVED' ? 'paid' : item.product.taxVerificationStatus === 'REJECTED' ? 'cancelled' : 'under_review'}">${escapeHtml(item.product.taxVerificationStatus || 'PENDING_REVIEW')}</span></td>
             <td>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button class="btn btn-gold btn-sm" onclick="adminDecideTax('${item.product.id}', 'APPROVED', ${item.product.proposedGstRate ?? 0.05})">Approve</button>
-                <button class="btn btn-outline-dark btn-sm" onclick="adminDecideTax('${item.product.id}', 'CHANGES_REQUESTED')">Req. Changes</button>
-                <button class="btn btn-outline-dark btn-sm" onclick="adminDecideTax('${item.product.id}', 'REJECTED')">Reject</button>
+                <button class="btn btn-gold btn-sm" data-jikio-dynamic="taxAPPROVED" data-jikio-arg="${escapeHtml(String(item.product.id))}" data-jikio-value="${escapeHtml(String(item.product.proposedGstRate ?? ''))}">Approve</button>
+                <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="taxCHANGES_REQUESTED" data-jikio-arg="${escapeHtml(String(item.product.id))}">Req. Changes</button>
+                <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="taxREJECTED" data-jikio-arg="${escapeHtml(String(item.product.id))}">Reject</button>
               </div>
             </td>
           </tr>
@@ -4214,11 +4289,17 @@ async function loadAdminTaxProposals() {
 
 async function adminDecideTax(productId, status, approvedGstRate) {
   if (!state.adminToken) return;
-  const reason = status === 'REJECTED' ? prompt('Enter reason for tax rejection:', 'Statutory classification non-compliant') : undefined;
-  if (status === 'REJECTED' && !reason) return;
+  if (!['APPROVED','REJECTED','CHANGES_REQUESTED'].includes(status)) return;
+  const reason = prompt('Enter actual tax review findings')?.trim();
+  if (!reason) return;
+  if (status === 'APPROVED') {
+    const input = prompt('Enter verified GST percentage (0–100)');
+    if (input === null || !input.trim() || !Number.isFinite(Number(input)) || Number(input) < 0 || Number(input) > 100) return;
+    approvedGstRate = Number(input) / 100;
+  }
 
   try {
-    const res = await fetch(`/api/v1/admin/tax/products/${productId}/decision`, {
+    const res = await fetch(`/api/v1/admin/tax/products/${encodeURIComponent(productId)}/decision`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -4226,13 +4307,13 @@ async function adminDecideTax(productId, status, approvedGstRate) {
       },
       body: JSON.stringify({
         status,
-        approvedGstRate: status === 'APPROVED' ? (approvedGstRate ?? 0.05) : undefined,
+        approvedGstRate: status === 'APPROVED' ? approvedGstRate : undefined,
         reason,
-        reviewNotes: 'Verified against platform handloom schedule',
+        reviewNotes: reason,
       }),
     });
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       showToast(`Tax status updated to ${status}`);
       loadAdminTaxProposals();
       loadAdminModeration();
@@ -4629,6 +4710,8 @@ function toggleMobileNav(forceState) {
   const shouldOpen = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('active');
   if (shouldOpen) {
     drawer.classList.add('active');
+    drawer.inert = false;
+    drawer.setAttribute('aria-hidden', 'false');
     if (backdrop) backdrop.classList.add('active');
     document.body.classList.add('nav-drawer-open');
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
@@ -4636,11 +4719,13 @@ function toggleMobileNav(forceState) {
     if (firstFocusable) firstFocusable.focus();
   } else {
     drawer.classList.remove('active');
+    drawer.inert = true;
+    drawer.setAttribute('aria-hidden', 'true');
     if (backdrop) backdrop.classList.remove('active');
     document.body.classList.remove('nav-drawer-open');
     if (toggleBtn) {
       toggleBtn.setAttribute('aria-expanded', 'false');
-      toggleBtn.focus();
+      if (toggleBtn.getClientRects().length) toggleBtn.focus();
     }
   }
 }
@@ -4748,6 +4833,8 @@ function openSearchOverlay() {
 }
 
 function closeSearchOverlay() {
+  ++suggestionRequest;
+  clearTimeout(searchDebounceTimer);
   const overlay = document.getElementById('search-overlay');
   const resultsContainer = document.getElementById('search-live-results');
   if (resultsContainer) {
@@ -4785,7 +4872,9 @@ function selectCuratedSearch(term) {
   }
 }
 
+let suggestionRequest = 0;
 function handleSearchOverlayInput(e) {
+  const request = ++suggestionRequest;
   const val = e.target.value.trim();
   const resultsContainer = document.getElementById('search-live-results');
   if (!resultsContainer) return;
@@ -4802,7 +4891,9 @@ function handleSearchOverlayInput(e) {
     try {
       const res = await fetch(`/api/v1/products?q=${encodeURIComponent(val)}`);
       const json = await res.json();
+      if (request !== suggestionRequest || document.getElementById('search-overlay-input')?.value.trim() !== val || !document.getElementById('search-overlay')?.classList.contains('active')) return;
       resultsContainer.style.display = 'block';
+      if (!res.ok) { resultsContainer.textContent = 'Search unavailable. Please try again.'; return; }
       if (!json.success || !json.data || json.data.length === 0) {
         resultsContainer.innerHTML = `
           <div style="padding: 1.5rem; text-align: center; color: var(--color-charcoal-light); font-size: 0.88rem;">
@@ -4820,11 +4911,11 @@ function handleSearchOverlayInput(e) {
             const img = Array.isArray(p.images) ? p.images[0] : (typeof p.images === 'string' ? p.images.split(' ')[0] : (p.media && p.media[0] ? p.media[0].url : '/images/placeholder.webp'));
             const price = item.variants && item.variants[0] ? item.variants[0].price : (p.variants && p.variants[0] ? p.variants[0].price : 0);
             return `
-        <a href="/product/${p.id}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
-          <img src="${img}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
+        <a href="/product/${encodeURIComponent(p.slug || p.id)}" class="search-live-item" data-jikio-dynamic="closeSearchOverlay" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
+          <img src="${safeMediaUrl(img)}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
           <div style="flex: 1; min-width: 0;">
             <div style="font-family: var(--font-serif-display, serif); font-size: 0.92rem; font-weight: 500; color: #171513; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(p.title)}</div>
-            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || 'Pure Handloom')} • ₹${price.toLocaleString('en-IN')}</div>
+            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || '')} ${formatPrice(price)}</div>
           </div>
         </a>
       `;
@@ -5021,14 +5112,14 @@ async function openQuickView(productId) {
   content.innerHTML = `
     <div class="quick-view-grid">
       <div class="quick-view-media-wrap">
-        <div class="quick-view-media" id="quick-view-stage" onclick="toggleQuickViewZoom(this)">
+        <div class="quick-view-media" id="quick-view-stage" data-jikio-dynamic="toggleQuickViewZoom">
           <img src="${mainImage}" alt="${prod.title}" id="quick-view-main-img">
           <span class="quick-view-zoom-hint">Click to Zoom 2×</span>
         </div>
         ${images.length > 1 ? `
           <div class="quick-view-thumbs-strip">
             ${images.map((img, idx) => `
-              <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" onclick="switchQuickViewImg('${img}', this)">
+              <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" data-jikio-dynamic="switchQuickViewImg" data-jikio-arg="${escapeHtml(String(img))}">
                 <img src="${img}" alt="${prod.title} thumbnail ${idx + 1}">
               </div>
             `).join('')}
@@ -5053,10 +5144,10 @@ async function openQuickView(productId) {
           <li><strong>Occasion & Fit:</strong> ${prod.occasion || 'Festive'} • ${prod.fit || 'Tailored'}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" data-jikio-dynamic="closeQuickView">
             View Full Product Details →
           </a>
-          <button type="button" class="btn btn-outline-dark btn-block" onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
+          <button type="button" class="btn btn-outline-dark btn-block" data-jikio-dynamic="quickAddAndClose" data-jikio-arg="${escapeHtml(String(primaryVariant.id))}">
             Quick Add to Bag (${formatPrice(primaryVariant.price)})
           </button>
         </div>
@@ -5138,3 +5229,73 @@ function scrollToTop() {
   });
 }
 
+
+// Delegated dynamic actions: data stays separate from executable JavaScript.
+document.addEventListener("click", event => {
+  const target = event.target instanceof Element ? event.target.closest("[data-jikio-dynamic]") : null;
+  if (!target) return;
+  const arg = target.getAttribute("data-jikio-arg") || "";
+  const value = target.getAttribute("data-jikio-value") || "";
+  switch (target.getAttribute("data-jikio-dynamic")) {
+    case "filterHomepageCatalog": filterHomepageCatalog(arg, target); break;
+    case "clearSubcategory": selectSubcategory(''); break;
+    case "switchPdpImage": switchPdpImage(arg, target); break;
+    case "updateCartItemQty": updateCartItemQty(arg, Number(value)); break;
+    case "customerLogout": customerLogout(); break;
+    case "handleCustomerLogin": handleCustomerLogin(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' }); break;
+    case "handleCustomerRegister": handleCustomerRegister(event, { emailId: 'checkout-auth-email', passwordId: 'checkout-auth-password', errorId: 'checkout-auth-error' }); break;
+    case "renderAccountOrders": renderAccountOrders(); break;
+    case "toggleProductActive": toggleProductActive(arg, value === "true"); break;
+    case "promptUpdateStock": promptUpdateStock(arg, Number(value)); break;
+    case "toggleAdminCategoryStatus": toggleAdminCategoryStatus(arg, value === "true"); break;
+    case "taxAPPROVED": adminDecideTax(arg, "APPROVED", Number(value)); break;
+    case "taxCHANGES_REQUESTED": adminDecideTax(arg, "CHANGES_REQUESTED"); break;
+    case "taxREJECTED": adminDecideTax(arg, "REJECTED"); break;
+    case "closeSearchOverlay": closeSearchOverlay(); break;
+    case "toggleQuickViewZoom": toggleQuickViewZoom(target); break;
+    case "switchQuickViewImg": switchQuickViewImg(arg, target); break;
+    case "closeQuickView": closeQuickView(); break;
+    case "quickAddAndClose": quickAddProductToCart(arg); closeQuickView(); break;
+    case "selectSubcategory": selectSubcategory(arg); break;
+    case "removeFilter": removeFilter(arg); break;
+    case "openQuickView": openQuickView(arg); break;
+    case "quickAddProductToCart": quickAddProductToCart(arg); break;
+    case "toggleWishlistItem": toggleWishlistItem(arg); break;
+    case "selectPdpColor": selectPdpColor(arg); break;
+    case "selectPdpVariant": selectPdpVariant(arg); break;
+    case "removeCartItem": removeCartItem(arg); break;
+    case "renderAccountOrderDetail": renderAccountOrderDetail(arg); break;
+    case "fulfillOrder": fulfillOrder(arg); break;
+    case "adminApproveProduct": adminApproveProduct(arg); break;
+    case "adminRejectProduct": adminRejectProduct(arg); break;
+    case "openAdminCategoryModal": openAdminCategoryModal(arg); break;
+  }
+});
+
+document.addEventListener("error", event => {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && img.hasAttribute("data-jikio-image-fallback")) {
+    img.removeAttribute("data-jikio-image-fallback");
+    img.src = "/assets/campaigns/campaign-sarees.jpg";
+  }
+}, true);
+
+// Mobile navigation keyboard and breakpoint handling.
+document.addEventListener('keydown', (event) => {
+  const drawer = document.getElementById('mobile-drawer');
+  if (event.key === 'Escape' && document.getElementById('catalog-toolbar')?.classList.contains('mobile-open')) {
+    toggleCatalogFilters(false);
+    document.getElementById('btn-toggle-filters')?.focus();
+  }
+  if (event.key !== 'Tab' || !drawer?.classList.contains('active')) return;
+  const items = Array.from(drawer.querySelectorAll('a[href],button:not([disabled]),input:not([disabled])')).filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (!drawer.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+    event.preventDefault(); (event.shiftKey ? last : first).focus();
+  }
+});
+window.addEventListener('resize', () => {
+  const toggle = document.getElementById('mobile-menu-toggle');
+  if (toggle && !toggle.getClientRects().length && document.getElementById('mobile-drawer')?.classList.contains('active')) toggleMobileNav(false);
+});

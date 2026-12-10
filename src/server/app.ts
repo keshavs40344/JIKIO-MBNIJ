@@ -1,3 +1,4 @@
+import { resolveTrustedProxies } from "../config/trusted-proxy.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
@@ -11,9 +12,9 @@ import {
   createRateLimiter,
   extractClientIp,
   hashIdentifierForRateLimit,
-  InMemoryRateLimitStore,
   IRateLimitStore,
 } from "../middleware/rate-limiter.js";
+import { createConfiguredRateLimitStore } from "../middleware/redis-rest-rate-limit-store.js";
 import {
   applySecurityHeadersMiddleware,
   createCorsAndOriginGuard,
@@ -85,7 +86,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   }
   const integrationManager = deps?.integrationManager || IntegrationManager.getInstance();
   const paytmProvider = deps?.paytmProvider || new PaytmPaymentProvider(integrationManager);
-  const rateLimitStore = deps?.rateLimitStore || new InMemoryRateLimitStore();
+  const rateLimitStore = deps?.rateLimitStore || createConfiguredRateLimitStore();
   const mfaGuard = deps?.mfaGuard || new MfaChallengeGuard({ maxFailures: 5, lockoutDurationMs: 15 * 60 * 1000 });
   const rateConfig = resolveRateLimitConfig(process.env);
 
@@ -192,6 +193,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   });
 
   const app = express();
+  app.set("trust proxy", resolveTrustedProxies());
+  app.disable("x-powered-by");
 
   // Security headers, request correlation, CORS/Origin protection, body limit & prototype pollution guard
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -237,7 +240,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       const decoded = tokenService.verifyAccessToken(token);
 
-      const sessionCheck = await sessionManager.validateSession(decoded.sessionId);
+      const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
       if (!sessionCheck.valid) {
         res.status(401).json({
           success: false,
@@ -247,6 +250,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      const currentUser = await repo.findUserById(decoded.userId);
+      if (!currentUser || !currentUser.isActive || currentUser.role !== decoded.role) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(401).json({
+          success: false,
+          error: { code: "SESSION_INVALID", message: "Account or permissions changed. Please sign in again." },
+          meta: { requestId: req.requestId },
+        });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
       req.user = decoded;
       next();
     } catch {
@@ -264,9 +278,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
         const decoded = tokenService.verifyAccessToken(authHeader.substring(7));
-        const sessionCheck = await sessionManager.validateSession(decoded.sessionId);
+        const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
         if (sessionCheck.valid) {
-          req.user = decoded;
+          const currentUser = await repo.findUserById(decoded.userId);
+          if (currentUser?.isActive && currentUser.role === decoded.role) {
+            _res.setHeader("Cache-Control", "no-store");
+            req.user = decoded;
+          }
         }
       } catch {
         // Guest mode continues
@@ -279,16 +297,31 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // HEALTH & DISCOVERY
   // --------------------------------------------------------------------------
   app.get("/api/v1/health", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
       status: "healthy",
       timestamp: new Date().toISOString(),
-      service: "vespera-atelier-api",
+      service: "jikio-api",
     });
   });
 
   app.get("/api/v1/ready", async (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
     const storageStatus = storageService.getStatus();
-    const dbReachable = typeof repo.ping === "function" ? await repo.ping() : true;
+    let dbReachable = typeof repo.ping !== "function";
+    if (typeof repo.ping === "function") {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        dbReachable = await Promise.race([
+          repo.ping(),
+          new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), 3000); }),
+        ]);
+      } catch {
+        dbReachable = false;
+      } finally {
+        if (timeout) clearTimeout(timeout);
+      }
+    }
     const ready = storageStatus.configured && dbReachable;
     res.status(ready ? 200 : 503).json({
       status: ready ? "ready" : "degraded",
@@ -404,7 +437,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
       const result = await repo.findProductBySlug(slug);
 
-      if (!result || result.product.moderationStatus !== ProductModerationStatus.APPROVED) {
+      if (!result || !result.product.isActive || result.product.moderationStatus !== ProductModerationStatus.APPROVED) {
         res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
         return;
       }
@@ -1028,7 +1061,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const idempotencyHeader = typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"].trim().slice(0, 128) : "";
+      if (items.some(item => !item || typeof item.variantId !== "string" || !item.variantId.trim() ||
+          !Number.isSafeInteger(item.quantity) || item.quantity <= 0)) {
+        res.status(400).json({ success: false, error: { message: "Invalid cart payload: each item requires a variant and positive integer quantity." } });
+        return;
+      }
+      const rawKey = req.headers["idempotency-key"];
+      if (rawKey !== undefined && (typeof rawKey !== "string" || !rawKey.trim() || rawKey.trim().length > 128)) {
+        res.status(400).json({ success: false, error: { message: "Invalid Idempotency-Key." } });
+        return;
+      }
+      const idempotencyHeader = typeof rawKey === "string" ? rawKey.trim() : "";
       const idempotencyKey = idempotencyHeader ? `${req.user!.userId}:${idempotencyHeader}` : "";
       if (idempotencyKey && checkoutIdempotencyCache.has(idempotencyKey)) {
         const cached = checkoutIdempotencyCache.get(idempotencyKey)!;
@@ -1044,6 +1087,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const isPaytm = paymentMethod === "PAYTM" || paymentMethod === "ONLINE_PAYTM";
+      if (isPaytm && process.env.NODE_ENV === "production") {
+        res.status(503).json({ success: false, error: { code: "PAYMENT_UNAVAILABLE", message: "Online payment is temporarily unavailable." } });
+        return;
+      }
       if (isPaytm && !paytmProvider.isConfigured()) {
         res.status(400).json({
           success: false,
@@ -1134,6 +1181,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/seller/onboard", authenticate, sellerOnboardLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT]);
       MassAssignmentGuard.assertNoPrivilegedFields(req.body);
       const sanitized = MassAssignmentGuard.sanitizeSellerOnboarding(req.body);
 
@@ -1193,7 +1241,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   async function resolveAuthorizedSellerIdForUser(user: AuthenticatedUser): Promise<string | null> {
     if (user.role === UserRole.SUPER_ADMIN) return null;
     const profile = await repo.findSellerProfileByUserId(user.userId);
-    return profile?.id || user.sellerId || null;
+    return profile?.id || null;
   }
 
   async function streamAuthorizedKycDocument(
@@ -1253,7 +1301,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
       const { documentType, base64Content, fileName, declaredMimeType } = req.body;
 
-      if (!base64Content || !fileName || !declaredMimeType || !documentType) {
+      if (typeof base64Content !== "string" || !base64Content || typeof fileName !== "string" || !fileName || typeof declaredMimeType !== "string" || !declaredMimeType || typeof documentType !== "string" || !documentType) {
         res.status(400).json({ success: false, error: { message: "Missing required document upload fields." } });
         return;
       }
@@ -1265,7 +1313,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       const buffer = Buffer.from(base64Content, "base64");
       const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
-      const sellerId = sellerProfile?.id || req.user!.sellerId || req.user!.userId;
+      if (!sellerProfile) {
+        res.status(403).json({ success: false, error: { code: "SELLER_PROFILE_REQUIRED", message: "Seller profile required before uploading documents." } });
+        return;
+      }
+      const sellerId = sellerProfile.id;
 
       const uploadResult = await storageService.uploadPrivateKycDocument(
         sellerId,
@@ -1816,8 +1868,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.assertApprovedSeller(req.user!);
       const variantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { availableStock } = req.body;
-      if (typeof availableStock !== "number" || availableStock < 0) {
-        res.status(400).json({ success: false, error: { message: "availableStock non-negative number is required." } });
+      if (typeof availableStock !== "number" || !Number.isSafeInteger(availableStock) || availableStock < 0) {
+        res.status(400).json({ success: false, error: { message: "availableStock non-negative integer is required." } });
         return;
       }
 
@@ -1887,6 +1939,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.assertApprovedSeller(req.user!);
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { reason } = req.body;
+      if (reason !== undefined && (typeof reason !== "string" || !reason.trim() || reason.length > 500)) {
+        res.status(400).json({ success: false, error: { message: "Cancellation reason must be a non-empty string of at most 500 characters." } });
+        return;
+      }
 
       const subOrder = await repo.findSubOrderById(subOrderId);
       if (!subOrder) {
@@ -1897,7 +1953,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
       OwnershipGuard.assertSellerOwnership({ ...req.user!, sellerId: callerSellerId }, subOrder.sellerId, "SubOrder");
 
-      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation");
+      if (subOrder.status === FulfilmentStatus.CANCELLED || subOrder.status === FulfilmentStatus.DELIVERED) {
+        res.status(409).json({ success: false, error: { code: "INVALID_ORDER_STATE", message: "Sub-order cannot be cancelled in its current state." } });
+        return;
+      }
+      const updated = await repo.cancelSubOrder(subOrderId, reason?.trim() || "Seller workshop cancellation");
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1906,10 +1966,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "FulfilmentSubOrder",
         targetId: subOrderId,
         clientIp: req.ip,
-        details: { reason, refundedAmount: updated.netSellerAmount },
+        details: { reason, netSellerAmount: updated.netSellerAmount },
       });
 
-      res.status(200).json({ success: true, message: "Sub-order cancelled and inventory/settlement ledger reconciled.", data: updated });
+      res.status(200).json({ success: true, message: "Sub-order cancelled. Customer payment refund is not confirmed by this operation.", data: updated });
     } catch (err) {
       next(err);
     }
@@ -2315,7 +2375,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const sellerId = Array.isArray(req.params.sellerId) ? req.params.sellerId[0] : req.params.sellerId;
       const { amount, bankReference } = req.body;
 
-      if (!amount || typeof amount !== "number" || amount <= 0 || !bankReference) {
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100)) || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001 || typeof bankReference !== "string" || !/^[A-Za-z0-9_-]{3,128}$/.test(bankReference.trim())) {
         res.status(400).json({ success: false, error: { message: "Positive payout amount and valid bankReference are required." } });
         return;
       }
@@ -2326,7 +2386,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const entry = await repo.disburseSellerPayout(sellerId, amount, req.user!.userId, bankReference);
+      const entry = await repo.disburseSellerPayout(sellerId, amount, req.user!.userId, bankReference.trim());
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -2338,7 +2398,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         details: { amount, bankReference, balanceAfter: entry.balanceAfter },
       });
 
-      res.status(200).json({ success: true, message: "Settlement payout disbursed and logged.", data: entry });
+      res.status(200).json({ success: true, message: "Manual payout ledger entry recorded. Bank transfer is not independently verified.", data: entry });
     } catch (err) {
       next(err);
     }
@@ -2380,26 +2440,27 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const payload = { ...req.query, ...req.body };
       const verification = await paytmProvider.verifyCallback(payload);
 
-      if (!verification.isValid || verification.status === OrderPaymentStatus.FAILED) {
-        const orderNum = verification.orderNumber;
-        if (orderNum && orderNum !== "UNKNOWN") {
-          await repo.failOrderPayment(orderNum, verification.failureReason || "Transaction failed");
-          await auditLogger.logSecurityEvent({
-            actorId: "system_paytm_callback",
-            actorRole: UserRole.CUSTOMER,
-            action: "PAYMENT_TRANSACTION_FAILED",
-            targetType: "CustomerOrder",
-            targetId: orderNum,
-            clientIp: req.ip,
-            details: { reason: verification.failureReason },
-          });
+      if (!verification.isValid) {
+        res.status(400).json({ success: false, error: { message: "Payment verification failed." } });
+        return;
+      }
+      // Authenticate the callback and its order details before changing payment state.
+      const order = await repo.findOrderByOrderNumber(verification.orderNumber);
+      if (!order || verification.currency !== "INR" ||
+          !Number.isFinite(verification.amount) ||
+          Math.round(verification.amount * 100) !== Math.round(Number(order.totalAmount) * 100)) {
+        res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+        return;
+      }
+      if (verification.status === OrderPaymentStatus.FAILED) {
+        if (order.paymentStatus !== OrderPaymentStatus.FAILED && order.paymentStatus !== OrderPaymentStatus.PAID) {
+          await repo.failOrderPayment(verification.orderNumber, verification.failureReason || "Verified Paytm payment failure.");
         }
-
-        res.status(400).json({
-          success: false,
-          error: { message: verification.failureReason || "Payment verification failed." },
-          data: { orderNumber: orderNum, status: OrderPaymentStatus.FAILED },
-        });
+        res.status(400).json({ success: false, data: { status: OrderPaymentStatus.FAILED } });
+        return;
+      }
+      if (verification.status !== OrderPaymentStatus.PAID) {
+        res.status(202).json({ success: true, data: { status: verification.status } });
         return;
       }
 
@@ -2456,14 +2517,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       if (result.orderNumber && result.status === OrderPaymentStatus.PAID) {
         const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        if (existingOrder) {
-          await repo.confirmOrderPayment(result.orderNumber, result.transactionReference || "WEBHOOK_TXN", "paytm", req.body);
+        const amount = Number(req.body.TXNAMOUNT ?? req.body.amount);
+        if (!existingOrder || !result.transactionReference || req.body.CURRENCY !== "INR" ||
+            !Number.isFinite(amount) || Math.round(amount * 100) !== Math.round(Number(existingOrder.totalAmount) * 100)) {
+          res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+          return;
         }
-      } else if (result.orderNumber && result.status === OrderPaymentStatus.FAILED) {
-        const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        if (existingOrder) {
-          await repo.failOrderPayment(result.orderNumber, "Failed via webhook");
-        }
+        await repo.confirmOrderPayment(result.orderNumber, result.transactionReference, "paytm", req.body);
       }
 
       res.status(200).json({ success: true, message: result.message });
@@ -2676,17 +2736,20 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // Serves index.html for all non-API GET requests so client routing works directly
   // --------------------------------------------------------------------------
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== "GET") {
-      return next();
-    }
-
-    // If it's an API route that was not matched, pass to 404 handler
-    if (req.path.startsWith("/api/")) {
+    // Unmatched API requests must return JSON for every HTTP method.
+    if (/^\/api(?:\/|$)/i.test(req.path)) {
+      res.setHeader("Cache-Control", "no-store");
       res.status(404).json({
         success: false,
-        error: { code: "NOT_FOUND", message: `API endpoint ${req.method} ${req.path} not found.` },
+        error: { code: "NOT_FOUND", message: "API endpoint not found." },
         meta: { requestId: req.requestId },
       });
+      return;
+    }
+
+    if (req.method !== "GET") return next();
+    if (path.extname(req.path)) {
+      res.status(404).type("text/plain").send("Not found.");
       return;
     }
 
@@ -2700,7 +2763,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CENTRALIZED ERROR HANDLER (NO STACK TRACE LEAKAGE)
   // --------------------------------------------------------------------------
-  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    if (!(err instanceof Error)) err = new Error("Unknown server error");
     let statusCode = 500;
     let code = "INTERNAL_SERVER_ERROR";
     let message = "An internal server error occurred.";
@@ -2724,7 +2789,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } else if (
       err.message &&
       (err.message.includes("Checkout failed") ||
-        err.message.includes("constraint") ||
         err.message.includes("Invalid price") ||
         err.message.includes("Selling price") ||
         err.message.includes("cost price") ||
@@ -2747,6 +2811,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       message = err.message;
     }
 
+    if (!Number.isInteger(statusCode) || statusCode < 400 || statusCode > 599) statusCode = 500;
+    if (statusCode >= 500) {
+      code = "INTERNAL_SERVER_ERROR";
+      message = "An internal server error occurred.";
+    }
+    res.setHeader("Cache-Control", "no-store");
     res.status(statusCode).json({
       success: false,
       error: { code, message },

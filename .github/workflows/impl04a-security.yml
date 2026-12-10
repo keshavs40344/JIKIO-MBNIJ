@@ -1,0 +1,76 @@
+name: Marketplace security and regression
+on:
+  pull_request:
+  push:
+    branches: [main, feat/impl-04a-security-hardening]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: SyntheticCiPass9xKm
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx puppeteer browsers install chrome
+      - run: npx prisma validate
+        env:
+          DATABASE_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
+          DIRECT_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
+      - run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
+          DIRECT_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - run: npx vitest run --fileParallelism=false
+        env:
+          TEST_DATABASE_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=disable
+          TEST_DIRECT_DATABASE_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=disable
+      - name: Standalone server smoke test
+        env:
+          NODE_ENV: development
+          ENABLE_DEMO_SEED: "false"
+          PORT: "38081"
+        run: |
+          set -euo pipefail
+          node dist/src/index.js > /tmp/jikio-smoke.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:38081/api/v1/health > /tmp/jikio-health.json; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          node -e 'const h=require("/tmp/jikio-health.json"); if(h.status!=="healthy" || h.service!=="jikio-api") process.exit(1)'
+          curl -fsS http://127.0.0.1:38081/api/v1/ready
+          curl -fsS http://127.0.0.1:38081/ > /tmp/jikio-index.html
+          curl -fsS http://127.0.0.1:38081/app.js > /dev/null
+          curl -fsS http://127.0.0.1:38081/static-actions.js > /dev/null
+          kill -TERM "$pid"
+          wait "$pid"
+          trap - EXIT

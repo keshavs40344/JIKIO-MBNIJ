@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ICM Madhubani — Authentic handspun Bhagalpuri silks, master Mithila handpainted sarees, bridal lehengas, and royal bespoke menswear direct from artisanal looms.">
-  <title>ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture</title>
+  <meta name="description" content="JIKIO marketplace — discover fashion, collections and independent stores.">
+  <title>JIKIO | Fashion &amp; Independent Stores</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
 </head>
@@ -14,14 +14,14 @@
   <div class="utility-strip desktop-only">
     <div class="utility-container">
       <div class="utility-left">
-        <span>Handcrafted Indian Luxury Marketplace • Direct Master Artisan Looms</span>
+        <span>Discover fashion and independent stores</span>
       </div>
       <div class="utility-right">
         <a href="/brands" class="utility-link">Artisan Guilds (<span class="guilds-live-count">3</span>)</a>
         <span class="utility-dot">•</span>
         <a href="/account/orders" class="utility-link">Track Order</a>
         <span class="utility-dot">•</span>
-        <a href="/seller/onboarding" class="utility-link">Artisan Guild Application</a>
+        <a href="/seller/onboarding" class="utility-link">Become a seller</a>
       </div>
     </div>
   </div>
@@ -29,21 +29,21 @@
   <!-- Admin/Seller Top Notice Bar (Shown only when in internal portal view) -->
   <div id="internal-portal-notice" class="admin-banner-notice" style="display: none;">
     <span id="portal-notice-text">Internal Portal Active</span>
-    <button class="btn btn-outline-white btn-sm" onclick="navigateTo('/')">Return to Storefront</button>
+    <button class="btn btn-outline-white btn-sm" data-jikio-action="a0">Return to Storefront</button>
   </div>
 
   <!-- Main Unified Site Header (Sticky, 76px Desktop, 52px Mobile) -->
   <header class="site-header" id="site-header" role="banner">
     <div class="header-main-row">
       <!-- Mobile Menu Button (Mobile only, 48x48 tap target) -->
-      <button class="mobile-menu-toggle mobile-only" id="mobile-menu-toggle" onclick="toggleMobileNav(true)" aria-label="Open Navigation Menu" aria-expanded="false" aria-controls="mobile-drawer">
+      <button class="mobile-menu-toggle mobile-only" id="mobile-menu-toggle" data-jikio-action="a1" aria-label="Open Navigation Menu" aria-expanded="false" aria-controls="mobile-drawer">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
       </button>
 
       <!-- Brand Logo Wordmark -->
-      <a href="/" class="brand-link" aria-label="ICM Madhubani Marketplace Homepage">
-        <span class="brand-main">ICM MADHUBANI</span>
-        <span class="brand-sub desktop-only">Craft &amp; Royal Couture</span>
+      <a href="/" class="brand-link" aria-label="JIKIO Marketplace Homepage">
+        <span class="brand-main">JIKIO</span>
+        <span class="brand-sub desktop-only">Independent stores</span>
       </a>
 
       <!-- Desktop Primary Department Navigation (with accessible mega-menus) -->
@@ -195,7 +195,7 @@
       <!-- Header Action Icons Cluster -->
       <div class="header-right-actions">
         <!-- Search Trigger Icon Button -->
-        <button type="button" class="action-btn search-trigger-btn" id="header-search-trigger" onclick="openSearchOverlay()" aria-label="Search Marketplace Catalog" title="Search">
+        <button type="button" class="action-btn search-trigger-btn" id="header-search-trigger" data-jikio-action="a2" aria-label="Search Marketplace Catalog" title="Search">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
           <span class="action-text desktop-only">Search</span>
         </button>
@@ -226,17 +226,17 @@
 
   <!-- Search Overlay (Accessible, Debounced Live Product Suggestions, Curated Searches) -->
   <div class="search-overlay" id="search-overlay" role="dialog" aria-modal="true" aria-label="Marketplace Product Search">
-    <div class="search-overlay-backdrop" onclick="closeSearchOverlay()"></div>
+    <div class="search-overlay-backdrop" data-jikio-action="a3"></div>
     <div class="search-overlay-container">
       <div class="search-overlay-header">
-        <form class="search-overlay-form" onsubmit="handleOverlaySearchSubmit(event)">
+        <form class="search-overlay-form" data-jikio-event-submit="b0">
           <div class="search-input-wrap">
             <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <input type="search" id="search-overlay-input" placeholder="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds..." aria-label="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds" autocomplete="off" oninput="handleSearchOverlayInput(event)">
+            <input type="search" id="search-overlay-input" placeholder="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds..." aria-label="Search sarees, bandhgalas, bridal lehengas, mojaris, guilds" autocomplete="off" data-jikio-event-input="b1">
             <button type="submit" class="search-overlay-submit-btn desktop-only">Search</button>
           </div>
         </form>
-        <button type="button" class="search-overlay-close-btn" id="search-overlay-close" onclick="closeSearchOverlay()" aria-label="Close Search (Escape)">✕</button>
+        <button type="button" class="search-overlay-close-btn" id="search-overlay-close" data-jikio-action="a3" aria-label="Close Search (Escape)">✕</button>
       </div>
 
       <div class="search-overlay-body">
@@ -244,13 +244,13 @@
         <div class="search-curated-block" id="search-curated-block">
           <span class="search-curated-title">Curated Artisan Searches</span>
           <div class="search-curated-pills">
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Tussar Silk')">Tussar Silk</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Katan Silk')">Katan Silk</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Bridal Lehenga')">Bridal Lehenga</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Bandhgala')">Royal Bandhgala</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Zardozi')">Zardozi Mojaris</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Silk Stole')">Mithila Stoles</button>
-            <button type="button" class="curated-pill" onclick="selectCuratedSearch('Chanderi')">Chanderi Angrakhas</button>
+            <button type="button" class="curated-pill" data-jikio-action="a4">Tussar Silk</button>
+            <button type="button" class="curated-pill" data-jikio-action="a5">Katan Silk</button>
+            <button type="button" class="curated-pill" data-jikio-action="a6">Bridal Lehenga</button>
+            <button type="button" class="curated-pill" data-jikio-action="a7">Royal Bandhgala</button>
+            <button type="button" class="curated-pill" data-jikio-action="a8">Zardozi Mojaris</button>
+            <button type="button" class="curated-pill" data-jikio-action="a9">Mithila Stoles</button>
+            <button type="button" class="curated-pill" data-jikio-action="a10">Chanderi Angrakhas</button>
           </div>
         </div>
 
@@ -261,19 +261,19 @@
   </div>
 
   <!-- Mobile Navigation Drawer & Backdrop (Accessible, Scroll-Locked, Focus-Trapped) -->
-  <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop" onclick="toggleMobileNav(false)"></div>
+  <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop" data-jikio-action="a11"></div>
   <aside class="mobile-drawer" id="mobile-drawer" role="dialog" aria-modal="true" aria-label="Mobile Navigation Menu">
     <div class="mobile-drawer-header">
       <div class="drawer-brand">
         <span class="brand-main">ICM MADHUBANI</span>
         <span class="brand-sub">Craft &amp; Royal Couture</span>
       </div>
-      <button type="button" class="btn-close-drawer" id="btn-close-drawer" onclick="toggleMobileNav(false)" aria-label="Close Navigation Menu (Escape)">✕</button>
+      <button type="button" class="btn-close-drawer" id="btn-close-drawer" data-jikio-action="a11" aria-label="Close Navigation Menu (Escape)">✕</button>
     </div>
 
     <!-- Mobile Drawer Search Bar -->
     <div class="drawer-search-bar">
-      <button type="button" class="drawer-search-trigger" onclick="openSearchOverlayFromDrawer()">
+      <button type="button" class="drawer-search-trigger" data-jikio-action="a12">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         <span>Search marketplace creations...</span>
       </button>
@@ -286,72 +286,72 @@
         <div class="drawer-accordion-group">
           <!-- Women Accordion -->
           <div class="drawer-accordion-item" id="drawer-acc-women">
-            <button type="button" class="drawer-accordion-btn drawer-accordion-header" onclick="toggleDrawerAccordion('drawer-acc-women')" aria-expanded="false">
+            <button type="button" class="drawer-accordion-btn drawer-accordion-header" data-jikio-action="a13" aria-expanded="false">
               <span>Women's Couture</span>
               <svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 1l4 4 4-4"></path></svg>
             </button>
             <div class="drawer-accordion-content">
-              <a href="/women" onclick="toggleMobileNav(false)">All Women's Couture</a>
-              <a href="/category/cat_ethnic" onclick="toggleMobileNav(false)">Sarees &amp; Handlooms (<span class="count-cat_ethnic">2</span>)</a>
-              <a href="/category/cat_women" onclick="toggleMobileNav(false)">Angrakhas &amp; Separates (<span class="count-cat_women">1</span>)</a>
-              <a href="/category/cat_wedding" onclick="toggleMobileNav(false)">Bridal Lehengas (<span class="count-cat_wedding">1</span>)</a>
-              <a href="/category/cat_accessories" onclick="toggleMobileNav(false)">Handpainted Stoles (<span class="count-cat_accessories">1</span>)</a>
+              <a href="/women" data-jikio-action="a11">All Women's Couture</a>
+              <a href="/category/cat_ethnic" data-jikio-action="a11">Sarees &amp; Handlooms (<span class="count-cat_ethnic">2</span>)</a>
+              <a href="/category/cat_women" data-jikio-action="a11">Angrakhas &amp; Separates (<span class="count-cat_women">1</span>)</a>
+              <a href="/category/cat_wedding" data-jikio-action="a11">Bridal Lehengas (<span class="count-cat_wedding">1</span>)</a>
+              <a href="/category/cat_accessories" data-jikio-action="a11">Handpainted Stoles (<span class="count-cat_accessories">1</span>)</a>
             </div>
           </div>
 
           <!-- Men Accordion -->
           <div class="drawer-accordion-item" id="drawer-acc-men">
-            <button type="button" class="drawer-accordion-btn drawer-accordion-header" onclick="toggleDrawerAccordion('drawer-acc-men')" aria-expanded="false">
+            <button type="button" class="drawer-accordion-btn drawer-accordion-header" data-jikio-action="a14" aria-expanded="false">
               <span>Men's Bespoke Couture</span>
               <svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 1l4 4 4-4"></path></svg>
             </button>
             <div class="drawer-accordion-content">
-              <a href="/men" onclick="toggleMobileNav(false)">All Men's Couture</a>
-              <a href="/category/cat_men" onclick="toggleMobileNav(false)">Royal Bandhgalas (<span class="count-cat_men">1</span>)</a>
-              <a href="/category/cat_footwear" onclick="toggleMobileNav(false)">Zardozi Mojaris (<span class="count-cat_footwear">1</span>)</a>
+              <a href="/men" data-jikio-action="a11">All Men's Couture</a>
+              <a href="/category/cat_men" data-jikio-action="a11">Royal Bandhgalas (<span class="count-cat_men">1</span>)</a>
+              <a href="/category/cat_footwear" data-jikio-action="a11">Zardozi Mojaris (<span class="count-cat_footwear">1</span>)</a>
             </div>
           </div>
 
           <!-- Bridal Accordion -->
           <div class="drawer-accordion-item" id="drawer-acc-bridal">
-            <button type="button" class="drawer-accordion-btn drawer-accordion-header" onclick="toggleDrawerAccordion('drawer-acc-bridal')" aria-expanded="false">
+            <button type="button" class="drawer-accordion-btn drawer-accordion-header" data-jikio-action="a15" aria-expanded="false">
               <span>Bridal &amp; Festive Heirlooms</span>
               <svg class="chevron" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 1l4 4 4-4"></path></svg>
             </button>
             <div class="drawer-accordion-content">
-              <a href="/occasion/wedding" onclick="toggleMobileNav(false)">The Royal Wedding Edit</a>
-              <a href="/category/cat_wedding" onclick="toggleMobileNav(false)">Mulberry Silk Lehengas (<span class="count-cat_wedding">1</span>)</a>
-              <a href="/category/cat_royal_jewelry" onclick="toggleMobileNav(false)">Imperial Jadau &amp; Polki (<span class="count-cat_royal_jewelry">1</span>)</a>
+              <a href="/occasion/wedding" data-jikio-action="a11">The Royal Wedding Edit</a>
+              <a href="/category/cat_wedding" data-jikio-action="a11">Mulberry Silk Lehengas (<span class="count-cat_wedding">1</span>)</a>
+              <a href="/category/cat_royal_jewelry" data-jikio-action="a11">Imperial Jadau &amp; Polki (<span class="count-cat_royal_jewelry">1</span>)</a>
             </div>
           </div>
 
           <!-- Direct Category Links -->
-          <a href="/category/cat_ethnic" class="drawer-direct-link" onclick="toggleMobileNav(false)">
+          <a href="/category/cat_ethnic" class="drawer-direct-link" data-jikio-action="a11">
             <span>Sarees &amp; Handlooms</span>
             <span class="drawer-badge count-cat_ethnic">2</span>
           </a>
-          <a href="/category/cat_footwear" class="drawer-direct-link" onclick="toggleMobileNav(false)">
+          <a href="/category/cat_footwear" class="drawer-direct-link" data-jikio-action="a11">
             <span>Footwear &amp; Mojaris</span>
             <span class="drawer-badge count-cat_footwear">1</span>
           </a>
-          <a href="/category/cat_accessories" class="drawer-direct-link" onclick="toggleMobileNav(false)">
+          <a href="/category/cat_accessories" class="drawer-direct-link" data-jikio-action="a11">
             <span>Bags &amp; Accessories</span>
             <span class="drawer-badge count-cat_accessories">1</span>
           </a>
-          <a href="/category/cat_royal_jewelry" class="drawer-direct-link" onclick="toggleMobileNav(false)">
+          <a href="/category/cat_royal_jewelry" class="drawer-direct-link" data-jikio-action="a11">
             <span>Imperial Jewelry &amp; Heirlooms</span>
             <span class="drawer-badge count-cat_royal_jewelry">1</span>
           </a>
           <!-- Kids' clothing: truthful (0) count -->
-          <a href="/kids" class="drawer-direct-link" onclick="toggleMobileNav(false)">
+          <a href="/kids" class="drawer-direct-link" data-jikio-action="a11">
             <span>Kids' Festive Clothing</span>
             <span class="drawer-badge-upcoming">Upcoming (0)</span>
           </a>
-          <a href="/brands" class="drawer-direct-link" onclick="toggleMobileNav(false)">
+          <a href="/brands" class="drawer-direct-link" data-jikio-action="a11">
             <span>Curated Master Guilds</span>
             <span class="drawer-badge">3 Guilds</span>
           </a>
-          <a href="/atelier" class="drawer-direct-link highlight-atelier" onclick="toggleMobileNav(false)">
+          <a href="/atelier" class="drawer-direct-link highlight-atelier" data-jikio-action="a11">
             <span>The Virtual Mithila Atelier ✨</span>
           </a>
         </div>
@@ -361,11 +361,11 @@
       <div class="drawer-nav-section">
         <span class="drawer-section-title">Patron Services</span>
         <div class="drawer-links-stack">
-          <a href="/account" onclick="toggleMobileNav(false)">Patron Profile &amp; Dashboard</a>
-          <a href="/account/orders" onclick="toggleMobileNav(false)">Track Orders &amp; History</a>
-          <a href="/account/returns" onclick="toggleMobileNav(false)">Artisanal Exchanges &amp; Returns</a>
-          <a href="/wishlist" onclick="toggleMobileNav(false)">Saved Wishlist</a>
-          <a href="/cart" onclick="toggleMobileNav(false)">Shopping Bag</a>
+          <a href="/account" data-jikio-action="a11">Patron Profile &amp; Dashboard</a>
+          <a href="/account/orders" data-jikio-action="a11">Track Orders &amp; History</a>
+          <a href="/account/returns" data-jikio-action="a11">Artisanal Exchanges &amp; Returns</a>
+          <a href="/wishlist" data-jikio-action="a11">Saved Wishlist</a>
+          <a href="/cart" data-jikio-action="a11">Shopping Bag</a>
         </div>
       </div>
 
@@ -374,15 +374,15 @@
         <span class="drawer-section-title">Artisan Partner Portal</span>
         <p class="drawer-partner-desc">For master weaving clusters and regional craft guilds</p>
         <div class="drawer-links-stack">
-          <a href="/seller/onboarding" class="drawer-partner-link" onclick="toggleMobileNav(false)">Apply as Verified Artisan Guild →</a>
-          <a href="/seller/catalogue" class="drawer-subtle-link" onclick="toggleMobileNav(false)">Seller Atelier Workspace</a>
+          <a href="/seller/onboarding" class="drawer-partner-link" data-jikio-action="a11">Apply as Verified Artisan Guild →</a>
+          <a href="/seller/catalogue" class="drawer-subtle-link" data-jikio-action="a11">Seller Atelier Workspace</a>
         </div>
       </div>
 
       <!-- Section D: Platform Governance (Admin only - hidden from public customers, revealed only when authenticated) -->
       <div class="drawer-nav-section drawer-admin-section" id="drawer-admin-section" style="display: none;">
         <span class="drawer-section-title">Platform Governance</span>
-        <a href="/admin" class="drawer-subtle-link" onclick="toggleMobileNav(false)">Owner Administration Console →</a>
+        <a href="/admin" class="drawer-subtle-link" data-jikio-action="a11">Owner Administration Console →</a>
       </div>
     </div>
   </aside>
@@ -411,25 +411,21 @@
             <div class="campaign-slide__container">
               <div class="campaign-slide__content">
                 <span class="campaign-slide__eyebrow">
-                  <span class="eyebrow-pulsing-dot"></span>THE SIGNATURE HANDLOOM COLLECTION
+                  THE HANDLOOM EDIT
                   <span class="ad-placement-tag desktop-only" id="ad-hero-tag" style="display: none;">Curated Partner</span>
                 </span>
                 <h1 class="campaign-slide__title">
-                  Pure Handspun Silks.<br>
-                  <span class="gold-accent-text">Authentic Mithila Artistry.</span>
+                  Discover Indian<br>
+                  <span class="gold-accent-text">handloom fashion.</span>
                 </h1>
                 <p class="campaign-slide__description">
-                  Intricate Kadhwa weaves, pure Tussar silks, and master artisan craftsmanship direct from Madhubani.
+                  Explore sarees, textiles and traditional silhouettes.
                 </p>
                 <div class="campaign-slide__actions">
                   <a href="/category/cat_ethnic" class="btn btn-campaign-primary">Explore Handlooms</a>
                   <a href="/shop" class="btn btn-campaign-secondary">All Collections</a>
                 </div>
-                <div class="campaign-slide__meta">
-                  <span class="slide-meta-badge">Curated Artisan Ateliers</span>
-                  <span class="slide-meta-badge">Pure Handspun Silks</span>
-                  <span class="slide-meta-badge">Direct Master Guild Looms</span>
-                </div>
+                
               </div>
             </div>
           </div>
@@ -443,24 +439,20 @@
             <div class="campaign-slide__container">
               <div class="campaign-slide__content">
                 <span class="campaign-slide__eyebrow">
-                  <span class="eyebrow-pulsing-dot"></span>BRIDAL &amp; OCCASIONWEAR 2026
+                  BRIDAL &amp; OCCASIONWEAR 2026
                 </span>
                 <h2 class="campaign-slide__title">
-                  Opulent Heritage.<br>
-                  <span class="gold-accent-text">Timeless Grandeur.</span>
+                  Dress for<br>
+                  <span class="gold-accent-text">the occasion.</span>
                 </h2>
                 <p class="campaign-slide__description">
-                  Exquisite Mulberry silks, antique silver marodi embroidery, and heirloom bridal ensembles for momentous celebrations.
+                  Explore bridal and festive collections.
                 </p>
                 <div class="campaign-slide__actions">
                   <a href="/occasion/wedding" class="btn btn-campaign-primary">Shop Bridal &amp; Festive</a>
-                  <a href="/shop" class="btn btn-campaign-secondary">Wedding Atelier</a>
+                  <a href="/shop" class="btn btn-campaign-secondary">All Collections</a>
                 </div>
-                <div class="campaign-slide__meta">
-                  <span class="slide-meta-badge">✓ Sixteen-Kali Cuts</span>
-                  <span class="slide-meta-badge">✓ Pure Mulberry Silk</span>
-                  <span class="slide-meta-badge">✓ Heirloom Marodi Embroidery</span>
-                </div>
+                
               </div>
             </div>
           </div>
@@ -474,24 +466,20 @@
             <div class="campaign-slide__container">
               <div class="campaign-slide__content">
                 <span class="campaign-slide__eyebrow">
-                  <span class="eyebrow-pulsing-dot"></span>ROYAL HERITAGE MENSWEAR
+                  ROYAL HERITAGE MENSWEAR
                 </span>
                 <h2 class="campaign-slide__title">
-                  Bespoke Bandhgalas.<br>
-                  <span class="gold-accent-text">Sovereign Distinction.</span>
+                  A new look<br>
+                  <span class="gold-accent-text">for celebrations.</span>
                 </h2>
                 <p class="campaign-slide__description">
-                  Architectural silhouettes in pure raw Tussar silk, antique bullion collars, and understated aristocratic tailoring.
+                  Discover traditional menswear and occasion dressing.
                 </p>
                 <div class="campaign-slide__actions">
                   <a href="/category/cat_men" class="btn btn-campaign-primary">Explore Menswear</a>
-                  <a href="/shop" class="btn btn-campaign-secondary">Bespoke Tailoring</a>
+                  <a href="/shop" class="btn btn-campaign-secondary">All Collections</a>
                 </div>
-                <div class="campaign-slide__meta">
-                  <span class="slide-meta-badge">✓ Handcrafted Jodhpur Cuts</span>
-                  <span class="slide-meta-badge">✓ Wild Raw Tussar Silk</span>
-                  <span class="slide-meta-badge">✓ Antique Bullion Collars</span>
-                </div>
+                
               </div>
             </div>
           </div>
@@ -514,7 +502,7 @@
           <button class="carousel-dot" data-slide-to="1" role="tab" aria-selected="false" aria-label="Slide 2: Bridal &amp; Festive"></button>
           <button class="carousel-dot" data-slide-to="2" role="tab" aria-selected="false" aria-label="Slide 3: Royal Menswear"></button>
         </div>
-        <button class="carousel-play-pause-btn" id="carousel-play-pause-btn" type="button" onclick="toggleCarouselPause()" aria-label="Pause automatic slide rotation" title="Pause automatic rotation">
+        <button class="carousel-play-pause-btn" id="carousel-play-pause-btn" type="button" data-jikio-action="a16" aria-label="Pause automatic slide rotation" title="Pause automatic rotation">
           <svg class="icon-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
           <svg class="icon-play" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
         </button>
@@ -531,13 +519,13 @@
          ======================================================================== -->
     <div class="hero-trust-bar" id="hero-trust-bar">
       <div class="hero-trust-container">
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Authentic Handspun Pure Silks</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Explore Handlooms</div>
         <div class="hero-trust-sep">•</div>
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Direct Master Weaver Looms</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Independent Stores</div>
         <div class="hero-trust-sep">•</div>
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Carefully Packaged for Dispatch</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Discover Collections</div>
         <div class="hero-trust-sep">•</div>
-        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Direct Independent Store Settlements</div>
+        <div class="hero-trust-item"><span class="hero-trust-icon">✦</span> Track Your Orders</div>
       </div>
     </div>
 
@@ -593,11 +581,11 @@
       <!-- Refined Shopping Category Navigation Toolbar + Practical Sort -->
       <div class="discovery-toolbar-container">
         <div class="discovery-tabs-scroll" role="tablist" id="homepage-category-tabs-strip">
-          <button class="discovery-tab active" role="tab" aria-selected="true" tabindex="0" onclick="filterHomepageCatalog('all', this)">All Products</button>
+          <button class="discovery-tab active" role="tab" aria-selected="true" tabindex="0" data-jikio-event-click="b2">All Products</button>
         </div>
         <div class="discovery-sort-wrap desktop-only">
           <label for="homepage-sort-select" class="discovery-sort-label">Sort By:</label>
-          <select id="homepage-sort-select" class="discovery-sort-select" onchange="sortHomepageCatalog(this.value)" aria-label="Sort products">
+          <select id="homepage-sort-select" class="discovery-sort-select" data-jikio-event-change="b3" aria-label="Sort products">
             <option value="featured">Featured Curations</option>
             <option value="price-asc">Price: Low to High</option>
             <option value="price-desc">Price: High to Low</option>
@@ -747,7 +735,7 @@
           <span class="section-badge">Your Browsing History</span>
           <h2 class="section-title">Recently Viewed</h2>
         </div>
-        <button type="button" class="btn-link-gold desktop-only" onclick="clearRecentlyViewed()" style="background: none; border: none; cursor: pointer;">Clear History</button>
+        <button type="button" class="btn-link-gold desktop-only" data-jikio-action="a17" style="background: none; border: none; cursor: pointer;">Clear History</button>
       </div>
       <div class="product-cards-grid product-grid" id="recently-viewed-grid"></div>
     </section>
@@ -791,7 +779,7 @@
 
             <!-- Mobile Filter Toggle Bar -->
       <div class="mobile-filter-bar mobile-only">
-        <button type="button" class="btn-mobile-filter-toggle" id="btn-toggle-filters" onclick="toggleCatalogFilters()" aria-expanded="false" aria-controls="catalog-toolbar">
+        <button type="button" class="btn-mobile-filter-toggle" id="btn-toggle-filters" data-jikio-action="a18" aria-expanded="false" aria-controls="catalog-toolbar">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
           <span>Filters &amp; Sort</span>
           <span class="active-filter-badge-count" id="mobile-filter-count" style="display: none;">0</span>
@@ -805,7 +793,7 @@
           <!-- Category Filter -->
           <div class="filter-pill-select">
             <label for="filter-category">Category:</label>
-            <select id="filter-category" onchange="onFilterChange()">
+            <select id="filter-category" data-jikio-event-change="b4">
               <option value="">All Categories</option>
               <option value="cat_ethnic">Ethnic Wear & Sarees</option>
               <option value="cat_wedding">Wedding & Festive</option>
@@ -820,7 +808,7 @@
           <!-- Occasion Filter -->
           <div class="filter-pill-select">
             <label for="filter-occasion">Occasion:</label>
-            <select id="filter-occasion" onchange="onFilterChange()">
+            <select id="filter-occasion" data-jikio-event-change="b4">
               <option value="">All Occasions</option>
               <option value="Festive">Festive</option>
               <option value="Wedding">Wedding</option>
@@ -831,7 +819,7 @@
           <!-- Fabric Filter -->
           <div class="filter-pill-select">
             <label for="filter-fabric">Fabric:</label>
-            <select id="filter-fabric" onchange="onFilterChange()">
+            <select id="filter-fabric" data-jikio-event-change="b4">
               <option value="">All Fabrics</option>
               <option value="Tussar Silk">Tussar Silk</option>
               <option value="Pure Silk">Pure Silk</option>
@@ -843,7 +831,7 @@
           <!-- Price Range Filter -->
           <div class="filter-pill-select">
             <label for="filter-price">Price:</label>
-            <select id="filter-price" onchange="onFilterChange()">
+            <select id="filter-price" data-jikio-event-change="b4">
               <option value="">All Prices</option>
               <option value="under_5000">Under ₹5,000</option>
               <option value="5000_15000">₹5,000 – ₹15,000</option>
@@ -857,7 +845,7 @@
           <!-- Sort Selector -->
           <div class="filter-pill-select">
             <label for="filter-sort">Sort:</label>
-            <select id="filter-sort" onchange="onFilterChange()">
+            <select id="filter-sort" data-jikio-event-change="b4">
               <option value="">Featured Heirlooms</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>
@@ -871,7 +859,7 @@
       <div class="active-filters-row" id="active-filters-container" style="display: none;">
         <span class="active-filters-label">Active Filters:</span>
         <div class="chips-wrap" id="active-filter-chips"></div>
-        <button class="btn-clear-filters" onclick="clearAllFilters()">Clear All</button>
+        <button class="btn-clear-filters" data-jikio-action="a19">Clear All</button>
       </div>
 
       <!-- Product Cards Grid -->
@@ -884,7 +872,7 @@
         <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--color-zari-gold)" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         <h3>No Garments Found</h3>
         <p>No artisanal garments match the selected criteria. Try adjusting or clearing your filters.</p>
-        <button class="btn btn-gold" onclick="clearAllFilters()">Reset All Filters</button>
+        <button class="btn btn-gold" data-jikio-action="a19">Reset All Filters</button>
       </div>
     </div>
     <div id="footer-shop-container"></div>
@@ -942,7 +930,7 @@
           <div class="pdp-option-section">
             <div class="size-header-row">
               <label class="option-label">Size: <span class="selected-val" id="pdp-selected-size">-</span></label>
-              <button type="button" class="size-guide-btn" id="pdp-size-guide-btn" onclick="openSizeGuideModal()">Size Guide</button>
+              <button type="button" class="size-guide-btn" id="pdp-size-guide-btn" data-jikio-action="a20">Size Guide</button>
             </div>
             <div class="size-pills-row" id="pdp-size-pills"></div>
           </div>
@@ -956,18 +944,18 @@
           <!-- Quantity & Purchase Actions -->
           <div class="pdp-cta-actions">
             <div class="pdp-quantity-stepper">
-              <button onclick="decrementPdpQty()" aria-label="Decrease quantity">−</button>
+              <button data-jikio-action="a21" aria-label="Decrease quantity">−</button>
               <span id="pdp-qty-val">1</span>
-              <button onclick="incrementPdpQty()" aria-label="Increase quantity">+</button>
+              <button data-jikio-action="a22" aria-label="Increase quantity">+</button>
             </div>
-            <button class="btn btn-gold btn-lg flex-1" id="pdp-btn-add-bag" onclick="handlePdpAddToBag()">
+            <button class="btn btn-gold btn-lg flex-1" id="pdp-btn-add-bag" data-jikio-action="a23">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line></svg>
               Add To Bag
             </button>
-            <button class="btn btn-outline-white btn-lg" id="pdp-btn-buy-now" onclick="handlePdpBuyNow()">
+            <button class="btn btn-outline-white btn-lg" id="pdp-btn-buy-now" data-jikio-action="a24">
               Buy Now
             </button>
-            <button class="btn-wishlist-pdp" id="pdp-btn-wishlist" onclick="handlePdpWishlistToggle()" aria-label="Save to Wishlist">
+            <button class="btn-wishlist-pdp" id="pdp-btn-wishlist" data-jikio-action="a25" aria-label="Save to Wishlist">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
             </button>
           </div>
@@ -1107,8 +1095,8 @@
       </div>
 
       <div class="search-box-large">
-        <input type="search" id="search-page-input" placeholder="Search by craft, silk, occasion, or motif..." onkeydown="if(event.key==='Enter') executeSearchPage()">
-        <button class="btn btn-gold" onclick="executeSearchPage()">Search Archives</button>
+        <input type="search" id="search-page-input" placeholder="Search by craft, silk, occasion, or motif..." data-jikio-event-keydown="b5">
+        <button class="btn btn-gold" data-jikio-action="a26">Search Archives</button>
       </div>
 
       <div class="product-cards-grid" id="search-products-grid" style="margin-top: 32px;"></div>
@@ -1244,7 +1232,7 @@
         <!-- Left: Shipping Address & Payment Selection -->
         <div class="checkout-form-col">
           <div id="checkout-auth-banner" class="checkout-auth-banner"></div>
-          <form id="checkout-form" onsubmit="submitPatronOrder(event)">
+          <form id="checkout-form" data-jikio-event-submit="b6">
             <div class="checkout-section-block">
               <h3 class="checkout-section-title">1. Delivery Address</h3>
               <div class="form-grid-2">
@@ -1371,11 +1359,11 @@
           <h2 class="portal-auth-title">Sign In or Create Your Account</h2>
           <p class="portal-auth-subtitle">Your guest shopping bag and wishlist are preserved when you sign in.</p>
           <div class="auth-tabs-toggle" role="tablist">
-            <button type="button" id="cust-tab-signin" class="auth-tab-btn active" onclick="switchCustomerAuthMode('login')">Sign In</button>
-            <button type="button" id="cust-tab-register" class="auth-tab-btn" onclick="switchCustomerAuthMode('register')">Create Account</button>
+            <button type="button" id="cust-tab-signin" class="auth-tab-btn active" data-jikio-action="a27">Sign In</button>
+            <button type="button" id="cust-tab-register" class="auth-tab-btn" data-jikio-action="a28">Create Account</button>
           </div>
           <div id="customer-auth-error" class="auth-error-msg" style="display: none;"></div>
-          <form id="customer-login-form" onsubmit="handleCustomerLogin(event)">
+          <form id="customer-login-form" data-jikio-event-submit="b7">
             <div class="form-field">
               <label for="customer-login-email">Email Address *</label>
               <input type="email" id="customer-login-email" required autocomplete="email" placeholder="you@example.com">
@@ -1386,7 +1374,7 @@
             </div>
             <button type="submit" class="btn btn-gold w-100">Sign In to Account</button>
           </form>
-          <form id="customer-register-form" onsubmit="handleCustomerRegister(event)" style="display: none;">
+          <form id="customer-register-form" data-jikio-event-submit="b8" style="display: none;">
             <div class="form-field">
               <label for="customer-reg-email">Email Address *</label>
               <input type="email" id="customer-reg-email" required autocomplete="email" placeholder="you@example.com">
@@ -1416,7 +1404,7 @@
             </div>
           </div>
           <p class="account-meta-text">Member of the ICM Madhubani Handloom Guild Community. Your personal data is protected by strict DPDP-ready controls.</p>
-          <button type="button" class="btn btn-outline-dark btn-sm" id="btn-customer-logout" onclick="customerLogout()" style="margin-top: 12px;">Sign Out</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="btn-customer-logout" data-jikio-action="a29" style="margin-top: 12px;">Sign Out</button>
         </div>
 
         <div class="account-actions-grid">
@@ -1501,10 +1489,10 @@
       <div class="returns-layout-grid">
         <div class="return-form-card">
           <h3>Initiate a Return / Exchange</h3>
-          <form id="return-request-form" onsubmit="submitReturnRequest(event)">
+          <form id="return-request-form" data-jikio-event-submit="b9">
             <div class="form-field">
               <label>Select Order *</label>
-              <select id="return-order-select" required onchange="populateReturnItems()">
+              <select id="return-order-select" required data-jikio-event-change="b10">
                 <option value="">Select an eligible order</option>
               </select>
             </div>
@@ -1560,7 +1548,7 @@
           <h2 class="portal-auth-title">Artisan &amp; Seller Partner Sign-In</h2>
           <p class="portal-auth-subtitle">Sign in with your approved Seller Partner account to manage orders, workshop catalogue, inventory, and settlements.</p>
           <div id="seller-login-error" class="auth-error-msg" style="display: none;"></div>
-          <form id="seller-login-form" onsubmit="handleSellerLogin(event)">
+          <form id="seller-login-form" data-jikio-event-submit="b11">
             <div class="form-field">
               <label for="seller-login-email">Partner Email *</label>
               <input type="email" id="seller-login-email" required autocomplete="email" placeholder="partner@atelier.com">
@@ -1582,11 +1570,11 @@
           <h1 class="page-main-title">Artisan & Seller Partner Portal</h1>
         </div>
         <div class="portal-nav-tabs">
-          <button class="tab-btn active" onclick="switchSellerSubRoute('orders')">Orders</button>
-          <button class="tab-btn" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
-          <button class="tab-btn" onclick="switchSellerSubRoute('inventory')">Inventory</button>
-          <button class="tab-btn" onclick="switchSellerSubRoute('settlements')">Settlements (88%)</button>
-          <button type="button" class="tab-btn portal-logout-btn" id="btn-seller-logout" onclick="sellerLogout()">Sign Out</button>
+          <button class="tab-btn active" data-jikio-action="a30">Orders</button>
+          <button class="tab-btn" data-jikio-action="a31">Catalogue</button>
+          <button class="tab-btn" data-jikio-action="a32">Inventory</button>
+          <button class="tab-btn" data-jikio-action="a33">Settlements (88%)</button>
+          <button type="button" class="tab-btn portal-logout-btn" id="btn-seller-logout" data-jikio-action="a34">Sign Out</button>
         </div>
       </div>
 
@@ -1619,7 +1607,7 @@
             <h3>Your Workshop Catalogue</h3>
             <p style="font-size: 0.8rem; color: var(--color-ink-muted);">Manage your submitted, approved, and active garments.</p>
           </div>
-          <button class="btn btn-gold btn-sm" onclick="openAddProductModal()">+ Add New Garment</button>
+          <button class="btn btn-gold btn-sm" data-jikio-action="a35">+ Add New Garment</button>
         </div>
         <div class="table-responsive">
           <table class="data-table">
@@ -1718,7 +1706,7 @@
           <h2 class="portal-auth-title">Platform Owner Sign-In (MFA)</h2>
           <p class="portal-auth-subtitle">Super Admin governance requires valid operational credentials and an active 6-digit authenticator TOTP verification code.</p>
           <div id="admin-login-error" class="auth-error-msg" style="display: none;"></div>
-          <form id="admin-login-form" onsubmit="handleAdminLogin(event)">
+          <form id="admin-login-form" data-jikio-event-submit="b12">
             <div class="form-field">
               <label for="admin-login-email">Administrator Email *</label>
               <input type="email" id="admin-login-email" required autocomplete="email" placeholder="admin@domain.com">
@@ -1743,13 +1731,13 @@
           <h1 class="page-main-title">Platform Administration</h1>
         </div>
         <div class="portal-nav-tabs">
-          <button class="tab-btn active" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('categories')">Taxonomy &amp; Merchandising</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('sellers')">Seller Verification</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('audit')">Audit Logs</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('tax')">Tax Verification &amp; Policy</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('integrations')">Settings &rarr; API &amp; Integrations</button>
-          <button type="button" class="tab-btn portal-logout-btn" id="btn-admin-logout" onclick="adminLogout()">Sign Out</button>
+          <button class="tab-btn active" data-jikio-action="a36">Product Moderation</button>
+          <button class="tab-btn" data-jikio-action="a37">Taxonomy &amp; Merchandising</button>
+          <button class="tab-btn" data-jikio-action="a38">Seller Verification</button>
+          <button class="tab-btn" data-jikio-action="a39">Audit Logs</button>
+          <button class="tab-btn" data-jikio-action="a40">Tax Verification &amp; Policy</button>
+          <button class="tab-btn" data-jikio-action="a41">Settings &rarr; API &amp; Integrations</button>
+          <button type="button" class="tab-btn portal-logout-btn" id="btn-admin-logout" data-jikio-action="a42">Sign Out</button>
         </div>
       </div>
 
@@ -1783,7 +1771,7 @@
             <h3>Marketplace Category Taxonomy &amp; Merchandising</h3>
             <p style="font-size: 0.8rem; color: var(--color-ink-muted);">Centrally managed global categories. Sellers must select from this taxonomy.</p>
           </div>
-          <button class="btn btn-gold btn-sm" onclick="openAdminCategoryModal()">+ Add New Category</button>
+          <button class="btn btn-gold btn-sm" data-jikio-action="a43">+ Add New Category</button>
         </div>
         <div class="table-responsive">
           <table class="data-table">
@@ -1912,8 +1900,8 @@
             </p>
           </div>
           <div style="display: flex; gap: 8px;">
-            <button class="btn btn-outline-dark btn-sm" onclick="loadAdminIntegrations()">&#x21bb; Refresh Status</button>
-            <button class="btn btn-gold btn-sm" onclick="runPaytmConnectionTest()">&#x2713; Test Paytm Connection</button>
+            <button class="btn btn-outline-dark btn-sm" data-jikio-action="a44">&#x21bb; Refresh Status</button>
+            <button class="btn btn-gold btn-sm" data-jikio-action="a45">&#x2713; Test Paytm Connection</button>
           </div>
         </div>
 
@@ -1959,12 +1947,12 @@
                 </p>
               </div>
               <div style="display: flex; gap: 8px;">
-                <button class="btn btn-outline-dark btn-sm" onclick="openCredentialModal('paytm', 'Paytm Merchant Key')">&#128272; Replace Key</button>
-                <button class="btn btn-gold btn-sm" onclick="runPaytmConnectionTest()">Test Diagnostics</button>
+                <button class="btn btn-outline-dark btn-sm" data-jikio-event-click="b13">&#128272; Replace Key</button>
+                <button class="btn btn-gold btn-sm" data-jikio-action="a45">Test Diagnostics</button>
               </div>
             </div>
 
-            <form id="form-paytm-config" onsubmit="savePaytmConfig(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+            <form id="form-paytm-config" data-jikio-event-submit="b14" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
               <div class="form-group">
                 <label for="cfg-paytm-mid">Merchant ID (MID) *</label>
                 <input type="text" id="cfg-paytm-mid" required placeholder="e.g. VESPERA_MID_2026">
@@ -1973,7 +1961,7 @@
                 <label for="cfg-paytm-key-masked">Merchant Key (Encrypted Secret)</label>
                 <div style="display: flex; gap: 8px;">
                   <input type="password" id="cfg-paytm-key-masked" value="••••••••" disabled style="background: #F4F4F4; color: #888;">
-                  <button type="button" class="btn btn-outline-dark btn-sm" onclick="openCredentialModal('paytm', 'Paytm Merchant Key')">Change</button>
+                  <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-event-click="b13">Change</button>
                 </div>
               </div>
               <div class="form-group">
@@ -2149,10 +2137,10 @@
           <span class="badge-pill">Seller Workshop Upload</span>
           <h3 style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.35rem;">Add New Garment to Catalogue</h3>
         </div>
-        <button class="modal-close-btn" onclick="closeAddProductModal()" aria-label="Close modal">&times;</button>
+        <button class="modal-close-btn" data-jikio-action="a46" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="seller-add-product-form" onsubmit="submitSellerProduct(event)" class="modal-content-pad">
+      <form id="seller-add-product-form" data-jikio-event-submit="b15" class="modal-content-pad">
         <div class="form-row-2col">
           <div class="form-group">
             <label for="prod-title">Garment Title *</label>
@@ -2160,7 +2148,7 @@
           </div>
           <div class="form-group">
             <label for="prod-category">Marketplace Category *</label>
-            <select id="prod-category" required onchange="handleProductCategoryChange()">
+            <select id="prod-category" required data-jikio-event-change="b16">
               <option value="">-- Select from taxonomy --</option>
               <!-- Populated dynamically from state.categories -->
             </select>
@@ -2251,15 +2239,15 @@
           <div class="form-row-3col">
             <div class="form-group">
               <label for="var-mrp">MRP (₹) *</label>
-              <input type="number" id="var-mrp" required min="100" placeholder="e.g. 18500" oninput="updateSellerPricingPreview()">
+              <input type="number" id="var-mrp" required min="100" placeholder="e.g. 18500" data-jikio-event-input="b17">
             </div>
             <div class="form-group">
               <label for="var-price">Selling Price (₹) *</label>
-              <input type="number" id="var-price" required min="100" placeholder="e.g. 14800" oninput="updateSellerPricingPreview()">
+              <input type="number" id="var-price" required min="100" placeholder="e.g. 14800" data-jikio-event-input="b17">
             </div>
             <div class="form-group">
               <label for="var-cost">Private Cost Price (₹) <span style="font-size: 0.68rem; color: var(--color-ink-muted);">(Strictly Private)</span></label>
-              <input type="number" id="var-cost" min="1" placeholder="e.g. 9500" oninput="updateSellerPricingPreview()">
+              <input type="number" id="var-cost" min="1" placeholder="e.g. 9500" data-jikio-event-input="b17">
             </div>
           </div>
           <div class="form-row-2col">
@@ -2280,7 +2268,7 @@
             </div>
             <div class="form-group">
               <label for="prod-gst-rate">Proposed GST Rate *</label>
-              <select id="prod-gst-rate" required onchange="updateSellerPricingPreview()">
+              <select id="prod-gst-rate" required data-jikio-event-change="b18">
                 <option value="0.05" selected>5% (Handloom / Silk Fabric / Value Concession)</option>
                 <option value="0.12">12% (Apparel / Embroidered Garments)</option>
                 <option value="0.18">18% (Luxury Composite / Bespoke)</option>
@@ -2301,14 +2289,14 @@
           <div class="form-row-3col">
             <div class="form-group">
               <label for="prod-shipping-method">Fulfillment Mode</label>
-              <select id="prod-shipping-method" onchange="toggleSellerDeliveryChargeInput()">
+              <select id="prod-shipping-method" data-jikio-event-change="b19">
                 <option value="PLATFORM_STANDARD" selected>Platform Standard Courier (Free above ₹2,999)</option>
                 <option value="SELLER_MANAGED">Seller-Managed Courier (Direct Workshop Dispatch)</option>
               </select>
             </div>
             <div class="form-group">
               <label for="prod-delivery-charge">Seller Delivery Charge (₹)</label>
-              <input type="number" id="prod-delivery-charge" min="0" value="0" placeholder="0" disabled oninput="updateSellerPricingPreview()">
+              <input type="number" id="prod-delivery-charge" min="0" value="0" placeholder="0" disabled data-jikio-event-input="b17">
             </div>
             <div class="form-group">
               <label for="prod-dispatch-days">Dispatch Preparation (Days)</label>
@@ -2348,7 +2336,7 @@
         </div>
 
         <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none;">
-          <button type="button" class="btn btn-outline-dark" onclick="closeAddProductModal()">Cancel</button>
+          <button type="button" class="btn btn-outline-dark" data-jikio-action="a46">Cancel</button>
           <button type="submit" class="btn btn-gold" id="btn-submit-product">Submit for Moderation →</button>
         </div>
       </form>
@@ -2365,10 +2353,10 @@
           <span class="badge-pill">Marketplace Governance</span>
           <h3 style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.35rem;" id="modal-category-title">Add Global Category</h3>
         </div>
-        <button class="modal-close-btn" onclick="closeAdminCategoryModal()" aria-label="Close modal">&times;</button>
+        <button class="modal-close-btn" data-jikio-action="a47" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="admin-category-form" onsubmit="submitAdminCategory(event)" class="modal-content-pad">
+      <form id="admin-category-form" data-jikio-event-submit="b20" class="modal-content-pad">
         <input type="hidden" id="cat-form-id" value="">
         <div class="form-row-2col">
           <div class="form-group">
@@ -2419,7 +2407,7 @@
         </div>
 
         <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none;">
-          <button type="button" class="btn btn-outline-dark" onclick="closeAdminCategoryModal()">Cancel</button>
+          <button type="button" class="btn btn-outline-dark" data-jikio-action="a47">Cancel</button>
           <button type="submit" class="btn btn-gold">Save Category &rarr;</button>
         </div>
       </form>
@@ -2434,10 +2422,10 @@
           <span class="badge-pill" style="background: rgba(196,151,82,0.15); color: #B45309;">Secret Vault Encryption</span>
           <h3 id="modal-credential-title" style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.25rem;">Replace Merchant Secret</h3>
         </div>
-        <button class="modal-close-btn" onclick="closeCredentialModal()" aria-label="Close modal">&times;</button>
+        <button class="modal-close-btn" data-jikio-action="a48" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="admin-credential-form" onsubmit="submitCredentialReplacement(event)" class="modal-content-pad">
+      <form id="admin-credential-form" data-jikio-event-submit="b21" class="modal-content-pad">
         <input type="hidden" id="cred-integration-id">
         <p style="font-size: 0.82rem; color: var(--color-ink-muted); margin-bottom: 16px;">
           The new signing secret will be encrypted immediately using AES-256-GCM. Stored values are never transmitted back to client browsers or printed in server logs.
@@ -2455,7 +2443,7 @@
         </div>
 
         <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none; display: flex; justify-content: flex-end; gap: 8px;">
-          <button type="button" class="btn btn-outline-dark btn-sm" onclick="closeCredentialModal()">Cancel</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-jikio-action="a48">Cancel</button>
           <button type="submit" class="btn btn-gold btn-sm">Encrypt &amp; Store Secret &rarr;</button>
         </div>
       </form>
@@ -2528,14 +2516,14 @@
           <h3 id="modal-size-guide-title" style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.35rem;">Garment Sizing &amp; Measurement Guide</h3>
           <p style="font-size: 0.82rem; color: var(--color-ink-muted); margin: 4px 0 0 0;">All bespoke and handloom dimensions are measured in standard Indian garment metrics.</p>
         </div>
-        <button type="button" class="modal-close-btn" onclick="closeSizeGuideModal()" aria-label="Close Size Guide">&times;</button>
+        <button type="button" class="modal-close-btn" data-jikio-action="a49" aria-label="Close Size Guide">&times;</button>
       </div>
 
       <div class="size-guide-tabs-nav">
-        <button type="button" class="size-guide-tab-btn active" data-tab="womenswear" onclick="switchSizeGuideTab('womenswear')">Women's Couture</button>
-        <button type="button" class="size-guide-tab-btn" data-tab="menswear" onclick="switchSizeGuideTab('menswear')">Royal Menswear</button>
-        <button type="button" class="size-guide-tab-btn" data-tab="footwear" onclick="switchSizeGuideTab('footwear')">Footwear (Mojaris)</button>
-        <button type="button" class="size-guide-tab-btn" data-tab="sarees" onclick="switchSizeGuideTab('sarees')">Sarees &amp; Drapes</button>
+        <button type="button" class="size-guide-tab-btn active" data-tab="womenswear" data-jikio-action="a50">Women's Couture</button>
+        <button type="button" class="size-guide-tab-btn" data-tab="menswear" data-jikio-action="a51">Royal Menswear</button>
+        <button type="button" class="size-guide-tab-btn" data-tab="footwear" data-jikio-action="a52">Footwear (Mojaris)</button>
+        <button type="button" class="size-guide-tab-btn" data-tab="sarees" data-jikio-action="a53">Sarees &amp; Drapes</button>
       </div>
 
       <div class="size-guide-body modal-content-pad">
@@ -2667,15 +2655,15 @@
       </div>
 
       <div class="modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--color-border); text-align: right;">
-        <button type="button" class="btn btn-outline-dark" onclick="closeSizeGuideModal()">Close Guide</button>
+        <button type="button" class="btn btn-outline-dark" data-jikio-action="a49">Close Guide</button>
       </div>
     </div>
   </div>
 
   <!-- Product Quick View Modal Backdrop & Modal -->
-  <div class="quick-view-backdrop" id="quick-view-backdrop" onclick="closeQuickView()" style="display: none;"></div>
+  <div class="quick-view-backdrop" id="quick-view-backdrop" data-jikio-action="a54" style="display: none;"></div>
   <div class="quick-view-modal" id="quick-view-modal" role="dialog" aria-modal="true" aria-labelledby="quick-view-title" style="display: none;">
-    <button type="button" class="quick-view-close-btn" id="quick-view-close-btn" onclick="closeQuickView()" aria-label="Close Quick View">
+    <button type="button" class="quick-view-close-btn" id="quick-view-close-btn" data-jikio-action="a54" aria-label="Close Quick View">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
     </button>
     <div class="quick-view-content" id="quick-view-content">
@@ -2684,10 +2672,11 @@
   </div>
 
   <!-- Back to Top Floating Button -->
-  <button type="button" class="back-to-top-btn" id="back-to-top-btn" onclick="scrollToTop()" aria-label="Back to Top" title="Back to Top">
+  <button type="button" class="back-to-top-btn" id="back-to-top-btn" data-jikio-action="a55" aria-label="Back to Top" title="Back to Top">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"></polyline></svg>
   </button>
 
   <script src="/app.js"></script>
+  <script src="/static-actions.js"></script>
 </body>
 </html>

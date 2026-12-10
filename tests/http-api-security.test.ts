@@ -42,7 +42,7 @@ describe("Phase 3 HTTP API Endpoints & Security Integration Tests", () => {
     const res = await request(app).get("/api/v1/health");
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("healthy");
-    expect(res.body.service).toBe("vespera-atelier-api");
+    expect(res.body.service).toBe("jikio-api");
     expect(res.body.env).toBeUndefined();
     expect(res.body.database).toBeUndefined();
   });
