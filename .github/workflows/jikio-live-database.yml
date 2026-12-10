@@ -40,6 +40,11 @@ jobs:
               echo "JIKIO application catalogue endpoint verified."
               exit 0
             fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "JIKIO startup process exited."
+              node -e 'const s=require("node:fs").readFileSync("/tmp/jikio-runtime.log","utf8"); const codes=[...s.matchAll(/\b(?:ERR_[A-Z_]+|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|DEPTH_ZERO_SELF_SIGNED_CERT|MODULE_NOT_FOUND|TypeError|SyntaxError|ReferenceError)\b/g)].map(m=>m[0]); console.log("Startup diagnostic codes:", [...new Set(codes)].join(", ") || "unclassified");'
+              exit 1
+            fi
             sleep 2
           done
           echo "JIKIO application connectivity failed."
