@@ -1,3 +1,4 @@
+import { resolveTrustedProxies } from "../config/trusted-proxy.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
@@ -192,6 +193,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   });
 
   const app = express();
+  app.set("trust proxy", resolveTrustedProxies());
+  app.disable("x-powered-by");
 
   // Security headers, request correlation, CORS/Origin protection, body limit & prototype pollution guard
   app.use((req: Request, res: Response, next: NextFunction) => {
