@@ -1857,41 +1857,45 @@ async function renderSellerStorefrontPage(sellerId) {
 // --------------------------------------------------------------------------
 // PAGE 6: SEARCH RESULTS PAGE (/search)
 // --------------------------------------------------------------------------
+let liveSearchGeneration = 0;
 async function renderSearchPage(query) {
+  const ticket = ++liveSearchGeneration;
   const container = document.getElementById('search-products-grid');
   const emptyState = document.getElementById('search-empty-state');
   const countBadge = document.getElementById('search-results-count');
-  const searchInput = document.getElementById('search-page-input');
+  const input = document.getElementById('search-page-input');
   const title = document.getElementById('search-title');
-
-  if (searchInput) searchInput.value = query;
-  if (title) title.textContent = query ? `Search Results for "${query}"` : 'Search Handcrafted Archives';
-
-  if (!query) {
-    if (container) container.innerHTML = '';
-    if (emptyState) emptyState.style.display = 'block';
-    if (countBadge) countBadge.textContent = '0 Results';
-    return;
-  }
-
+  if (input) input.value = query;
+  if (title) title.textContent = query ? 'Search results for "' + query + '"' : 'Search JIKIO';
+  if (!container) return;
+  container.replaceChildren();
+  if (emptyState) emptyState.style.display = 'none';
+  if (countBadge) countBadge.textContent = 'Loading…';
   try {
-    const res = await fetch(`/api/v1/products?q=${encodeURIComponent(query)}`);
-    const json = await res.json();
-    const products = json.success ? json.data : [];
-
-    if (countBadge) countBadge.textContent = `${products.length} Result${products.length === 1 ? '' : 's'}`;
-
-    if (products.length === 0) {
-      if (container) container.innerHTML = '';
-      if (emptyState) emptyState.style.display = 'block';
-    } else {
-      if (emptyState) emptyState.style.display = 'none';
-      if (container) {
-        container.innerHTML = products.map((item) => renderProductCardHtml(item)).join('');
-      }
+    const response = await fetch('/api/v1/catalogue/search?' + new URLSearchParams({q:query,limit:'100'}));
+    const result = await response.json();
+    if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error('Unavailable');
+    if (ticket !== liveSearchGeneration || state.currentPath !== '/search') return;
+    if (countBadge) countBadge.textContent = result.data.length + (result.data.length === 100 ? '+ results' : ' results');
+    if (!result.data.length && emptyState) emptyState.style.display = 'block';
+    for (const product of result.data) {
+      const card = document.createElement('article');
+      card.className = 'product-card';
+      const heading = document.createElement('h3');
+      heading.textContent = product.title;
+      const price = document.createElement('p');
+      price.textContent = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(product.price_paise)/100);
+      const link = document.createElement('a');
+      link.href = '/live-catalogue.html?product=' + encodeURIComponent(product.product_id);
+      link.target = '_self';
+      link.textContent = 'View details';
+      card.append(heading,price,link);
+      container.append(card);
     }
-  } catch (err) {
-    console.error('Error executing search:', err);
+  } catch {
+    if (ticket !== liveSearchGeneration) return;
+    if (countBadge) countBadge.textContent = 'Catalogue unavailable';
+    container.textContent = 'Unable to load products. Please search again.';
   }
 }
 
