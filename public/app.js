@@ -1641,7 +1641,7 @@ function renderActiveFilterChips() {
       .map(
         (chip) => `
       <span class="active-chip">
-        ${chip.label}
+        ${escapeHtml(chip.label)}
         <button data-jikio-dynamic="removeFilter" data-jikio-arg="${escapeHtml(String(chip.key))}" aria-label="Remove filter">✕</button>
       </span>
     `
@@ -2252,7 +2252,10 @@ async function renderSellerStorefrontPage(sellerId) {
 // --------------------------------------------------------------------------
 // PAGE 6: SEARCH RESULTS PAGE (/search)
 // --------------------------------------------------------------------------
+let searchPageRequest = 0;
 async function renderSearchPage(query) {
+  const request = ++searchPageRequest;
+  query = String(query || '').trim();
   const container = document.getElementById('search-products-grid');
   const emptyState = document.getElementById('search-empty-state');
   const countBadge = document.getElementById('search-results-count');
@@ -2260,7 +2263,7 @@ async function renderSearchPage(query) {
   const title = document.getElementById('search-title');
 
   if (searchInput) searchInput.value = query;
-  if (title) title.textContent = query ? `Search Results for "${query}"` : 'Search Handcrafted Archives';
+  if (title) title.textContent = query ? `Search Results for "${query}"` : 'Search products';
 
   if (!query) {
     if (container) container.innerHTML = '';
@@ -2269,10 +2272,15 @@ async function renderSearchPage(query) {
     return;
   }
 
+  if (container) { container.innerHTML = ''; container.setAttribute('aria-busy', 'true'); }
+  if (emptyState) emptyState.style.display = 'none';
+  if (countBadge) countBadge.textContent = 'Searching…';
   try {
     const res = await fetch(`/api/v1/products?q=${encodeURIComponent(query)}`);
     const json = await res.json();
-    const products = json.success ? json.data : [];
+    if (request !== searchPageRequest) return;
+    if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error('Search unavailable');
+    const products = json.data;
 
     if (countBadge) countBadge.textContent = `${products.length} Result${products.length === 1 ? '' : 's'}`;
 
@@ -2286,7 +2294,9 @@ async function renderSearchPage(query) {
       }
     }
   } catch (err) {
-    console.error('Error executing search:', err);
+    if (request === searchPageRequest && countBadge) countBadge.textContent = 'Search unavailable. Please try again.';
+  } finally {
+    if (request === searchPageRequest && container) container.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -4757,6 +4767,8 @@ function openSearchOverlay() {
 }
 
 function closeSearchOverlay() {
+  ++suggestionRequest;
+  clearTimeout(searchDebounceTimer);
   const overlay = document.getElementById('search-overlay');
   const resultsContainer = document.getElementById('search-live-results');
   if (resultsContainer) {
@@ -4794,7 +4806,9 @@ function selectCuratedSearch(term) {
   }
 }
 
+let suggestionRequest = 0;
 function handleSearchOverlayInput(e) {
+  const request = ++suggestionRequest;
   const val = e.target.value.trim();
   const resultsContainer = document.getElementById('search-live-results');
   if (!resultsContainer) return;
@@ -4811,7 +4825,9 @@ function handleSearchOverlayInput(e) {
     try {
       const res = await fetch(`/api/v1/products?q=${encodeURIComponent(val)}`);
       const json = await res.json();
+      if (request !== suggestionRequest || document.getElementById('search-overlay-input')?.value.trim() !== val || !document.getElementById('search-overlay')?.classList.contains('active')) return;
       resultsContainer.style.display = 'block';
+      if (!res.ok) { resultsContainer.textContent = 'Search unavailable. Please try again.'; return; }
       if (!json.success || !json.data || json.data.length === 0) {
         resultsContainer.innerHTML = `
           <div style="padding: 1.5rem; text-align: center; color: var(--color-charcoal-light); font-size: 0.88rem;">
@@ -4829,11 +4845,11 @@ function handleSearchOverlayInput(e) {
             const img = Array.isArray(p.images) ? p.images[0] : (typeof p.images === 'string' ? p.images.split(' ')[0] : (p.media && p.media[0] ? p.media[0].url : '/images/placeholder.webp'));
             const price = item.variants && item.variants[0] ? item.variants[0].price : (p.variants && p.variants[0] ? p.variants[0].price : 0);
             return `
-        <a href="/product/${p.id}" class="search-live-item" data-jikio-dynamic="closeSearchOverlay" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
-          <img src="${img}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
+        <a href="/product/${encodeURIComponent(p.slug || p.id)}" class="search-live-item" data-jikio-dynamic="closeSearchOverlay" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
+          <img src="${safeMediaUrl(img)}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
           <div style="flex: 1; min-width: 0;">
             <div style="font-family: var(--font-serif-display, serif); font-size: 0.92rem; font-weight: 500; color: #171513; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(p.title)}</div>
-            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || 'Pure Handloom')} • ₹${price.toLocaleString('en-IN')}</div>
+            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || '')} ${formatPrice(price)}</div>
           </div>
         </a>
       `;
