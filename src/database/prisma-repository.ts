@@ -1,3 +1,6 @@
+import {
+  reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
+} from "../types/product-review.js";
 import crypto from "crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
 import {
@@ -2536,6 +2539,68 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       include: { items: true },
     });
     return row ? this.mapSubOrder(row) : null;
+  }
+
+  public async getPublishedReviews(productId: string) {
+    return (this.prisma as PrismaClient).$transaction(async (tx) => {
+      const where = { productId, status: "APPROVED" as const };
+      const groups = await tx.productReview.groupBy({ by: ["rating"], where, _count: { _all: true } });
+      const counts = [0, 0, 0, 0, 0];
+      for (const group of groups) counts[group.rating - 1] = group._count._all;
+      const reviews = await tx.productReview.findMany({
+        where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: reviewPageSize,
+        select: { rating: true, title: true, body: true, createdAt: true, isDemo: true },
+      });
+      return { counts, reviews };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  public async findCustomerReview(productId: string, customerId: string): Promise<ReviewStatus | null> {
+    const record = await this.prisma.productReview.findUnique({
+      where: { customerId_productId: { customerId, productId } }, select: { status: true },
+    });
+    return record?.status ?? null;
+  }
+
+  public async findReviewPurchase(productId: string, customerId: string): Promise<ReviewPurchase | null> {
+    const item = await this.prisma.orderItem.findFirst({
+      where: { variant: { productId }, subOrder: {
+        status: FulfilmentStatus.DELIVERED, parentOrder: { customerId, paymentStatus: OrderPaymentStatus.PAID },
+      } },
+      select: { id: true, subOrder: { select: { parentOrder: { select: { paymentMethod: true } } } } },
+    });
+    if (!item) return null;
+    // DIRECT and PAYTM are the legacy simulation codes in this repository.
+    const isDemo = ["DEMO", "DIRECT", "PAYTM"].includes(item.subOrder.parentOrder.paymentMethod);
+    return { orderItemId: item.id, isDemo };
+  }
+
+  public async createProductReview(productId: string, customerId: string, purchase: ReviewPurchase, review: ReviewText) {
+    try {
+      const row = await this.prisma.productReview.create({
+        data: { ...review, productId, customerId, ...purchase }, select: { id: true },
+      });
+      return row.id as string;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null;
+      throw error;
+    }
+  }
+
+  public async listReviewsForModeration(status: ReviewStatus, offset: number) {
+    const reviews = await (this.prisma as PrismaClient).productReview.findMany({
+      where: { status }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: reviewPageSize + 1,
+      select: { id: true, rating: true, title: true, body: true, isDemo: true, createdAt: true, product: { select: { title: true } } },
+    });
+    return reviews.map(({ product, ...review }) => ({ ...review, productTitle: product.title }));
+  }
+
+  public async moderateProductReview(id: string, decision: ReviewDecision) {
+    const statuses = decision === "REJECTED" ? ["PENDING", "APPROVED"] : ["PENDING"];
+    const updated = await this.prisma.productReview.updateMany({
+      where: { id, status: { in: statuses } }, data: { status: decision },
+    });
+    return updated.count === 1;
   }
 
   public async listRecentOrderSummaries() {

@@ -86,6 +86,11 @@ try {
   assert.equal(part.paymentStatus, "PAID");
   assert.equal(part.parentOrderNumber, order.orderNumber);
 
+  const reviewsPath = `/api/v1/products/${listing.slug}/reviews`;
+  const reviewInput = { rating: 4, title: "True to the colour", body: "The fabric and colour match the listing in daylight." };
+  await api.post(reviewsPath).send(reviewInput).expect(401);
+  await api.post(reviewsPath).set("Authorization", customer).send(reviewInput).expect(403);
+
   await api.put(`/api/v1/seller/orders/${part.id}/fulfill`).set("Authorization", seller)
     .send({ status: "DELIVERED" }).expect(409);
   for (const status of ["PROCESSING", "DISPATCHED", "IN_TRANSIT", "DELIVERED"]) {
@@ -96,11 +101,42 @@ try {
     .packages[0].status, "DELIVERED");
   assert.equal((await repo.listSellerLedger(profile.body.data.id)).length, 1);
 
+  const otherCustomer = await login("other-buyer", true);
+  await api.post(reviewsPath).set("Authorization", otherCustomer).send(reviewInput).expect(403);
+  await api.post(reviewsPath).set("Authorization", customer).send({ ...reviewInput, rating: 6 }).expect(400);
+  const submitReview = () => api.post(reviewsPath).set("Authorization", customer).send(reviewInput);
+  const reviewResponses = await Promise.all([submitReview(), submitReview()]);
+  assert.deepEqual(reviewResponses.map(result => result.status).sort(), [201, 409]);
+  const before = await api.get(reviewsPath).expect(200);
+  assert.equal(before.body.data.reviews.length, 0);
+  await api.get("/api/v1/admin/reviews").set("Authorization", seller).expect(403);
+
+  await repo.disconnect();
+  ({ repo, api } = connect());
+  await repo.initialize();
+  const buyerReview = await api.get(reviewsPath).set("Authorization", customer).expect(200);
+  assert.equal(buyerReview.body.data.viewer, "PENDING");
+  const pending = await api.get("/api/v1/admin/reviews").set("Authorization", admin).expect(200);
+  const review = pending.body.data.find((entry: { productTitle: string }) => entry.productTitle === listing.title);
+  assert.ok(review);
+  const moderation = `/api/v1/admin/reviews/${review.id}`;
+  await api.patch(moderation).set("Authorization", admin).send({ decision: "APPROVED" }).expect(200);
+  const published = await api.get(reviewsPath).expect(200);
+  assert.deepEqual(published.body.data.counts, [0, 0, 0, 1, 0]);
+  assert.equal(published.body.data.reviews[0].title, reviewInput.title);
+  assert.equal(published.body.data.reviews[0].isDemo, true);
+  assert.equal("customerId" in published.body.data.reviews[0], false);
+  assert.equal("orderItemId" in published.body.data.reviews[0], false);
+  await api.patch(moderation).set("Authorization", admin).send({ decision: "REJECTED" }).expect(200);
+  await api.patch(moderation).set("Authorization", admin).send({ decision: "APPROVED" }).expect(409);
+  const removed = await api.get(reviewsPath).expect(200);
+  assert.equal(removed.body.data.reviews.length, 0);
+
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);
   await api.get("/api/v1/seller/products").set("Authorization", seller).expect(401);
-  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, stock contention, restart, fulfillment, ledger and seller suspension.");
+  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, stock contention, restart, fulfillment, ledger, purchase-verified review moderation and seller suspension.");
 } finally {
   await repo.disconnect();
 }

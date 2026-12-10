@@ -4,6 +4,7 @@ import path from "path";
 import { z } from "zod";
 import { FoundationRepository } from "../database/repository.js";
 import type { MarketplaceRepository } from "../database/repository.interface.js";
+import { reviewPageSize } from "../types/product-review.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
 import { PasswordService } from "../auth/password.service.js";
@@ -47,6 +48,19 @@ export interface AppDependencies {
   paytmProvider?: PaytmPaymentProvider;
   allowSimulatedCheckout?: boolean;
 }
+
+const productReview = z.strictObject({
+  rating: z.number().int().min(1).max(5),
+  title: z.string().trim().min(3).max(80),
+  body: z.string().trim().min(20).max(800),
+});
+
+const reviewQueueFilter = z.object({
+  status: z.enum(["PENDING", "APPROVED", "REJECTED"]).default("PENDING"),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+});
+
+const reviewModeration = z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]) });
 
 const checkoutAddress = z.object({
   recipientName: z.string().trim().min(1).max(120),
@@ -272,6 +286,80 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  app.get("/api/v1/products/:slug/reviews", optionalAuthenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const listing = await repo.findProductBySlug(String(req.params.slug));
+    if (!listing) throw new ResourceNotFoundError("Product not found.");
+    const productId = listing.product.id;
+    const data = await repo.getPublishedReviews(productId);
+    let viewer: "GUEST" | "ELIGIBLE" | "UNAVAILABLE" | "PENDING" | "APPROVED" | "REJECTED" = "GUEST";
+    if (req.user) {
+      viewer = "UNAVAILABLE";
+      if (req.user.role === UserRole.CUSTOMER) {
+        const status = await repo.findCustomerReview(productId, req.user.userId);
+        if (status) viewer = status;
+        else if (await repo.findReviewPurchase(productId, req.user.userId)) viewer = "ELIGIBLE";
+      }
+    }
+    res.json({ success: true, data: { ...data, viewer } });
+  });
+
+  app.post("/api/v1/products/:slug/reviews", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+    const input = productReview.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose 1–5 stars, enter a short title, and write 20–800 characters." } });
+      return;
+    }
+    const listing = await repo.findProductBySlug(String(req.params.slug));
+    if (!listing) throw new ResourceNotFoundError("Product not found.");
+    const customerId = req.user!.userId;
+    const productId = listing.product.id;
+    const purchase = await repo.findReviewPurchase(productId, customerId);
+    if (!purchase) {
+      res.status(403).json({ success: false, error: { message: "You can review this item after delivery." } });
+      return;
+    }
+    const reviewId = await repo.createProductReview(productId, customerId, purchase, input.data);
+    if (!reviewId) {
+      res.status(409).json({ success: false, error: { message: "You already reviewed this item." } });
+      return;
+    }
+    res.status(201).json({ success: true, data: { status: "PENDING" } });
+  });
+
+  app.get("/api/v1/admin/reviews", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.set("Cache-Control", "private, no-store");
+    const filter = reviewQueueFilter.safeParse(req.query);
+    if (!filter.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid review status or page." } });
+      return;
+    }
+    const reviews = await repo.listReviewsForModeration(filter.data.status, filter.data.offset);
+    res.json({ success: true, data: reviews.slice(0, reviewPageSize), hasMore: reviews.length > reviewPageSize });
+  });
+
+  app.patch("/api/v1/admin/reviews/:id", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input = reviewModeration.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose Publish or Decline." } });
+      return;
+    }
+    const id = String(req.params.id);
+    const { decision } = input.data;
+    if (!await repo.moderateProductReview(id, decision)) {
+      res.status(409).json({ success: false, error: { message: "This review is no longer available for that action." } });
+      return;
+    }
+    await auditLogger.logSecurityEvent({
+      actorId: req.user!.userId, actorRole: req.user!.role, action: "PRODUCT_REVIEW_MODERATED",
+      targetType: "ProductReview", targetId: id, clientIp: req.ip, details: { decision },
+    });
+    res.json({ success: true });
   });
 
   // --------------------------------------------------------------------------
@@ -554,7 +642,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         req.user!.email,
         items,
         address.data,
-        initialStatus
+        initialStatus,
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO" }
       );
 
       let paymentDetails: any = null;

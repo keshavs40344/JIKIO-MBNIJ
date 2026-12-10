@@ -7,6 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/storefront.css">
+  <link rel="stylesheet" href="/reviews.css">
 </head>
 <body>
 
@@ -598,6 +599,7 @@
           </div>
 
           <h1 class="pdp-title" id="pdp-title">Garment Title</h1>
+          <button type="button" id="pdp-reviews-jump" class="reviews-link" hidden></button>
           <p class="pdp-desc" id="pdp-desc">Description</p>
 
           <!-- Price Display -->
@@ -690,6 +692,36 @@
       </div>
 
       <!-- Related Products Section -->
+      <section class="section-wrapper review-panel" id="pdp-reviews" aria-labelledby="pdp-reviews-title" hidden>
+        <h2 id="pdp-reviews-title" tabindex="-1">Customer reviews</h2>
+        <div class="review-layout">
+          <div>
+            <div id="pdp-review-summary"></div>
+            <p id="pdp-review-status" role="status"></p>
+            <button type="button" class="reviews-link" id="review-sign-in" hidden>Sign in to review a purchase</button>
+            <details id="write-review" hidden>
+              <summary>Write a review</summary>
+              <form id="review-form" class="review-form">
+                <fieldset>
+                  <legend>Overall rating</legend>
+                  <div class="review-rating">
+                    <label><input type="radio" name="rating" value="1" required><span>1<span class="screen-reader-only"> star</span></span></label>
+                    <label><input type="radio" name="rating" value="2"><span>2<span class="screen-reader-only"> stars</span></span></label>
+                    <label><input type="radio" name="rating" value="3"><span>3<span class="screen-reader-only"> stars</span></span></label>
+                    <label><input type="radio" name="rating" value="4"><span>4<span class="screen-reader-only"> stars</span></span></label>
+                    <label><input type="radio" name="rating" value="5"><span>5<span class="screen-reader-only"> stars</span></span></label>
+                  </div>
+                </fieldset>
+                <label>Title<input name="title" required minlength="3" maxlength="80"></label>
+                <label>Your experience<textarea name="body" rows="4" required minlength="20" maxlength="800" placeholder="How did the fit, fabric or colour compare with the listing?"></textarea></label>
+                <button type="submit" class="btn btn-gold">Submit review</button>
+                <p id="review-form-status" role="status"></p>
+              </form>
+            </details>
+          </div>
+          <div id="pdp-review-list" class="review-list"></div>
+        </div>
+      </section>
       <section class="section-wrapper" id="pdp-related-section" style="padding-top: 60px;">
         <div class="section-header">
           <span class="section-badge">Atelier Pairings</span>
@@ -1297,6 +1329,7 @@
         <div class="portal-nav-tabs">
           <button class="tab-btn active" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('orders')">Orders</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('reviews')">Reviews</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('categories')">Taxonomy &amp; Merchandising</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('sellers')">Seller Verification</button>
           <button class="tab-btn" onclick="switchAdminSubRoute('audit')">Audit Logs</button>
@@ -1307,6 +1340,24 @@
 
       <section id="admin-tab-orders" class="admin-sub-tab" style="display:none"><h2>Recent orders</h2>
         <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
+      </section>
+      <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
+        <div class="review-queue-head">
+          <h2 id="owner-reviews-title">Review moderation</h2>
+          <label for="review-queue-filter">Status
+            <select id="review-queue-filter">
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Published</option>
+              <option value="REJECTED">Declined</option>
+            </select>
+          </label>
+        </div>
+        <p id="owner-review-status" role="status"></p>
+        <div id="owner-review-rows" class="review-list"></div>
+        <div class="review-queue-actions" id="review-queue-pagination" hidden>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="review-queue-prev">Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="review-queue-next">Next</button>
+        </div>
       </section>
       <!-- Admin Tab 1: Product Moderation -->
       <div id="admin-tab-moderation" class="admin-sub-tab">
@@ -2078,6 +2129,7 @@
   </button>
 
   <script src="/storefront.js"></script>
+  <script src="/reviews.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

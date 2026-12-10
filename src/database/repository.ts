@@ -1,4 +1,7 @@
 import {
+  reviewPageSize, type PublishedReview, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
+} from "../types/product-review.js";
+import {
   DocumentType,
   SecurityAuditEventRecord,
   SellerDocumentRecord,
@@ -67,6 +70,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private variants: Map<string, ProductVariantRecord> = new Map();
   private orders: Map<string, CustomerOrderRecord> = new Map();
   private subOrders: Map<string, FulfilmentSubOrderRecord> = new Map();
+  private productReviews = new Map<string, PublishedReview & {
+    id: string; productId: string; customerId: string; status: ReviewStatus;
+  }>();
   private paymentTransactions: Map<string, PaymentTransactionRecord> = new Map();
   private settlementLedgers: Map<string, SettlementLedgerRecord[]> = new Map(); // sellerId -> entries
 
@@ -1649,6 +1655,56 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   public async findCustomerOrderById(orderId: string): Promise<CustomerOrderRecord | null> {
     const o = this.orders.get(orderId);
     return o ? { ...o } : null;
+  }
+
+  public async getPublishedReviews(productId: string) {
+    const approved = [...this.productReviews.values()]
+      .filter(item => item.productId === productId && item.status === "APPROVED")
+      .reverse();
+    const counts = [0, 0, 0, 0, 0];
+    for (const item of approved) counts[item.rating - 1]++;
+    return { counts, reviews: approved.slice(0, reviewPageSize)
+      .map(({ rating, title, body, createdAt, isDemo }) => ({ rating, title, body, createdAt, isDemo })) };
+  }
+
+  public async findCustomerReview(productId: string, customerId: string) {
+    const review = [...this.productReviews.values()].find(item => item.productId === productId && item.customerId === customerId);
+    return review?.status ?? null;
+  }
+
+  public async findReviewPurchase(productId: string, customerId: string): Promise<ReviewPurchase | null> {
+    for (const order of this.orders.values()) {
+      if (order.customerId !== customerId || order.paymentStatus !== OrderPaymentStatus.PAID) continue;
+      for (const subOrder of order.subOrders) {
+        if (subOrder.status !== FulfilmentStatus.DELIVERED) continue;
+        const item = subOrder.items.find(item => this.variants.get(item.variantId)?.productId === productId);
+        if (item) return { orderItemId: item.id, isDemo: true };
+      }
+    }
+    return null;
+  }
+
+  public async createProductReview(productId: string, customerId: string, purchase: ReviewPurchase, review: ReviewText) {
+    const duplicate = [...this.productReviews.values()].some(item => item.productId === productId && item.customerId === customerId);
+    if (duplicate) return null;
+    const id = crypto.randomUUID();
+    this.productReviews.set(id, { ...review, id, productId, customerId, isDemo: purchase.isDemo, status: "PENDING", createdAt: new Date() });
+    return id;
+  }
+
+  public async listReviewsForModeration(status: ReviewStatus, offset: number) {
+    return [...this.productReviews.values()].filter(item => item.status === status).reverse()
+      .slice(offset, offset + reviewPageSize + 1)
+      .map(({ id, productId, rating, title, body, isDemo, createdAt }) => ({
+        id, productTitle: this.products.get(productId)?.title ?? "Archived product", rating, title, body, isDemo, createdAt,
+      }));
+  }
+
+  public async moderateProductReview(id: string, decision: ReviewDecision) {
+    const review = this.productReviews.get(id);
+    if (!review || (review.status !== "PENDING" && !(review.status === "APPROVED" && decision === "REJECTED"))) return false;
+    review.status = decision;
+    return true;
   }
 
   public listRecentOrderSummaries() {
