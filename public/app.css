@@ -7583,3 +7583,19 @@ a.btn.w-100 {
 .portal-logout-btn:hover {
   background: rgba(133, 34, 41, 0.08) !important;
 }
+
+/* JIKIO storefront refinement: accessible, restrained retail presentation */
+.brand-link .brand-main { font-family: var(--font-sans); font-weight: 700; letter-spacing: .12em; font-size: clamp(1.35rem, 2.2vw, 1.85rem); }
+.brand-link .brand-sub { letter-spacing: .08em; color: var(--icm-muted); }
+:where(a,button,input,select,textarea):focus-visible { outline: 2px solid var(--icm-accent-dark); outline-offset: 3px; }
+.product-cards-grid > *, .product-grid > * { min-width: 0; }
+@media (max-width: 600px) {
+  .header-main-row { gap: 8px; }
+  .header-right-actions { gap: 4px; }
+  .discovery-toolbar-container { flex-wrap: wrap; gap: 10px; }
+  .discovery-sort-select { min-height: 44px; max-width: 100%; }
+  .header-right-actions .action-btn, .mobile-menu-toggle { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
