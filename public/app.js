@@ -4184,21 +4184,24 @@ async function toggleAdminCategoryStatus(categoryId, newStatus) {
 
 async function loadAdminSellers() {
   if (!state.adminToken) return;
+  const token = state.adminToken;
   try {
     const res = await fetch('/api/v1/admin/sellers', {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
+    if (state.adminToken !== token) return;
+    if (res.status === 401 || res.status === 403) { await adminLogout(false); return; }
     const tbody = document.getElementById('admin-sellers-table-body');
-    if (json.success && tbody) {
+    if (res.ok && json.success && Array.isArray(json.data) && tbody) {
       tbody.innerHTML = json.data
         .map(
           (s) => `
         <tr>
           <td><strong>${escapeHtml(s.storeName)}</strong></td>
-          <td><code>${escapeHtml(s.userId.substring(0, 8))}</code></td>
-          <td><span class="status-pill paid">${escapeHtml(s.verificationStatus)}</span></td>
-          <td>Curated Guild</td>
+          <td><code>${escapeHtml(String(s.userId || '').substring(0, 8))}</code></td>
+          <td><span class="status-pill ${s.verificationStatus === 'APPROVED' ? 'paid' : 'under_review'}">${escapeHtml(s.verificationStatus)}</span></td>
+          <td>Seller</td>
         </tr>
       `
         )
@@ -4211,13 +4214,16 @@ async function loadAdminSellers() {
 
 async function loadAdminAuditLogs() {
   if (!state.adminToken) return;
+  const token = state.adminToken;
   try {
     const res = await fetch('/api/v1/admin/audit-logs', {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
+    if (state.adminToken !== token) return;
+    if (res.status === 401 || res.status === 403) { await adminLogout(false); return; }
     const tbody = document.getElementById('admin-audit-table-body');
-    if (json.success && tbody) {
+    if (res.ok && json.success && Array.isArray(json.data) && tbody) {
       tbody.innerHTML = json.data
         .slice(0, 10)
         .map(
@@ -4227,7 +4233,7 @@ async function loadAdminAuditLogs() {
           <td>${escapeHtml(log.action)}</td>
           <td>${escapeHtml(log.actorRole)}</td>
           <td>${escapeHtml(log.targetType || '-')}</td>
-          <td>${new Date(log.timestamp).toLocaleTimeString()}</td>
+          <td>${escapeHtml(new Date(log.timestamp).toLocaleString('en-IN'))}</td>
         </tr>
       `
         )
@@ -4240,15 +4246,18 @@ async function loadAdminAuditLogs() {
 
 async function loadAdminTaxProposals() {
   if (!state.adminToken) return;
+  const token = state.adminToken;
   try {
     const res = await fetch('/api/v1/admin/tax/proposals', {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
+    if (state.adminToken !== token) return;
+    if (res.status === 401 || res.status === 403) { await adminLogout(false); return; }
     const tbody = document.getElementById('admin-tax-table-body');
-    if (json.success && tbody) {
+    if (res.ok && json.success && Array.isArray(json.data) && tbody) {
       if (json.data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No tax proposals in queue. All active products verified.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No tax proposals in queue.</td></tr>';
       } else {
         tbody.innerHTML = json.data
           .map(
@@ -4257,12 +4266,12 @@ async function loadAdminTaxProposals() {
             <td><strong>${escapeHtml(item.product.title)}</strong></td>
             <td>${escapeHtml(item.seller?.storeName || item.product.sellerId)}</td>
             <td><code>${escapeHtml(item.product.proposedHsn || item.product.approvedTaxConfig?.hsnCode || 'N/A')}</code></td>
-            <td><strong>${typeof item.product.proposedGstRate === 'number' ? (item.product.proposedGstRate * 100) + '%' : (item.product.approvedTaxConfig ? (item.product.approvedTaxConfig.approvedGstRate * 100) + '%' : '5%')}</strong></td>
-            <td><span style="font-size: 0.8rem; color: #555;">${escapeHtml(item.product.taxClassificationNotes || 'Artisanal handloom garment')}</span></td>
+            <td><strong>${typeof item.product.proposedGstRate === 'number' ? (item.product.proposedGstRate * 100) + '%' : (item.product.approvedTaxConfig ? (item.product.approvedTaxConfig.approvedGstRate * 100) + '%' : 'Not provided')}</strong></td>
+            <td><span style="font-size: 0.8rem; color: #555;">${escapeHtml(item.product.taxClassificationNotes || 'No notes provided')}</span></td>
             <td><span class="status-pill ${item.product.taxVerificationStatus === 'APPROVED' ? 'paid' : item.product.taxVerificationStatus === 'REJECTED' ? 'cancelled' : 'under_review'}">${escapeHtml(item.product.taxVerificationStatus || 'PENDING_REVIEW')}</span></td>
             <td>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button class="btn btn-gold btn-sm" data-jikio-dynamic="taxAPPROVED" data-jikio-arg="${escapeHtml(String(item.product.id))}" data-jikio-value="${escapeHtml(String(item.product.proposedGstRate ?? 0.05))}">Approve</button>
+                <button class="btn btn-gold btn-sm" data-jikio-dynamic="taxAPPROVED" data-jikio-arg="${escapeHtml(String(item.product.id))}" data-jikio-value="${escapeHtml(String(item.product.proposedGstRate ?? ''))}">Approve</button>
                 <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="taxCHANGES_REQUESTED" data-jikio-arg="${escapeHtml(String(item.product.id))}">Req. Changes</button>
                 <button class="btn btn-outline-dark btn-sm" data-jikio-dynamic="taxREJECTED" data-jikio-arg="${escapeHtml(String(item.product.id))}">Reject</button>
               </div>
@@ -4280,11 +4289,17 @@ async function loadAdminTaxProposals() {
 
 async function adminDecideTax(productId, status, approvedGstRate) {
   if (!state.adminToken) return;
-  const reason = status === 'REJECTED' ? prompt('Enter reason for tax rejection:', 'Statutory classification non-compliant') : undefined;
-  if (status === 'REJECTED' && !reason) return;
+  if (!['APPROVED','REJECTED','CHANGES_REQUESTED'].includes(status)) return;
+  const reason = prompt('Enter actual tax review findings')?.trim();
+  if (!reason) return;
+  if (status === 'APPROVED') {
+    const input = prompt('Enter verified GST percentage (0–100)');
+    if (input === null || !input.trim() || !Number.isFinite(Number(input)) || Number(input) < 0 || Number(input) > 100) return;
+    approvedGstRate = Number(input) / 100;
+  }
 
   try {
-    const res = await fetch(`/api/v1/admin/tax/products/${productId}/decision`, {
+    const res = await fetch(`/api/v1/admin/tax/products/${encodeURIComponent(productId)}/decision`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -4292,13 +4307,13 @@ async function adminDecideTax(productId, status, approvedGstRate) {
       },
       body: JSON.stringify({
         status,
-        approvedGstRate: status === 'APPROVED' ? (approvedGstRate ?? 0.05) : undefined,
+        approvedGstRate: status === 'APPROVED' ? approvedGstRate : undefined,
         reason,
-        reviewNotes: 'Verified against platform handloom schedule',
+        reviewNotes: reason,
       }),
     });
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       showToast(`Tax status updated to ${status}`);
       loadAdminTaxProposals();
       loadAdminModeration();
