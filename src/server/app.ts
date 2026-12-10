@@ -97,6 +97,23 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch { res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); }
   });
 
+  app.get("/api/v1/catalogue/products/:productId", async (req, res) => {
+    const id = req.params.productId;
+    if (typeof id !== "string" || !id.trim() || id.length > 200) {
+      res.status(400).json({success:false,error:{code:"INVALID_PRODUCT_ID"}}); return;
+    }
+    if (!deps?.catalogueService) {
+      res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}}); return;
+    }
+    try {
+      const product = await deps.catalogueService.detail(id);
+      if (!product) { res.status(404).json({success:false,error:{code:"PRODUCT_NOT_FOUND"}}); return; }
+      res.json({success:true,data:product});
+    } catch {
+      res.status(503).json({success:false,error:{code:"CATALOGUE_UNAVAILABLE"}});
+    }
+  });
+
   // Authentication Middleware
   const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.headers.authorization;
