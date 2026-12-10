@@ -1758,6 +1758,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
 
     for (const row of variantRows) {
+      if (row.product?.seller?.verificationStatus !== VerificationStatus.APPROVED) continue;
       const variant = this.mapVariant(row);
       const product = this.mapProduct(row.product);
       lookup.set(variant.id, {
