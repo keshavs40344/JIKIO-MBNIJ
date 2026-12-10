@@ -800,6 +800,15 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           where: { id: existing.userId, role: UserRole.SELLER_APPLICANT },
           data: { role: UserRole.APPROVED_SELLER, updatedAt: now },
         });
+      } else {
+        await tx.user.updateMany({
+          where: { id: existing.userId, role: UserRole.APPROVED_SELLER },
+          data: { role: UserRole.SELLER_APPLICANT, updatedAt: now },
+        });
+        await tx.session.updateMany({
+          where: { userId: existing.userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
       }
     });
   }
