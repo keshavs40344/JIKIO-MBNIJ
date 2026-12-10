@@ -60,4 +60,20 @@ export class CatalogueService {
  async sellerVariants(sellerId:string,productId:string) {
   return (await this.db.query("SELECT v.sku,v.size_label,v.colour_label,v.price_override_paise,v.active,i.available FROM public.jikio_product_variants v JOIN public.jikio_inventory i USING(sku,seller_id) JOIN public.jikio_sellers s USING(seller_id) WHERE v.seller_id=$1 AND v.product_id=$2 AND s.status='approved' ORDER BY v.sku LIMIT 100",[sellerId,productId])).rows;
  }
+ async registerSeller(sellerId:string,displayName:string) {
+  if (![sellerId,displayName].every(v=>typeof v==="string"&&v.trim()&&v.length<=200)) throw new Error("Invalid seller");
+  const result=await this.db.query("INSERT INTO public.jikio_sellers(seller_id,display_name,status) VALUES($1,$2,'pending') ON CONFLICT(seller_id) DO NOTHING RETURNING seller_id",[sellerId,displayName]);
+  return result.rows.length===1;
+ }
+ async sellerRegistration(sellerId:string) {
+  return (await this.db.query("SELECT seller_id,display_name,status FROM public.jikio_sellers WHERE seller_id=$1",[sellerId])).rows[0]??null;
+ }
+ async pendingSellers() {
+  return (await this.db.query("SELECT seller_id,display_name,status,created_at FROM public.jikio_sellers WHERE status='pending' ORDER BY created_at,seller_id LIMIT 100",[])).rows;
+ }
+ async decideSeller(sellerId:string,decision:string) {
+  if (!sellerId.trim()||sellerId.length>200||!["approved","rejected","suspended"].includes(decision)) throw new Error("Invalid seller decision");
+  const result=await this.db.query("UPDATE public.jikio_sellers SET status=$2 WHERE seller_id=$1 AND ((status='pending' AND $2 IN ('approved','rejected')) OR (status='approved' AND $2='suspended') OR (status='suspended' AND $2='approved')) RETURNING seller_id",[sellerId,decision]);
+  return result.rows.length===1;
+ }
 }
