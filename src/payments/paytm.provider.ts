@@ -88,6 +88,10 @@ export class PaytmPaymentProvider implements IPaymentProvider {
     // Calculate official HMAC-SHA256 checksum
     const signature = PaytmChecksum.generateSignature(paytmBody, creds.merchantKey);
 
+    if (process.env.NODE_ENV === "production" || cfg.environment === "production") {
+      throw new Error("Live Paytm transaction initiation is not implemented.");
+    }
+
     // In a live production runtime with outgoing internet access, a POST to
     // `${this.getGatewayBaseUrl()}/theia/api/v1/initiateTransaction?mid=${mid}&orderId=${orderNumber}`
     // retrieves the txnToken. For deterministic testing and sandbox simulation:
@@ -111,7 +115,7 @@ export class PaytmPaymentProvider implements IPaymentProvider {
         signature,
       },
       status: "INITIATED",
-      message: "Paytm transaction initiated successfully.",
+      message: "Simulated Paytm transaction initiated for testing only.",
     };
   }
 
@@ -216,6 +220,10 @@ export class PaytmPaymentProvider implements IPaymentProvider {
 
     if (!creds.merchantKey || !cfg.merchantId) {
       throw new Error("Paytm credentials not configured.");
+    }
+
+    if (process.env.NODE_ENV === "production" || cfg.environment === "production") {
+      throw new Error("Live Paytm transaction status verification is not implemented.");
     }
 
     // In local sandbox / testing without live HTTP reachability,
