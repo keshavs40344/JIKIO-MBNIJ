@@ -11,9 +11,9 @@ import {
   createRateLimiter,
   extractClientIp,
   hashIdentifierForRateLimit,
-  InMemoryRateLimitStore,
   IRateLimitStore,
 } from "../middleware/rate-limiter.js";
+import { createConfiguredRateLimitStore } from "../middleware/redis-rest-rate-limit-store.js";
 import {
   applySecurityHeadersMiddleware,
   createCorsAndOriginGuard,
@@ -85,7 +85,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   }
   const integrationManager = deps?.integrationManager || IntegrationManager.getInstance();
   const paytmProvider = deps?.paytmProvider || new PaytmPaymentProvider(integrationManager);
-  const rateLimitStore = deps?.rateLimitStore || new InMemoryRateLimitStore();
+  const rateLimitStore = deps?.rateLimitStore || createConfiguredRateLimitStore();
   const mfaGuard = deps?.mfaGuard || new MfaChallengeGuard({ maxFailures: 5, lockoutDurationMs: 15 * 60 * 1000 });
   const rateConfig = resolveRateLimitConfig(process.env);
 
