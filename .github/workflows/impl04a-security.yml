@@ -11,9 +11,6 @@ jobs:
     timeout-minutes: 25
     env:
       NODE_ENV: test
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?sslmode=disable
-      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci?sslmode=disable
-      PUPPETEER_SKIP_DOWNLOAD: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,8 +18,15 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npx puppeteer browsers install chrome
       - run: npx prisma validate
+        env:
+          DATABASE_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
+          DIRECT_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
       - run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
+          DIRECT_URL: postgresql://ci:SyntheticCiPass9xKm@localhost:5432/ci?sslmode=require
       - run: npm run typecheck
       - run: npm run build
       - run: npm audit --audit-level=high
