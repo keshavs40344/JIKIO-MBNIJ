@@ -117,7 +117,7 @@ export function applySecurityHeadersMiddleware(env: NodeJS.ProcessEnv = process.
       "form-action 'self'",
     ].join("; "));
 
-    if (runtime.isProduction || req.secure || req.headers["x-forwarded-proto"] === "https") {
+    if (runtime.isProduction || req.secure) {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     }
 
@@ -169,6 +169,7 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
   }
 
   return (req: Request, res: Response, next: NextFunction): void => {
+    res.vary("Origin");
     const origin = req.headers.origin;
     if (!origin) {
       next();
@@ -179,7 +180,6 @@ export function createCorsAndOriginGuard(env: NodeJS.ProcessEnv = process.env) {
     const allowed = isOriginPermitted(origin, hostHeader, req.protocol);
 
     if (allowed) {
-      res.vary("Origin");
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key");
