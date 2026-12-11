@@ -54,6 +54,21 @@ try {
   assert.equal(await page.$eval('#homepage-new-arrivals-grid .product-card', card => card.dataset.productId), 'prod_katan_sari');
   await page.click('#homepage-category-tabs-strip button:nth-child(2)');
   assert.equal(await page.$eval('#ik-discovery-title', heading => heading.textContent), 'Shop the collection');
+  await page.evaluate(() => {
+    const input = document.getElementById('search-overlay-input');
+    input.value = 'katan';
+    handleSearchOverlayInput({ target: input });
+  });
+  await page.waitForFunction(() => document.querySelector('#search-live-results .search-live-item'));
+  const searchPath = await page.$eval('#search-live-results .search-live-item', link => link.pathname);
+  assert.equal(searchPath, '/product/katan-silk-handloom-sari');
+  assert.equal(await page.evaluate(() => productImage(undefined)), '/assets/product-image-unavailable.svg');
+  assert.equal(await page.evaluate(() => productImage('javascript:alert(1)')), '/assets/product-image-unavailable.svg');
+  assert.equal(await page.evaluate(() => {
+    const card = renderProductCardHtml({ product: { id: 'fixture', slug: 'fixture', title: 'Fixture', images: [] }, variants: [{ id: 'v', availableStock: 0, price: 100 }], sellerStoreName: 'Seller' });
+    const node = document.createElement('div'); node.innerHTML = card;
+    return node.querySelector('.btn-card-quick-add').disabled && node.querySelector('img').getAttribute('src') === '/assets/product-image-unavailable.svg' && !node.querySelector('.card-badge-top-left');
+  }), true);
   await page.waitForSelector('#ik-style-edits .ik-story-card', { visible: true });
   assert.equal(await page.$$eval('.ik-story-card', links => links.length), 3);
   await page.click('[data-look-step="1"]');
