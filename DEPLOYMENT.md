@@ -94,3 +94,12 @@
 | **Transactional SMS / OTP** | Twilio / MSG91 (India) | OTP verification & dispatch alerts | $10 - $25 (usage-based) |
 | **Payment Gateway** | Razorpay / Stripe | Standard transaction fees (no fixed monthly) | ~2% per transaction |
 | **Total Baseline Running Cost** | | | **~$50 - $125 / month** |
+
+### Seller shop addresses and listing channels
+
+- Every approved seller has a permanent `/shops/<store-slug>` link. Sellers can choose an available handle when applying, or receive an automatic one. Old `/seller/<id>` storefront links continue working.
+- An approved product can be **My shop only** or **My shop + marketplace**. There is one product, price and inventory record. Both channels require seller and listing approval. Store-only items are not served by marketplace search, product pages or checkout. A store cart can contain only that shop's products.
+- Apply the normal Prisma migration before switching traffic. Existing listings default to both channels to preserve behavior.
+- Optional hosted platform subdomains: configure a wildcard DNS record and TLS for the actual marketplace domain. Set `JIKIO_STOREFRONT_BASE_DOMAIN` to the bare domain only after the ingress has been tested. Preserve the original public `Host` at the ingress; never override it with a user-controlled forwarding header.
+- Optional seller-owned domains: sellers can submit a hostname in the dashboard. The request does **not** activate it. As operator, verify ownership using the hosting provider's DNS record challenge, attach the hostname and issue HTTPS, then set `JIKIO_VERIFIED_STOREFRONT_HOSTS` to a JSON object such as `{"rohitgarments.example":"rohitgarments"}` and redeploy. Confirm the HTTPS hostname resolves to that approved storefront and a different shop is not reachable on that host. Remove the mapping at deprovisioning. Do not map arbitrary or unverified domains; owners retain their own registrar and DNS accounts.
+- These settings do not buy a domain, enable payments, or change existing checkout activation rules.

@@ -1,3 +1,4 @@
+import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
@@ -106,6 +107,35 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const allowSimulatedCheckout = process.env.NODE_ENV !== "production" &&
     (deps?.allowSimulatedCheckout ?? process.env.NODE_ENV === "test");
   const app = express();
+  const storefronts = storefrontRouting(process.env.JIKIO_STOREFRONT_BASE_DOMAIN, process.env.JIKIO_VERIFIED_STOREFRONT_HOSTS);
+  const publicSeller = async (slug: string, allowLegacyId = false) => {
+    const seller = await repo.findSellerProfileByStoreSlug(slug) ?? (allowLegacyId ? await repo.findSellerProfileById(slug) : null);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Storefront not found.");
+    return seller;
+  };
+  const storefrontFor = async (req: Request, explicit: unknown = req.query.store) => {
+    // Read the request Host only; proxy configuration must preserve the public Host.
+    const hostSlug = storefronts.resolve(req.get("host"));
+    if (explicit !== undefined && (typeof explicit !== "string" || !explicit || explicit.length > 120)) {
+      throw new ResourceNotFoundError("Storefront not found.");
+    }
+    const named = typeof explicit === "string" ? explicit : undefined;
+    if (hostSlug) {
+      const seller = await publicSeller(hostSlug);
+      if (named !== undefined && named !== hostSlug && named !== seller.id) throw new ResourceNotFoundError("Storefront not found.");
+      return seller;
+    }
+    return named ? await publicSeller(named, true) : undefined;
+  };
+  const listingFor = async (req: Request, slug: string) => {
+    const scope = await storefrontFor(req);
+    const result = await repo.findProductBySlug(slug);
+    return result && listedForChannel(result.product, scope?.id) ? result : null;
+  };
+  const linkInfo = (seller: { id: string; storeName: string; storeSlug?: string | null }) => {
+    const slug = seller.storeSlug ?? seller.id;
+    return { storeSlug: slug, storefrontPath: "/shops/" + encodeURIComponent(slug), ...storefronts.addresses(seller.storeSlug ?? "") };
+  };
 
   // Basic security middleware & body limits
   app.use(express.json({ limit: "1mb" }));
@@ -196,7 +226,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   });
 
   function sanitizePublicProduct<T extends { product: any; variants: any[]; sellerStoreName?: string }>(item: T): T {
-    const { costPrice, ...safeProduct } = item.product;
+    const { costPrice, taxSupportingDocKey, brandAuthorizationDocKey, taxClassificationNotes, ...safeProduct } = item.product;
     const safeVariants = (item.variants || []).map((v: any) => {
       const { costPrice: _, ...safeV } = v;
       return safeV;
@@ -208,10 +238,18 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     };
   }
 
+  app.get("/api/v1/storefront-context", async (req, res) => {
+    const slug = storefronts.resolve(req.get("host"));
+    const seller = slug ? await publicSeller(slug) : null;
+    res.set("Cache-Control", "no-store").json({ success: true, data: seller ? { storeName: seller.storeName, ...linkInfo(seller) } : null });
+  });
+
   app.get("/api/v1/products", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { categoryId, subcategoryId, occasion, fabric, q, minPrice, maxPrice, sort, sellerId, audience } = req.query;
+      const scope = await storefrontFor(req);
       const products = await repo.listApprovedProducts({
+        storefrontSellerId: scope?.id,
         categoryId: categoryId as string | undefined,
         subcategoryId: subcategoryId as string | undefined,
         audience: audience as string | undefined,
@@ -235,12 +273,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.get("/api/v1/sellers", async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const allSellers = await repo.listAllSellers();
+      const scoped = await storefrontFor(_req);
+      const allSellers = scoped ? [scoped] : await repo.listAllSellers();
       const approved = allSellers
         .filter((s) => s.verificationStatus === VerificationStatus.APPROVED)
         .map((s) => ({
           id: s.id,
           storeName: s.storeName,
+          ...linkInfo(s),
           verificationStatus: s.verificationStatus,
           verifiedAt: s.verifiedAt,
           memberSince: s.createdAt,
@@ -254,19 +294,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/sellers/:id", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const sellerId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const seller = await repo.findSellerProfileById(sellerId);
-      if (!seller || seller.verificationStatus !== VerificationStatus.APPROVED) {
-        res.status(404).json({ success: false, error: { message: "Artisan Guild or Seller not found." } });
-        return;
-      }
-
-      const products = await repo.listApprovedProducts({ sellerId: seller.id });
+      const seller = await storefrontFor(req, sellerId);
+      if (!seller) throw new ResourceNotFoundError("Storefront not found.");
+      const products = await repo.listApprovedProducts({ storefrontSellerId: seller.id });
       res.status(200).json({
         success: true,
         data: {
           seller: {
             id: seller.id,
             storeName: seller.storeName,
+            ...linkInfo(seller),
             verificationStatus: seller.verificationStatus,
             verifiedAt: seller.verifiedAt,
             memberSince: seller.createdAt,
@@ -282,7 +319,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/products/:slug", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
-      const result = await repo.findProductBySlug(slug);
+      const result = await listingFor(req, slug);
 
       if (!result) {
         res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
@@ -306,7 +343,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.get("/api/v1/products/:slug/reviews", optionalAuthenticate, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
-    const listing = await repo.findProductBySlug(String(req.params.slug));
+    const listing = await listingFor(req, String(req.params.slug));
     if (!listing) throw new ResourceNotFoundError("Product not found.");
     const productId = listing.product.id;
     const data = await repo.getPublishedReviews(productId);
@@ -329,7 +366,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       res.status(400).json({ success: false, error: { message: "Choose 1–5 stars, enter a short title, and write 20–800 characters." } });
       return;
     }
-    const listing = await repo.findProductBySlug(String(req.params.slug));
+    const listing = await listingFor(req, String(req.params.slug));
     if (!listing) throw new ResourceNotFoundError("Product not found.");
     const customerId = req.user!.userId;
     const productId = listing.product.id;
@@ -389,7 +426,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const repriced = await repo.repriceCart(items);
+      const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
+      const repriced = await repo.repriceCart(items, scope?.id);
       res.status(200).json({ success: true, data: repriced });
     } catch (err) {
       next(err);
@@ -653,13 +691,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
+      const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
       const order = await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
         items,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO" }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
       );
 
       let paymentDetails: any = null;
@@ -812,10 +851,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      if (sanitized.storeSlug && await repo.findSellerProfileByStoreSlug(sanitized.storeSlug)) {
+        res.status(409).json({ success: false, error: { message: "That shop address is already in use." } });
+        return;
+      }
       const profile = await repo.createSellerProfile({
         id: crypto.randomUUID(),
         userId: req.user!.userId,
         storeName: sanitized.storeName,
+        storeSlug: sanitized.storeSlug,
         businessGstin: sanitized.businessGstin || null,
         businessPan: sanitized.businessPan || null,
         registeredAddress: sanitized.registeredAddress,
@@ -855,6 +899,48 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  app.get("/api/v1/seller/storefront", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    res.json({ success: true, data: { ...linkInfo(profile), requestedStoreDomain: profile.requestedStoreDomain ?? null } });
+  });
+
+  app.put("/api/v1/seller/storefront/domain-request", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    const input = req.body?.domain;
+    const domain = typeof input === "string" ? input.trim().toLowerCase() : input === null ? null : undefined;
+    if (domain === undefined || (domain !== null && !storefronts.canRequest(domain))) {
+      res.status(400).json({ success: false, error: { message: "Enter an unattached hostname you own, without https://, a path or a port." } });
+      return;
+    }
+    await repo.updateSellerDomainRequest(profile.id, domain);
+    res.json({ success: true, data: { requestedStoreDomain: domain } });
+  });
+
+  app.patch("/api/v1/seller/products/:id/channel", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const { marketplaceListed } = req.body ?? {};
+    if (typeof marketplaceListed !== "boolean") {
+      res.status(400).json({ success: false, error: { message: "Choose Store only or Store and marketplace." } });
+      return;
+    }
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    const id = String(req.params.id);
+    const item = await repo.findProductById(id);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED || item?.sellerId !== profile.id) {
+      throw new ResourceNotFoundError("Listing not found.");
+    }
+    await repo.updateProduct(id, { marketplaceListed });
+    await auditLogger.logSecurityEvent({
+      actorId: req.user!.userId, actorRole: req.user!.role, action: "SELLER_LISTING_CHANNEL_CHANGED",
+      targetType: "Product", targetId: id, clientIp: req.ip, details: { marketplaceListed },
+    });
+    res.json({ success: true, data: { marketplaceListed } });
   });
 
   app.post("/api/v1/seller/documents/upload", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -967,8 +1053,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         dispatchLeadDays,
         serviceableRegions,
         discountConfig,
+        marketplaceListed,
       } = req.body;
 
+      if (marketplaceListed !== undefined && typeof marketplaceListed !== "boolean") {
+        res.status(400).json({ success: false, error: { message: "Choose Store only or Store and marketplace." } });
+        return;
+      }
       if (!title || !categoryId || !Array.isArray(variants) || variants.length === 0) {
         res.status(400).json({ success: false, error: { message: "Title, categoryId, and variants array are required." } });
         return;
@@ -1022,6 +1113,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           dispatchLeadDays: typeof dispatchLeadDays === "number" ? dispatchLeadDays : 3,
           serviceableRegions: Array.isArray(serviceableRegions) ? serviceableRegions : ["ALL_INDIA"],
           discountConfig: discountConfig || null,
+          marketplaceListed: marketplaceListed !== false,
           createdAt: new Date(),
           updatedAt: new Date(),
         },
@@ -2111,6 +2203,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       statusCode = 404;
       code = "NOT_FOUND";
       message = err.message;
+    } else if ((err as Error & { code?: string }).code === "P2002") {
+      statusCode = 409;
+      code = "ALREADY_IN_USE";
+      message = "That value is already in use. Choose another.";
     } else if ("statusCode" in err && typeof (err as any).statusCode === "number") {
       statusCode = (err as any).statusCode;
       code = err.name.toUpperCase();

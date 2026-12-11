@@ -1,3 +1,4 @@
+import { storeSlugFor } from "../storefront/channels.js";
 import {
   reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
@@ -78,15 +79,6 @@ function toNum(val: any, fallback = 0): number {
 function toOptNum(val: any): number | null {
   if (val === null || val === undefined) return null;
   return toNum(val);
-}
-
-function slugifyStore(name: string, idSuffix: string): string {
-  const base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48);
-  return `${base || "atelier"}-${idSuffix.slice(0, 6)}`;
 }
 
 class OrderStateError extends Error {
@@ -316,6 +308,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       id: row.id,
       userId: row.userId,
       storeName: row.storeName,
+      storeSlug: row.storeSlug ?? null,
+      requestedStoreDomain: row.requestedStoreDomain ?? null,
       businessGstin: row.businessGstin ?? null,
       businessPan: row.businessPan ?? null,
       registeredAddress: row.registeredAddress ?? null,
@@ -408,6 +402,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       brandAuthorizationDocKey: row.brandAuthorizationDocKey ?? null,
       images: Array.isArray(row.images) ? [...row.images] : [],
       isActive: Boolean(row.isActive),
+      marketplaceListed: row.marketplaceListed !== false,
       styleTags: Array.isArray(row.styleTags) ? [...row.styleTags] : [],
       costPrice: toOptNum(row.costPrice),
       proposedHsn: row.proposedHsn ?? null,
@@ -732,7 +727,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           id: profile.id,
           userId: profile.userId,
           storeName: profile.storeName,
-          storeSlug: slugifyStore(profile.storeName, profile.id),
+          storeSlug: profile.storeSlug ?? storeSlugFor(profile.storeName, profile.id),
           businessGstin: profile.businessGstin ?? null,
           businessPan: profile.businessPan ?? null,
           registeredAddress: profile.registeredAddress ?? null,
@@ -763,6 +758,15 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
 
     return this.mapSellerProfile(row);
+  }
+
+  public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {
+    await this.prisma.sellerProfile.update({ where: { id: sellerId }, data: { requestedStoreDomain: domain } });
+  }
+
+  public async findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null> {
+    const row = await this.prisma.sellerProfile.findUnique({ where: { storeSlug: slug } });
+    return row ? this.mapSellerProfile(row) : null;
   }
 
   public async findSellerProfileById(id: string): Promise<SellerProfileRecord | null> {
@@ -1048,6 +1052,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           images: product.images ?? [],
           styleTags: product.styleTags ?? [],
           isActive: product.isActive,
+          marketplaceListed: product.marketplaceListed !== false,
           costPrice: product.costPrice ?? null,
           proposedHsn: product.proposedHsn ?? null,
           proposedGstRate: product.proposedGstRate ?? null,
@@ -1321,6 +1326,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           ...(updates.images !== undefined ? { images: updates.images } : {}),
           ...(updates.styleTags !== undefined ? { styleTags: updates.styleTags } : {}),
           ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
+          ...(updates.marketplaceListed !== undefined ? { marketplaceListed: updates.marketplaceListed } : {}),
           ...(updates.costPrice !== undefined ? { costPrice: updates.costPrice } : {}),
           ...(updates.proposedHsn !== undefined ? { proposedHsn: updates.proposedHsn } : {}),
           ...(updates.proposedGstRate !== undefined ? { proposedGstRate: updates.proposedGstRate } : {}),
@@ -1545,6 +1551,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   }
 
   public async listApprovedProducts(filter?: {
+    storefrontSellerId?: string;
     categoryId?: string;
     subcategoryId?: string;
     audience?: string;
@@ -1556,9 +1563,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     sortBy?: "price_asc" | "price_desc" | "newest";
     sellerId?: string;
   }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]> {
+    if (filter?.storefrontSellerId && filter.sellerId && filter.storefrontSellerId !== filter.sellerId) return [];
     const rows = await this.prisma.product.findMany({
       where: {
         ...this.publishedProductFilter(),
+        ...(filter?.storefrontSellerId ? { sellerId: filter.storefrontSellerId } : { marketplaceListed: true }),
         ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
       },
       include: {
@@ -1752,7 +1761,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   // ------------------- CART REPRICING -------------------
   private async buildVariantLookupMap(
     db: any,
-    rawItems: { variantId: string; quantity: number }[]
+    rawItems: { variantId: string; quantity: number }[],
+    storefrontSellerId?: string
   ): Promise<{ lookup: Map<string, VariantResolutionLookup>; invIdByVariant: Map<string, string> }> {
     const lookup = new Map<string, VariantResolutionLookup>();
     const invIdByVariant = new Map<string, string>();
@@ -1766,7 +1776,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     if (variantIds.length === 0) return { lookup, invIdByVariant };
 
     const variantRows = await db.productVariant.findMany({
-      where: { id: { in: variantIds }, product: this.publishedProductFilter() },
+      where: { id: { in: variantIds }, product: { ...this.publishedProductFilter(), ...(storefrontSellerId ? { sellerId: storefrontSellerId } : { marketplaceListed: true }) } },
       include: {
         inventory: true,
         product: {
@@ -1794,8 +1804,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return { lookup, invIdByVariant };
   }
 
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
-    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems);
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart> {
+    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems, storefrontSellerId);
     return computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
   }
 
@@ -1846,7 +1856,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           if (replayInTx) return replayInTx;
         }
 
-        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems);
+        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems, options?.storefrontSellerId);
         const repriced = computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
         if (!repriced.isValidForCheckout) {
           throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);

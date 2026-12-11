@@ -275,6 +275,7 @@ model SellerProfile {
   user               User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   storeName          String             @unique
   storeSlug          String?            @unique
+  requestedStoreDomain String?
   storeDescription   String?
   businessGstin      String?            @unique
   businessPan        String?
@@ -417,6 +418,7 @@ model Product {
   images                   String[]
   styleTags                String[]
   isActive                 Boolean                 @default(true)
+  marketplaceListed        Boolean                 @default(true)
   isDeleted                Boolean                 @default(false)
   costPrice                Decimal?                @db.Decimal(12, 2)
   proposedHsn              String?
@@ -444,6 +446,7 @@ model Product {
   reviews           ProductReview[]
 
   @@index([sellerId, moderationStatus, isActive])
+  @@index([marketplaceListed, moderationStatus, isActive])
   @@index([categoryId, moderationStatus, isActive])
   @@index([taxVerificationStatus])
 }

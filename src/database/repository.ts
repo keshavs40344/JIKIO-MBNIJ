@@ -1,3 +1,5 @@
+import { listedForChannel, storeSlugFor } from "../storefront/channels.js";
+import type { OrderCreationOptions } from "./repository.interface.js";
 import {
   reviewPageSize, type PublishedReview, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
@@ -260,6 +262,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       id: sellerCId,
       userId: "user_artisan_mithila",
       storeName: "Mithila Master Weavers & Art Guild",
+      storeSlug: "mithila-weavers",
       businessGstin: null,
       businessPan: null,
       registeredAddress: "Local demo storefront",
@@ -274,6 +277,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       id: sellerAId,
       userId: "user_weaver_banaras",
       storeName: "Banaras Heritage Silks",
+      storeSlug: "banaras-heritage",
       businessGstin: null,
       businessPan: null,
       registeredAddress: "Local demo storefront",
@@ -288,6 +292,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       id: sellerBId,
       userId: "user_jaipur_royal",
       storeName: "Jaipur Royal Weaves",
+      storeSlug: "jaipur-royal",
       businessGstin: null,
       businessPan: null,
       registeredAddress: "Local demo storefront",
@@ -619,8 +624,24 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   // ------------------- SELLER PROFILE REPOSITORY -------------------
   public async createSellerProfile(profile: SellerProfileRecord): Promise<SellerProfileRecord> {
-    this.sellerProfiles.set(profile.id, { ...profile });
-    return profile;
+    const saved = { ...profile, storeSlug: profile.storeSlug ?? storeSlugFor(profile.storeName, profile.id) };
+    if ([...this.sellerProfiles.values()].some(seller => seller.storeSlug === saved.storeSlug)) {
+      throw Object.assign(new Error("Shop address is already in use."), { statusCode: 409 });
+    }
+    this.sellerProfiles.set(profile.id, saved);
+    return saved;
+  }
+
+  public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {
+    const seller = this.sellerProfiles.get(sellerId);
+    if (seller) this.sellerProfiles.set(sellerId, { ...seller, requestedStoreDomain: domain, updatedAt: new Date() });
+  }
+
+  public async findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null> {
+    for (const seller of this.sellerProfiles.values()) {
+      if ((seller.storeSlug ?? storeSlugFor(seller.storeName, seller.id)) === slug) return { ...seller };
+    }
+    return null;
   }
 
   public async findSellerProfileById(id: string): Promise<SellerProfileRecord | null> {
@@ -1103,6 +1124,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   public async listApprovedProducts(filter?: {
+    storefrontSellerId?: string;
     categoryId?: string;
     subcategoryId?: string;
     audience?: string;
@@ -1117,7 +1139,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
     for (const prod of this.products.values()) {
-      if (!this.isProductPublished(prod)) continue;
+      if (!this.isProductPublished(prod) || !listedForChannel(prod, filter?.storefrontSellerId)) continue;
 
       if (filter?.categoryId) {
         let catMatches = prod.categoryId === filter.categoryId;
@@ -1241,8 +1263,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   // ------------------- CART REPRICING ENGINE -------------------
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
-    return this.priceCart(rawItems);
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart> {
+    return this.priceCart(rawItems, storefrontSellerId);
   }
 
   private isProductPublished(product: ProductRecord): boolean {
@@ -1251,7 +1273,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       this.categories.get(product.categoryId)?.isActive !== false;
   }
 
-  private priceCart(rawItems: { variantId: string; quantity: number }[]): RepricedCart {
+  private priceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): RepricedCart {
     const repricedItems: RepricedCartItem[] = [];
     const validationErrors: string[] = [];
     let subtotal = 0;
@@ -1281,7 +1303,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
 
       const product = this.products.get(variant.productId);
-      if (!product || !this.isProductPublished(product)) {
+      if (!product || !this.isProductPublished(product) || !listedForChannel(product, storefrontSellerId)) {
         validationErrors.push(`Product '${product?.title || item.variantId}' is currently unavailable.`);
         continue;
       }
@@ -1398,10 +1420,11 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     customerEmail: string,
     rawItems: { variantId: string; quantity: number }[],
     shippingAddress: OrderAddress,
-    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID
+    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID,
+    options?: OrderCreationOptions
   ): Promise<CustomerOrderRecord> {
     // Reprice against the inventory and approved catalogue.
-    const repriced = this.priceCart(rawItems);
+    const repriced = this.priceCart(rawItems, options?.storefrontSellerId);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
     }

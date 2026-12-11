@@ -776,7 +776,7 @@
         <div class="seller-banner-details">
           <div class="seller-tag-row">
             <span class="badge-pill">Platform Verified Atelier</span>
-            <span class="seller-verified-status">✓ 88% Net Collective Payout</span>
+            <a id="seller-share-store" class="store-page-link" href="/brands">Shop link ↗</a>
           </div>
           <h1 class="seller-name-heading" id="seller-profile-name">Store Name</h1>
           <p class="seller-bio-text" id="seller-profile-bio">Preserving generational craft heritage with contemporary bespoke apparel.</p>
@@ -785,7 +785,7 @@
 
       <div class="section-header" style="margin-top: 40px;">
         <span class="section-badge">Atelier Catalogue</span>
-        <h2 class="section-title">Creations From This Workshop</h2>
+        <h2 class="section-title">Shop this collection</h2>
       </div>
 
       <div class="product-cards-grid" id="seller-products-grid">
@@ -1207,6 +1207,11 @@
             <input id="seller-application-name" name="storeName" required minlength="2" maxlength="100">
           </div>
           <div class="form-group">
+            <label for="seller-application-slug">Shop address <small>(optional)</small></label>
+            <input id="seller-application-slug" name="storeSlug" placeholder="rohitgarments" pattern="[a-z0-9][a-z0-9\-]{1,40}[a-z0-9]" minlength="3" maxlength="42" autocapitalize="none">
+            <small>If you leave it blank, JIKIO creates a shop address for you.</small>
+          </div>
+          <div class="form-group">
             <label for="seller-application-address">Registered business address</label>
             <textarea id="seller-application-address" name="registeredAddress" required minlength="5" maxlength="300"></textarea>
           </div>
@@ -1246,7 +1251,8 @@
           </div>
           <button class="btn btn-gold btn-sm" onclick="openAddProductModal()">+ Add New Garment</button>
         </div>
-        <div class="table-responsive">
+        <div id="seller-store-address" class="seller-store-address" aria-live="polite">Loading shop address…</div>
+          <div class="table-responsive">
           <table class="data-table">
             <thead>
               <tr>
@@ -1790,6 +1796,12 @@
       <form id="seller-add-product-form" onsubmit="submitSellerProduct(event)" class="modal-content-pad">
         <div class="form-row-2col">
           <div class="form-group">
+            <label for="prod-channel">Sell through</label>
+            <select id="prod-channel" aria-describedby="prod-channel-hint">
+              <option value="both">My shop and the JIKIO marketplace</option>
+              <option value="store">My shop only</option>
+            </select>
+            <small id="prod-channel-hint">Both channels share stock. Products appear only after approval.</small>
             <label for="prod-title">Garment Title *</label>
             <input type="text" id="prod-title" required placeholder="e.g. Handspun Bhagalpuri Tussar Silk Saree">
           </div>

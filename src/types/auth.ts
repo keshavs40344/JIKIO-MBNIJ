@@ -50,6 +50,8 @@ export interface SessionRecord {
 }
 
 export interface SellerProfileRecord {
+  storeSlug?: string | null;
+  requestedStoreDomain?: string | null;
   id: string;
   userId: string;
   storeName: string;

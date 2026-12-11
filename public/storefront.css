@@ -31,3 +31,38 @@
 @media(prefers-reduced-motion:reduce){
 *,*::before,*::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* Editorial masthead: ink, mineral lime and warm paper. */
+#view-home{--jikio-ink:#17221b;--jikio-paper:#f4f0e6;--jikio-signal:#e2f179;--jikio-rule:#cbc4b4;background:var(--jikio-paper);color:var(--jikio-ink)}
+#view-home .lookbook{width:min(1440px,100%);grid-template-columns:minmax(0,.83fr) minmax(0,1.17fr);background:var(--jikio-ink);color:#fff9e8;isolation:isolate}
+#view-home .look-copy{min-width:0;padding:clamp(28px,5vw,82px)}
+#view-home .look-copy small{color:var(--jikio-signal);display:flex;align-items:center;gap:.75em;letter-spacing:.15em}
+#view-home .look-copy small::before{content:"";width:24px;border-top:1px solid currentColor}
+#view-home .lookbook h1{font-size:clamp(2.6rem,6.65vw,6.15rem);line-height:.94;text-wrap:balance;max-width:10ch}
+#view-home .look-copy p{max-width:30ch;color:#e6e2d1}
+#view-home #look-link{background:var(--jikio-signal);color:var(--jikio-ink);min-height:44px;display:inline-flex;align-items:center}
+#view-home #look-photo{min-width:0;height:100%;min-height:clamp(365px,40vw,575px);max-height:680px;background:#303d30}
+#view-home .look-controls{gap:clamp(8px,1.5vw,22px)}
+#view-home .look-controls button{min-height:44px;color:#e2ded0}
+#view-home .look-controls [aria-pressed=true]{color:var(--jikio-signal);border-color:currentColor}
+#view-home .lookbook :focus-visible{outline:2px solid #fff9e8;outline-offset:4px}
+#view-home .market-selection .section-header-row{align-items:baseline;padding-bottom:.9rem;border-bottom:1px solid var(--jikio-rule)}
+#view-home .market-selection .section-title{font:400 clamp(2rem,4.4vw,4.5rem)/1 Georgia,serif;letter-spacing:-.045em;color:var(--jikio-ink);margin:0}
+#view-home #catalog-density{min-height:44px;border-color:var(--jikio-rule);background-color:#fffaf0;color:var(--jikio-ink)}
+#view-home #homepage-category-tabs-strip{scroll-padding-inline:.25rem;padding:.35rem .25rem .55rem}
+#view-home #homepage-category-tabs-strip button{min-height:44px}
+#view-seller-store .seller-profile-banner{background:#17221b;color:#fff9e8;border:0;border-radius:0;align-items:center}
+#view-seller-store .seller-name-heading{color:#fff9e8;font:400 clamp(2rem,5.8vw,4.6rem)/1.05 Georgia,serif;overflow-wrap:anywhere}
+#view-seller-store .seller-bio-text{color:#e6e2d1;max-width:54ch}
+#view-seller-store .badge-pill{background:#e2f179;color:#17221b}
+.store-page-link{color:#e2f179;text-decoration:underline;text-underline-offset:.2em}
+.seller-store-address{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem;border-block:1px solid #cbc4b4;padding:.65rem 0;margin:0 0 1rem;overflow-wrap:anywhere}
+.seller-store-address a{font-weight:700;color:#233d2f;min-height:44px;display:inline-flex;align-items:center}
+#seller-catalog-table-body select{max-width:100%;min-height:42px;padding:.35rem;font:inherit}
+#seller-catalog-table-body small{display:block}
+.seller-shop-host .primary-nav,.seller-shop-host .utility-strip,.seller-shop-host .mobile-menu-toggle,.seller-shop-host .mobile-quick-categories{display:none}
+@media(max-width:700px){#view-home .lookbook{grid-template-columns:minmax(0,1fr)}#view-home #look-photo{height:clamp(215px,61vw,380px);min-height:0;object-position:center 40%}#view-home .look-copy{padding:22px max(18px,5vw) 26px}#view-home .lookbook h1{font-size:clamp(2.4rem,11vw,4.4rem)}#view-home .market-selection .section-header-row{display:flex;flex-wrap:wrap;gap:.65rem 1rem;justify-content:space-between}}
+@media(prefers-reduced-motion:no-preference){#view-home.active .look-copy{animation:jikio-ink-arrive 360ms cubic-bezier(.2,.7,.3,1) both}@keyframes jikio-ink-arrive{from{opacity:.7;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){#view-home #look-link{transition:transform 160ms ease}#view-home #look-link:hover{transform:translateY(-2px)}}
+.seller-store-address form{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.seller-store-address form input{min-height:42px;max-width:100%;padding:.45rem;border:1px solid #adab9d}
