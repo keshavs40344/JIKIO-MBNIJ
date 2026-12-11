@@ -3092,7 +3092,7 @@ function handleSearchOverlayInput(e) {
 
   searchDebounceTimer = setTimeout(async () => {
     try {
-      const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(val), store));
+      const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(val) + '&limit=5', store));
       const json = await res.json();
       if (epoch !== searchSuggestionEpoch || store !== activeStore) return;
       resultsContainer.style.display = 'block';

@@ -2,6 +2,7 @@ import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
 import { rankCatalogue } from "../storefront/search-ranking.js";
+import { createCorsAndOriginGuard } from "../middleware/origin-guard.js";
 import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
@@ -163,11 +164,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     req.requestId = crypto.randomUUID();
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("X-Request-Id", req.requestId);
     if (/^\/api(?:\/|$)/i.test(req.path)) res.setHeader("Cache-Control", "no-store");
     next();
   });
 
+  app.use("/api", createCorsAndOriginGuard());
   app.use("/api/v1/seller/documents/upload", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
 
