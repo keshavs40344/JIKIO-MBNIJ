@@ -389,11 +389,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       return;
     }
     const scope = await storefrontFor(req);
-    const { q, categoryId, sort, offset = 0 } = parsed.data;
+    const { q, categoryId, sort, minPrice, maxPrice, offset = 0 } = parsed.data;
     const store = scope?.storeSlug ?? scope?.id;
-    const rows = await repo.listApprovedProducts({ storefrontSellerId: scope?.id, searchQuery: q, categoryId, sortBy: sort });
+    const rows = await repo.listApprovedProducts({ storefrontSellerId: scope?.id, searchQuery: q, categoryId, sortBy: sort, minPrice, maxPrice });
     const ranked = q && !sort ? await rankCatalogue(q, rows) : rows;
-    res.type("html").send(renderBrowse(ranked.slice(offset,offset+24), await repo.listCategories(), { q, categoryId, sort, offset, store }, ranked.length, runtime.mode === "demo", scope?.storeName));
+    res.type("html").send(renderBrowse(ranked.slice(offset,offset+24), await repo.listCategories(), { q, categoryId, sort, minPrice, maxPrice, offset, store }, ranked.length, runtime.mode === "demo", scope?.storeName));
   });
   app.get("/browse/product/:slug", async (req, res) => {
     browseHeaders(res);
@@ -406,6 +406,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     const seller = await repo.findSellerProfileById(result.product.sellerId);
     res.type("html").send(renderBrowseProduct({ ...result, sellerStoreName: seller?.storeName }, runtime.mode === "demo", store));
+  });
+
+  app.use("/browse", (err: Error, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(err); return; }
+    browseHeaders(res);
+    const missing = err instanceof ResourceNotFoundError;
+    res.status(missing ? 404 : 503).type("html").send(browsePage(
+      missing ? "Collection not found" : "Catalogue unavailable",
+      missing ? "<h1>Collection not found</h1>" : "<h1>Catalogue temporarily unavailable</h1><p>Please try again later.</p>",
+      runtime.mode === "demo"
+    ));
   });
 
   app.get("/api/v1/products", async (req: Request, res: Response, next: NextFunction): Promise<void> => {

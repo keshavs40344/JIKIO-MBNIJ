@@ -16,6 +16,16 @@ describe("script-free storefront",()=>{
   await api.get("/browse/product/katan-silk-handloom-sari").expect(200).expect(res=>expect(res.text).toContain("Available variants"));
   await api.get("/browse/product/not-an-existing-product").expect(404);
  });
+ it("preserves seller scope and native price filters",async()=>{
+  const scoped=await api.get("/browse?store=banaras-heritage&q=katan").expect(200);
+  expect(scoped.text).toContain('name="store" value="banaras-heritage"');
+  expect(scoped.text).toContain('store=banaras-heritage');
+  await api.get("/browse/product/katan-silk-handloom-sari?store=mithila-weavers").expect(404);
+  await api.get("/browse?store=does-not-exist").expect(404).expect("Content-Type",/html/);
+  const price=await api.get("/browse?q=katan&maxPrice=100").expect(200);
+  expect(price.text).toContain("No matching products.");
+  await api.get("/browse?minPrice=1000&maxPrice=100").expect(400);
+ });
  it("escapes user-controlled search and rejects invalid query shape",async()=>{
   await api.get("/browse").query({q:'<script>alert(1)</script>'}).expect(200).expect(res=>expect(res.text).not.toContain("<script"));
   await api.get("/browse?offset=-1").expect(400);
