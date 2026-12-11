@@ -62,7 +62,13 @@ const state = {
   adminToken: null,
 };
 
-// Safe Currency Formatter (Guarantees authentic Rupee symbol)
+// Currency formatter
+const missingProductPhoto = "/assets/product-photo-unavailable.svg";
+function productPhotos(product) {
+  return (Array.isArray(product.images) ? product.images : []).filter(url =>
+    typeof url === "string" && url.trim() && url !== "/assets/campaigns/campaign-main-hero.jpg" &&
+    !url.startsWith("https://images.unsplash.com/photo-1610030469983-98e550d6193c?"));
+}
 function formatPrice(val) {
   return '₹' + Number(val || 0).toLocaleString('en-IN');
 }
@@ -260,7 +266,7 @@ async function handleRoute(pathname, search) {
   // 2. Shop Directory: /shop
   if (pathname === '/shop') {
     activateView('view-shop');
-    document.title = 'All Handcrafted Collections — ICM Madhubani';
+    document.title = 'All Handcrafted Collections — IKIO';
     state.activeAudience = searchParams.get('audience') || '';
     state.activeCategory = searchParams.get('category') || '';
     state.activeSubcategory = searchParams.get('subcategory') || '';
@@ -283,7 +289,7 @@ async function handleRoute(pathname, search) {
     state.activeFabric = searchParams.get('fabric') || '';
     state.activePrice = searchParams.get('price') || '';
     state.activeSort = searchParams.get('sort') || '';
-    document.title = "Women's Royal Couture & Handlooms — ICM Madhubani";
+    document.title = "Women's Royal Couture & Handlooms — IKIO";
     renderCatalogPage();
     return;
   }
@@ -298,7 +304,7 @@ async function handleRoute(pathname, search) {
     state.activeFabric = searchParams.get('fabric') || '';
     state.activePrice = searchParams.get('price') || '';
     state.activeSort = searchParams.get('sort') || '';
-    document.title = "Men's Royal Heritage & Tailoring — ICM Madhubani";
+    document.title = "Men's Royal Heritage & Tailoring — IKIO";
     renderCatalogPage();
     return;
   }
@@ -313,7 +319,7 @@ async function handleRoute(pathname, search) {
     state.activeFabric = searchParams.get('fabric') || '';
     state.activePrice = searchParams.get('price') || '';
     state.activeSort = searchParams.get('sort') || '';
-    document.title = "Kids & Heirloom Heritage Wear — ICM Madhubani";
+    document.title = "Kids & Heirloom Heritage Wear — IKIO";
     renderCatalogPage();
     return;
   }
@@ -322,7 +328,7 @@ async function handleRoute(pathname, search) {
   if (pathname === '/atelier') {
     activateView('view-home');
     loadEditorialVideo();
-    document.title = 'Virtual Bespoke Atelier — ICM Madhubani';
+    document.title = 'Virtual Bespoke Atelier — IKIO';
     await loadCategories();
     await loadAllProducts();
     initCampaignCarousel();
@@ -347,7 +353,7 @@ async function handleRoute(pathname, search) {
     state.activeSort = searchParams.get('sort') || '';
     const cat = state.categories.find((c) => c.id === state.activeCategory || c.slug === state.activeCategory);
     const catName = cat ? cat.name : 'Artisanal Category';
-    document.title = `${catName} — ICM Madhubani`;
+    document.title = `${catName} — IKIO`;
     renderCatalogPage();
     return;
   }
@@ -358,7 +364,7 @@ async function handleRoute(pathname, search) {
     activateView('view-shop');
     state.activeCategory = '';
     state.activeOccasion = slug.charAt(0).toUpperCase() + slug.slice(1);
-    document.title = `${state.activeOccasion} Royal Edit — ICM Madhubani`;
+    document.title = `${state.activeOccasion} Royal Edit — IKIO`;
     renderCatalogPage();
     return;
   }
@@ -366,7 +372,7 @@ async function handleRoute(pathname, search) {
   // 5. Brands & Guilds Directory: /brands
   if (pathname === '/brands') {
     activateView('view-brands');
-    document.title = 'Curated Master Artisan Guilds — ICM Madhubani';
+    document.title = 'Curated Master Artisan Guilds — IKIO';
     renderBrandsDirectoryPage();
     return;
   }
@@ -377,7 +383,7 @@ async function handleRoute(pathname, search) {
     // Check if it's a seller internal workspace route
     if (sellerPortalPages.has(slug)) {
       activateView('view-seller');
-      document.title = 'Artisan & Seller Partner Portal — ICM Madhubani';
+      document.title = 'Artisan & Seller Partner Portal — IKIO';
       if (noticeEl) {
         noticeEl.style.display = 'flex';
         document.getElementById('portal-notice-text').textContent = 'Artisan & Seller Partner Workspace Active • Authenticated Portal';
@@ -408,7 +414,7 @@ async function handleRoute(pathname, search) {
     activateView('view-search');
     const q = searchParams.get('q') || '';
     state.searchQuery = q;
-    document.title = q ? `Search: "${q}" — ICM Madhubani` : 'Search Handcrafted Archives — ICM Madhubani';
+    document.title = q ? `Search: "${q}" — IKIO` : 'Search Handcrafted Archives — IKIO';
     renderSearchPage(q);
     return;
   }
@@ -416,7 +422,7 @@ async function handleRoute(pathname, search) {
   // 9. Wishlist: /wishlist
   if (pathname === '/wishlist') {
     activateView('view-wishlist');
-    document.title = 'Your Saved Wishlist — ICM Madhubani';
+    document.title = 'Your Saved Wishlist — IKIO';
     await loadAllProducts();
     renderWishlistPage();
     return;
@@ -425,7 +431,7 @@ async function handleRoute(pathname, search) {
   // 10. Shopping Bag: /cart
   if (pathname === '/cart') {
     activateView('view-cart');
-    document.title = 'Your Shopping Bag — ICM Madhubani';
+    document.title = 'Your Shopping Bag — IKIO';
     renderCartPage();
     return;
   }
@@ -433,7 +439,7 @@ async function handleRoute(pathname, search) {
   // 11. Checkout: /checkout
   if (pathname === '/checkout') {
     activateView('view-checkout');
-    document.title = 'Secure Patron Checkout — ICM Madhubani';
+    document.title = 'Secure Patron Checkout — IKIO';
     renderCheckoutPage();
     return;
   }
@@ -441,7 +447,7 @@ async function handleRoute(pathname, search) {
   // 12. Account Overview: /account
   if (pathname === '/account') {
     activateView('view-account');
-    document.title = 'Patron Atelier Dashboard — ICM Madhubani';
+    document.title = 'Patron Atelier Dashboard — IKIO';
     renderAccountOverview();
     return;
   }
@@ -449,7 +455,7 @@ async function handleRoute(pathname, search) {
   // 13. Account Orders: /account/orders
   if (pathname === '/account/orders') {
     activateView('view-account-orders');
-    document.title = 'Order History & Tracking — ICM Madhubani';
+    document.title = 'Order History & Tracking — IKIO';
     renderAccountOrders();
     return;
   }
@@ -458,7 +464,7 @@ async function handleRoute(pathname, search) {
   if (pathname.startsWith('/account/orders/')) {
     const orderId = pathname.replace('/account/orders/', '').replace(/\/$/, '');
     activateView('view-account-order-detail');
-    document.title = `Order ${orderId} — ICM Madhubani`;
+    document.title = `Order ${orderId} — IKIO`;
     renderAccountOrderDetail(orderId);
     return;
   }
@@ -466,7 +472,7 @@ async function handleRoute(pathname, search) {
   // 15. Account Returns: /account/returns
   if (pathname === '/account/returns') {
     activateView('view-account-returns');
-    document.title = 'Your returns — ICM Madhubani';
+    document.title = 'Your returns — IKIO';
     loadOrderReturns('customer');
     return;
   }
@@ -474,7 +480,7 @@ async function handleRoute(pathname, search) {
   // 16. Admin Console: /admin & /admin/:sub
   if (pathname.startsWith('/admin')) {
     activateView('view-admin');
-    document.title = 'Platform Owner Governance Console — ICM Madhubani';
+    document.title = 'Platform Owner Governance Console — IKIO';
     if (noticeEl) {
       noticeEl.style.display = 'flex';
       document.getElementById('portal-notice-text').textContent = 'Platform Owner Governance Console • Multi-Factor Authenticated';
@@ -486,7 +492,7 @@ async function handleRoute(pathname, search) {
 
   // Fallback 404: Redirect to shop
   activateView('view-shop');
-  document.title = 'All Handcrafted Collections — ICM Madhubani';
+  document.title = 'All Handcrafted Collections — IKIO';
   renderCatalogPage();
 }
 
@@ -552,7 +558,7 @@ function showPortalSignIn(portal) {
   form.reset();
   form.dataset.portal = portal;
   const label = { customer: 'Customer', seller: 'Seller', admin: 'Admin' }[portal];
-  document.title = `${label} sign in — ICM Madhubani`;
+  document.title = `${label} sign in — IKIO`;
   document.getElementById('sign-in-title').textContent = `${label} sign in`;
   document.getElementById('sign-in-status').textContent = '';
   document.getElementById('sign-in-mfa').hidden = portal !== 'admin';
@@ -1332,7 +1338,7 @@ async function renderHomepageGuilds() {
               </div>
               <div class="guild-card-body">
                 <div class="guild-header-row">
-                  <h3 class="guild-name">${seller.storeName}</h3>
+                  <h3 class="guild-name">${escapeHtml(seller.storeName)}</h3>
                   <span class="guild-status-tag">Curated Guild</span>
                 </div>
                 <p class="guild-specialty"><strong>Specialty:</strong> ${meta.specialty}</p>
@@ -1405,14 +1411,14 @@ async function renderCatalogPage() {
       const audSlug = state.activeAudience.toLowerCase();
       breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/${audSlug}">${audLabel}</a> <span>/</span> <span class="current">${subName}</span>`;
       shopTitle.textContent = subName;
-      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} curated under ${audLabel}. Direct weaver guild compensation and certified pure silk fabrics.`;
+      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} curated under ${audLabel}. Browse seller-listed products.`;
     } else if (state.activeCategory) {
       const cat = state.categories.find((c) => c.id === state.activeCategory || c.slug === state.activeCategory);
       const catName = cat ? cat.name : 'Category';
       const catSlug = cat ? cat.slug : state.activeCategory;
       breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/category/${catSlug}">${catName}</a> <span>/</span> <span class="current">${subName}</span>`;
       shopTitle.textContent = subName;
-      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} curated under ${catName}. Authentic weaves from certified master artisan workshops.`;
+      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} curated under ${catName}. Browse seller-listed products.`;
     } else {
       breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${subName}</span>`;
       shopTitle.textContent = subName;
@@ -1423,7 +1429,7 @@ async function renderCatalogPage() {
     const catName = cat ? cat.name : 'Category';
     breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${catName}</span>`;
     shopTitle.textContent = `${catName} Collection`;
-    shopDesc.textContent = `Handcrafted artisanal pieces curated under ${catName}. Regional handloom heritage and direct collective compensation.`;
+    shopDesc.textContent = `Handcrafted artisanal pieces curated under ${catName}. Browse seller-listed products.`;
   } else if (state.activeOccasion) {
     breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${state.activeOccasion}</span>`;
     shopTitle.textContent = `${state.activeOccasion} Edit`;
@@ -1434,11 +1440,11 @@ async function renderCatalogPage() {
     shopTitle.textContent = audLabel;
     shopDesc.textContent = state.activeAudience === 'KIDS'
       ? 'Handcrafted heirloom ensembles for young princes and princesses. Age groups 2-3Y to 13-14Y. Currently preparing new artisan batches.'
-      : `Curated handcrafted creations tailored for ${audLabel.toLowerCase()}. Direct weaver guild compensation and certified pure silk fabrics.`;
+      : `Curated handcrafted creations tailored for ${audLabel.toLowerCase()}. Browse seller-listed products.`;
   } else {
     breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <span class="current">All Collections</span>`;
     shopTitle.textContent = 'Handcrafted Luxury Catalogue';
-    shopDesc.textContent = 'Explore authentic hand-drawn Mithila sarees, regal Banarasi weaves, and bespoke tailoring directly from verified master guilds.';
+    shopDesc.textContent = 'Explore fashion, accessories and occasionwear from independent shops.';
   }
 
   // Render Subcategory Bar
@@ -1661,8 +1667,9 @@ function renderProductCardHtml(item, store = activeStore) {
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
       : 0;
-  const mainImage = (prod.images && prod.images[0]) || '/assets/campaigns/campaign-sarees.jpg';
-  const secondaryImage = (prod.images && prod.images[1]) || null;
+  const photos = productPhotos(prod);
+  const mainImage = photos[0] || missingProductPhoto;
+  const secondaryImage = photos[1] || null;
   const productURL = scopedURL('/product/' + encodeURIComponent(prod.slug), store);
 
   // Extract unique colors for swatches
@@ -1687,12 +1694,12 @@ function renderProductCardHtml(item, store = activeStore) {
           <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" class="product-card-img-primary" loading="lazy">
           ${secondaryImage ? `<img src="${escapeHtml(secondaryImage)}" alt="${escapeHtml(prod.title)} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
         </a>
-        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
+        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Material not specified')}</span>
         <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${prod.title}">
+        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${escapeHtml(prod.title)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
@@ -1709,9 +1716,9 @@ function renderProductCardHtml(item, store = activeStore) {
           ${discountPct > 0 ? `<span class="card-discount">${discountPct}% OFF</span>` : ''}
         </div>
         <div class="product-card-actions">
-          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${prod.title} to Shopping Bag">
+          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${escapeHtml(prod.title)} to Shopping Bag" ${!primaryVariant.id || primaryVariant.availableStock <= 0 ? 'disabled' : ''}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
-            <span>Add to Bag</span>
+            <span>${primaryVariant.availableStock > 0 ? 'Add to bag' : 'Out of stock'}</span>
           </button>
         </div>
       </div>
@@ -1736,7 +1743,7 @@ async function renderProductDetailPage(slug) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
       if (notFoundState) notFoundState.style.display = 'block';
-      document.title = 'Garment Not Found — ICM Madhubani';
+      document.title = 'Garment Not Found — IKIO';
       return;
     }
 
@@ -1755,7 +1762,7 @@ async function renderProductDetailPage(slug) {
     // Track in recently viewed
     trackRecentlyViewed(prod.id);
 
-    document.title = `${prod.title} — ICM Madhubani Handcrafted Luxury`;
+    document.title = `${prod.title} — IKIO Handcrafted Luxury`;
 
     // Hierarchical Breadcrumbs
     const breadcrumbsNav = document.getElementById('pdp-breadcrumbs');
@@ -1769,19 +1776,20 @@ async function renderProductDetailPage(slug) {
           bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
         }
       }
-      bHtml += ` <span>/</span> <span class="current">${prod.title}</span>`;
+      bHtml += ` <span>/</span> <span class="current">${escapeHtml(prod.title)}</span>`;
       breadcrumbsNav.innerHTML = bHtml;
     }
 
     // Gallery & Weave Inspection Zoom
     const mainImg = document.getElementById('pdp-main-img');
     const thumbStrip = document.getElementById('pdp-thumbnails');
-    if (mainImg && prod.images.length) {
-      mainImg.src = prod.images[0];
-      mainImg.alt = prod.title;
+    const photos = productPhotos(prod);
+    if (mainImg) {
+      mainImg.src = photos[0] || missingProductPhoto;
+      mainImg.alt = photos.length ? prod.title : 'Product photo unavailable';
     }
     if (thumbStrip) {
-      thumbStrip.innerHTML = prod.images
+      thumbStrip.innerHTML = photos
         .map(
           (img, idx) => `
         <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" onclick="switchPdpImage('${img}', this)">
@@ -2037,14 +2045,14 @@ async function renderBrandsDirectoryPage() {
             </div>
             <div>
               <h3 class="guild-name">${seller.storeName}</h3>
-              <span class="guild-provenance-tag">Curated Master Guild</span>
+              <span class="guild-provenance-tag">Approved seller</span>
             </div>
           </div>
           <p class="guild-desc">
-            Authentic generational handloom collective. Operating with pure silk yarns, authentic zari filaments, and regional handloom craft heritage.
+            Independent seller on IKIO. Explore the products listed by this shop.
           </p>
           <div style="margin-top: auto;">
-            <a href="/seller/${seller.id}" class="btn btn-gold btn-sm w-100">View Workshop Collections →</a>
+            <a href="${escapeHtml(seller.storefrontPath || ('/seller/' + encodeURIComponent(seller.id)))}" class="btn btn-gold btn-sm w-100">Visit shop →</a>
           </div>
         </div>
       `
@@ -2311,20 +2319,14 @@ async function renderCartPage() {
   const taxEl = document.getElementById('cart-tax-val');
   if (taxEl) taxEl.textContent = `₹${tax.toLocaleString('en-IN')}`;
   document.getElementById('cart-shipping-val').textContent =
-    shipping === 0 ? 'Complimentary' : `₹${shipping.toLocaleString('en-IN')}`;
+    shipping === 0 ? '₹0 estimated' : `₹${shipping.toLocaleString('en-IN')}`;
   document.getElementById('cart-total-val').textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 
   // Shipping Progress
   const progressText = document.getElementById('shipping-progress-text');
   const progressFill = document.getElementById('shipping-progress-fill');
-  if (repriceData.subtotal >= 2999) {
-    if (progressText) progressText.textContent = '✓ You qualify for Complimentary Secure Express Delivery';
-    if (progressFill) progressFill.style.width = '100%';
-  } else {
-    const diff = 2999 - repriceData.subtotal;
-    if (progressText) progressText.textContent = `Add ₹${diff.toLocaleString('en-IN')} more for Complimentary Secure Delivery`;
-    if (progressFill) progressFill.style.width = `${Math.min(100, Math.round((repriceData.subtotal / 2999) * 100))}%`;
-  }
+  if (progressText) progressText.textContent = 'Shipping estimate: ' + formatPrice(shipping) + '. Delivery availability is not yet verified.';
+  if (progressFill) progressFill.parentElement.hidden = true;
 }
 
 async function repriceCartOnBackend() {
@@ -2429,11 +2431,13 @@ async function renderCheckoutPage() {
     fetch('/api/v1/checkout/availability').then(response => response.ok ? response.json() : null).catch(() => null),
   ]);
   const simulation = availability?.demo === true;
-  if (!simulation) mode.textContent = 'Checkout is currently unavailable.';
+  if (!availability) mode.textContent = 'Could not check checkout availability. Refresh to retry. Your bag is saved.';
+  else if (!simulation) mode.textContent = 'Online ordering is not active yet. You can keep shopping and save items in your bag.';
   else if (!reprice?.isValidForCheckout) mode.textContent = 'Review your bag before placing an order.';
   else mode.textContent = 'Demo checkout. Use a sample delivery address.';
   if (!reprice) return;
   button.disabled = !simulation || !reprice.isValidForCheckout;
+  button.textContent = simulation ? 'Place demo order' : 'Ordering not yet active';
 
   const itemsList = document.getElementById('checkout-items-list');
   if (itemsList) {
@@ -2458,7 +2462,7 @@ async function renderCheckoutPage() {
   const chkTaxEl = document.getElementById('chk-tax-val');
   if (chkTaxEl) chkTaxEl.textContent = `₹${tax.toLocaleString('en-IN')}`;
   document.getElementById('chk-shipping-val').textContent =
-    shipping === 0 ? 'Complimentary' : `₹${shipping.toLocaleString('en-IN')}`;
+    shipping === 0 ? '₹0 estimated' : `₹${shipping.toLocaleString('en-IN')}`;
   document.getElementById('chk-total-val').textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 }
 
@@ -3031,7 +3035,7 @@ async function submitSellerProduct(event) {
   const careInstructions = document.getElementById('prod-care')?.value.trim() || 'Dry clean only';
   const tagsRaw = document.getElementById('prod-tags')?.value.trim();
   const styleTags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
-  const imageUrl = document.getElementById('prod-image')?.value.trim() || '/assets/campaigns/campaign-main-hero.jpg';
+  const imageUrl = document.getElementById('prod-image')?.value.trim();
 
   const colorName = document.getElementById('var-color')?.value.trim() || 'Madder Crimson';
   const sizeName = document.getElementById('var-size')?.value || 'Free Size';
@@ -3062,7 +3066,7 @@ async function submitSellerProduct(event) {
     fit,
     careInstructions,
     styleTags,
-    images: [imageUrl],
+    images: imageUrl ? [imageUrl] : [],
     costPrice,
     proposedHsn,
     proposedGstRate,
@@ -4300,14 +4304,14 @@ function handleSearchOverlayInput(e) {
         .map(
           (item) => {
             const p = item.product || item;
-            const img = Array.isArray(p.images) ? p.images[0] : (typeof p.images === 'string' ? p.images.split(' ')[0] : (p.media && p.media[0] ? p.media[0].url : '/images/placeholder.webp'));
+            const img = productPhotos(p)[0] || missingProductPhoto;
             const price = item.variants && item.variants[0] ? item.variants[0].price : (p.variants && p.variants[0] ? p.variants[0].price : 0);
             return `
-        <a href="/product/${p.id}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
-          <img src="${img}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
+        <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(p.slug)))}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
+          <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
           <div style="flex: 1; min-width: 0;">
             <div style="font-family: var(--font-serif-display, serif); font-size: 0.92rem; font-weight: 500; color: #171513; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(p.title)}</div>
-            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || 'Pure Handloom')} • ₹${price.toLocaleString('en-IN')}</div>
+            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || 'Material not specified')} • ₹${price.toLocaleString('en-IN')}</div>
           </div>
         </a>
       `;
@@ -4498,7 +4502,8 @@ async function openQuickView(productId) {
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
       : 0;
-  const images = (prod.images && prod.images.length > 0) ? prod.images : ['/assets/campaigns/campaign-sarees.jpg'];
+  const photos = productPhotos(prod);
+  const images = photos.length ? photos : [missingProductPhoto];
   const mainImage = images[0];
 
   content.innerHTML = `
@@ -4528,18 +4533,18 @@ async function openQuickView(productId) {
         </div>
         <div class="quick-view-stock-badge">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
-          <span>Authentic Handloom Archive • Available in Stock</span>
+          <span>${primaryVariant.availableStock > 0 ? "In stock" : "Out of stock"}</span>
         </div>
         <ul class="quick-view-craft-notes">
-          <li><strong>Fabric:</strong> ${prod.fabricMaterial || 'Pure Silk Handloom'}</li>
-          <li><strong>Craft Tradition:</strong> ${prod.brandClaim || 'Authentic Regional Weaver Guild'}</li>
-          <li><strong>Occasion & Fit:</strong> ${prod.occasion || 'Festive'} • ${prod.fit || 'Tailored'}</li>
+          <li><strong>Fabric:</strong> ${escapeHtml(prod.fabricMaterial || 'Not specified')}</li>
+          <li><strong>Craft Tradition:</strong> ${escapeHtml(prod.brandClaim || 'Not specified')}</li>
+          <li><strong>Occasion & Fit:</strong> ${escapeHtml(prod.occasion || 'Not specified')} • ${escapeHtml(prod.fit || 'Not specified')}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(prod.slug)))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
             View Full Product Details →
           </a>
-          <button type="button" class="btn btn-outline-dark btn-block" onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
+          <button type="button" class="btn btn-outline-dark btn-block" onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();" ${primaryVariant.availableStock > 0 ? '' : 'disabled'}>
             Quick Add to Bag (${formatPrice(primaryVariant.price)})
           </button>
         </div>

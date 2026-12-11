@@ -150,7 +150,11 @@ export class SafeStorageService {
       buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
       buffer.subarray(8, 12).toString("ascii") === "WEBP";
 
-    if (!isPdf && !isJpeg && !isPng && !isWebp) {
+    const matchesDeclared = (declaredMimeType === "application/pdf" && isPdf) ||
+      (declaredMimeType === "image/jpeg" && isJpeg) ||
+      (declaredMimeType === "image/png" && isPng) ||
+      (declaredMimeType === "image/webp" && isWebp);
+    if (!matchesDeclared) {
       throw new StorageValidationError("Binary content signature does not match declared allowed image or PDF format.");
     }
   }

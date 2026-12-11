@@ -234,3 +234,14 @@
 @media (max-width: 640px) { .ikio-editorial:not([hidden]) { grid-template-columns: 1fr; } }
 
 .ikio-watch-media > [hidden] { display: none; }
+
+/* Commerce-first catalogue: consistent type, product imagery and keyboard states. */
+#view-shop .product-card,#view-home .product-card,#view-seller-store .product-card{border:1px solid #e7e3df;border-radius:4px;background:#fff;box-shadow:none;min-width:0}
+.product-card .product-card-title{font:600 .95rem/1.4 system-ui,sans-serif;letter-spacing:0;margin-block:.4rem}
+.product-card .product-card-seller{font-size:.75rem;color:#665f5a}
+.product-card .card-price{font:700 1rem/1.4 system-ui,sans-serif;color:#251f1d}
+.product-card .product-card-img-wrap{background:#f4f1ed}
+.product-card .btn-card-quick-add:disabled{cursor:not-allowed;opacity:.7}
+.product-card :focus-visible{outline:2px solid #431e2a;outline-offset:2px}
+#checkout-availability{padding:12px 14px;border-left:3px solid #8a665b;background:#f7f3ef;line-height:1.5}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.product-card{transition:border-color .18s ease,transform .18s ease}.product-card:hover{border-color:#a18e83;transform:translateY(-2px)}}

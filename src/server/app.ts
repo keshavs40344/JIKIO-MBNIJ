@@ -151,7 +151,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     next();
   });
 
-  app.use(express.json({ limit: "1mb" }));
+  const standardJson = express.json({ limit: "1mb" });
+  const documentJson = express.json({ limit: "7mb" });
+  app.use((req, res, next) => {
+    const upload = req.method === "POST" && req.path === "/api/v1/seller/documents/upload";
+    return (upload ? documentJson : standardJson)(req, res, next);
+  });
 
   // Pre-encode only the public HTML/CSS/JS shell. Account and other API responses are untouched.
   const publicRoot = path.resolve(process.cwd(), "public");
@@ -1163,13 +1168,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           title,
           slug,
           description: description || "",
-          fabricMaterial: fabricMaterial || "Silk",
-          occasion: occasion || "Festive",
+          fabricMaterial: fabricMaterial || "",
+          occasion: occasion || "",
           fit: fit || "Regular Fit",
-          careInstructions: careInstructions || "Dry clean only",
+          careInstructions: careInstructions || "",
           moderationStatus: ProductModerationStatus.SUBMITTED, // Enters moderation queue
           brandClaim: brandClaim || null,
-          images: Array.isArray(images) && images.length > 0 ? images : ["https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80"],
+          images: Array.isArray(images) ? images : [],
           isActive: true,
           styleTags: Array.isArray(styleTags) ? styleTags : [],
           costPrice: typeof costPrice === "number" ? costPrice : null,
