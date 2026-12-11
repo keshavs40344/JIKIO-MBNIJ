@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs/promises";
+import { constants } from "node:fs";
 import path from "path";
 import { resolveStorageSigningSecret } from "../config/security-config.js";
 import { IStorageProvider, StorageUploadResult } from "./storage.interface.js";
@@ -48,7 +49,29 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
 
   public async readSigned(key: string, expiresAt: number, signature: string): Promise<Buffer> {
     if (!this.verifySignature(key, expiresAt, signature)) throw new StorageValidationError("Invalid or expired document link.");
-    return fs.readFile(this.safePath(key));
+    return this.read(key);
+  }
+
+  // This protects against accidental symlinks in the storage tree. The storage root
+  // itself must be an operator-controlled private directory, never writable by untrusted OS users.
+  private async checkedParent(target: string): Promise<void> {
+    const root = path.resolve(this.basePath);
+    const realRoot = await fs.realpath(root);
+    const actualParent = await fs.realpath(path.dirname(target));
+    if (actualParent !== realRoot && !actualParent.startsWith(realRoot + path.sep)) {
+      throw new StorageValidationError("Invalid storage directory.");
+    }
+  }
+
+  public async read(key: string): Promise<Buffer> {
+    const target = this.safePath(key);
+    await this.checkedParent(target);
+    const handle = await fs.open(target, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > MAX_FILE_SIZE_BYTES) throw new StorageValidationError("Invalid document.");
+      return await handle.readFile();
+    } finally { await handle.close(); }
   }
 
   public isConfigured(): boolean {
@@ -57,11 +80,14 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
 
   public async upload(key: string, buffer: Buffer): Promise<void> {
     const fullPath = this.safePath(key);
-    await fs.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.writeFile(fullPath, buffer);
+    await fs.mkdir(path.dirname(fullPath), { recursive: true, mode: 0o700 });
+    await this.checkedParent(fullPath);
+    await fs.writeFile(fullPath, buffer, { flag: "wx", mode: 0o600 });
   }
 
   public async generateSignedDownloadUrl(key: string, ttlSeconds: number = 60): Promise<string> {
+    this.safePath(key);
+    if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 300) throw new StorageValidationError("Invalid link lifetime.");
     const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
     const signature = crypto
       .createHmac("sha256", this.signSecret)
@@ -74,9 +100,10 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   public async delete(key: string): Promise<void> {
     const fullPath = this.safePath(key);
     try {
+      await this.checkedParent(fullPath);
       await fs.unlink(fullPath);
-    } catch {
-      // File may already be absent
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
 
@@ -186,14 +213,15 @@ export class SafeStorageService {
 
     SafeStorageService.validateFileBuffer(buffer, originalFileName, mimeType);
 
-    const ext = path.extname(originalFileName).toLowerCase() || (mimeType === "application/pdf" ? ".pdf" : ".png");
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sellerId)) throw new StorageValidationError("Invalid seller identifier.");
+    const ext = ({ "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" } as Record<string, string>)[mimeType];
     const opaqueKey = `kyc/${sellerId}/${crypto.randomUUID()}${ext}`;
 
     await this.provider.upload(opaqueKey, buffer, mimeType);
 
     return {
       storageKey: opaqueKey,
-      originalFileName: path.basename(originalFileName),
+      originalFileName: path.basename(originalFileName.replace(/\\/g, "/")).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200) || "document" + ext,
       mimeType,
       fileSizeBytes: buffer.length,
     };
@@ -202,6 +230,15 @@ export class SafeStorageService {
   public async readSignedLocalDocument(key: string, expiresAt: number, signature: string): Promise<Buffer> {
     if (!(this.provider instanceof LocalProtectedStorageProvider)) throw new StorageUnavailableError("Local document transport unavailable.");
     return this.provider.readSigned(key, expiresAt, signature);
+  }
+
+  public async readPrivateKycDocument(storageKey: string): Promise<Buffer> {
+    if (!(this.provider instanceof LocalProtectedStorageProvider)) throw new StorageUnavailableError("Document transport unavailable.");
+    return this.provider.read(storageKey);
+  }
+
+  public async deletePrivateKycDocument(storageKey: string): Promise<void> {
+    await this.provider.delete(storageKey);
   }
 
   public async getEphemeralDownloadUrl(storageKey: string, ttlSeconds: number = 60): Promise<string> {
