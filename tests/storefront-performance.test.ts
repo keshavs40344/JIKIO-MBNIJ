@@ -36,6 +36,19 @@ describe("storefront delivery budget", () => {
     await app.get("/api/unknown").set(header("br")).expect(404);
   });
 
+  it("serves install assets and keeps private API responses out of caches", async () => {
+    const manifest = await app.get("/ikio.webmanifest").expect(200).expect("Content-Type", /manifest\+json/);
+    const config = JSON.parse(manifest.text || JSON.stringify(manifest.body));
+    expect(config).toMatchObject({ id: "/", start_url: "/", display: "standalone" });
+    for (const icon of [...config.icons, { src: "/assets/ikio-icon-180.png", sizes: "180x180" }]) {
+      const png = await app.get(icon.src).expect(200).expect("Content-Type", /image\/png/);
+      expect([png.body.readUInt32BE(16), png.body.readUInt32BE(20)].join("x")).toBe(icon.sizes);
+    }
+    await app.get("/ikio-worker.js").expect(200).expect("Content-Type", /javascript/);
+    await app.get("/api/v1/customer/profile").expect(401).expect("Cache-Control", "no-store");
+    await app.post("/api/v1/auth/customer/login").type("json").send("{").expect(400).expect("Cache-Control", "no-store");
+  });
+
   it("keeps initial mobile assets under explicit byte budgets", async () => {
     let encodedBytes = 0;
     for (const route of publicShellPaths) {

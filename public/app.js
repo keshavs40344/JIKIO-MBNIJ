@@ -510,23 +510,36 @@ function getRoutePortal(pathname) {
   return null;
 }
 
-async function restoreCustomerSession() {
-  const token = sessionStorage.getItem('icm_patron_token');
-  if (!token) return;
+const customerSessionKey = 'icm_patron_token';
+function saveCustomerSession(token) {
   try {
+    if (token) sessionStorage.setItem(customerSessionKey, token);
+    else sessionStorage.removeItem(customerSessionKey);
+  } catch { /* Sign-in remains usable in the current page. */ }
+}
+
+async function restoreCustomerSession() {
+  try {
+    const token = sessionStorage.getItem(customerSessionKey);
+    if (!token) return;
     const response = await fetch('/api/v1/customer/profile', {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (response.status === 401 || response.status === 403) {
+      saveCustomerSession(null);
+      return;
+    }
+    if (!response.ok) return;
     const result = await response.json();
-    if (response.ok && result.data.role === 'CUSTOMER') {
+    if (result.data?.role === 'CUSTOMER') {
       state.customerToken = token;
       state.customerEmail = result.data.email;
-      return;
+    } else {
+      saveCustomerSession(null);
     }
   } catch {
     // Sign-in remains available after an interrupted session check.
   }
-  sessionStorage.removeItem('icm_patron_token');
 }
 
 function showPortalSignIn(portal) {
@@ -583,7 +596,7 @@ async function submitPortalSignIn(event) {
     if (portal === 'seller') state.sellerRole = user.role;
     if (portal === 'customer') {
       state.customerEmail = user.email;
-      sessionStorage.setItem('icm_patron_token', accessToken);
+      saveCustomerSession(accessToken);
     }
     form.reset();
     updateAdminNavVisibility();
@@ -603,7 +616,7 @@ async function signOutPortal(portal) {
   await fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   state[`${portal}Token`] = null;
   if (portal === 'customer') {
-    sessionStorage.removeItem('icm_patron_token');
+    saveCustomerSession(null);
     state.customerEmail = '';
     for (const id of ['account-orders-list', 'order-detail-content']) {
       const container = document.getElementById(id);

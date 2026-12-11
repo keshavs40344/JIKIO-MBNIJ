@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import puppeteer from 'puppeteer';
 import { createApp } from '../dist/src/server/app.js';
 import { FoundationRepository } from '../dist/src/database/repository.js';
@@ -14,7 +15,12 @@ const paths = categories.map(item => '/category/' + item.id);
 process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
 process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
 process.env.IKIO_EDITORIAL_PICK_SLUGS = 'katan-silk-handloom-sari';
-const server = createApp({ repo }).listen(0, '127.0.0.1');
+const app = createApp({ repo });
+let connectionAvailable = true;
+const server = createServer((request, response) => {
+  if (connectionAvailable) app(request, response);
+  else request.socket.destroy();
+}).listen(0, '127.0.0.1');
 await once(server, 'listening');
 let browser;
 try {
@@ -94,8 +100,36 @@ try {
   assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), false);
   await page.locator('#btn-close-drawer').click();
   await page.waitForFunction(() => document.getElementById('mobile-drawer')?.inert === true);
+  const appPage = await browser.newPage();
+  appPage.on('pageerror', error => consoleErrors.push(error.message));
+  await appPage.setViewport({ width: 390, height: 844 });
+  await appPage.evaluateOnNewDocument(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      get() { throw new DOMException('Storage disabled for test', 'SecurityError'); },
+    });
+  });
+  await appPage.goto(origin, { waitUntil: 'domcontentloaded' });
+  await appPage.waitForSelector(directory, { visible: true, timeout: 12000 });
+  await appPage.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/ikio-worker.js'));
+  assert.equal(await appPage.evaluate(async () => (await navigator.serviceWorker.ready).updateViaCache), 'none');
+  const online = await appPage.goto(origin + '/shop', { waitUntil: 'domcontentloaded' });
+  assert.equal(online.status(), 200);
+  assert.equal(online.fromServiceWorker(), true);
+  assert.equal(await appPage.evaluate(async () => {
+    const response = await fetch('/api/v1/customer/profile');
+    return response.status === 401 && response.headers.get('cache-control') === 'no-store';
+  }), true);
+  connectionAvailable = false;
+  assert.equal(await appPage.evaluate(() => fetch('/api/v1/categories').then(() => false, () => true)), true);
+  const offline = await appPage.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(offline.status(), 503);
+  assert.equal(await appPage.$eval('h1', heading => heading.textContent), 'Connection unavailable');
+  connectionAvailable = true;
+  await Promise.all([appPage.waitForNavigation({ waitUntil: 'domcontentloaded' }), appPage.click('main a')]);
+  await appPage.waitForSelector(directory, { visible: true, timeout: 12000 });
+  await appPage.close();
   assert.deepEqual(consoleErrors, []);
-  console.log('All ' + paths.length + ' categories, five widths, collection controls, seller storefront links, reduced motion and drawer checks passed.');
+  console.log('All ' + paths.length + ' categories, five widths, collection controls, seller storefront links, reduced motion, drawer, installed app, offline recovery and blocked-storage checks passed.');
 } finally {
   await browser?.close();
   server.close();
