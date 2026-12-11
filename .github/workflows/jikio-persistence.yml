@@ -1,7 +1,7 @@
 name: JIKIO persistence
 on:
   push:
-    branches: [main, codex/jikio-portal-foundation]
+    branches: [codex/ikio-channel-db-release]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -47,7 +47,7 @@ jobs:
       - run: npm run db:verify
 
   hosted-schema:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/ikio-channel-db-release'
     needs: restart-test
     runs-on: ubuntu-latest
     env:
@@ -90,6 +90,7 @@ jobs:
           try {
             assert.equal(await config.repo.ping(), true);
             await config.repo.listRecentOrderSummaries();
+            await config.repo.listApprovedProducts();
             console.log("Verified the hosted database and order schema.");
           } catch {
             console.error("Hosted persistence verification failed.");
