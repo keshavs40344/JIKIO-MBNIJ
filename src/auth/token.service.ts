@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
+import { resolveJwtSecret } from "../config/security-config.js";
 import { AuthenticatedUser, UserRole } from "../types/auth.js";
 
 export class TokenService {
@@ -7,12 +8,7 @@ export class TokenService {
   private readonly expiresIn: string;
 
   constructor(jwtSecret = process.env.JWT_SECRET, expiresIn = "15m") {
-    if (process.env.NODE_ENV === "production" && (
-      !jwtSecret || Buffer.byteLength(jwtSecret) < 32 || /placeholder|replace-with/i.test(jwtSecret)
-    )) {
-      throw new Error("Configure a JWT_SECRET of at least 32 bytes for production.");
-    }
-    this.jwtSecret = jwtSecret || crypto.randomBytes(32).toString("hex");
+    this.jwtSecret = resolveJwtSecret(process.env, jwtSecret);
     this.expiresIn = expiresIn;
   }
 
@@ -32,7 +28,7 @@ export class TokenService {
       sellerId?: string | null;
     };
 
-    if (!decoded.userId || !decoded.role || !decoded.sessionId) {
+    if (typeof decoded.userId !== "string" || !decoded.userId || typeof decoded.email !== "string" || typeof decoded.sessionId !== "string" || !decoded.sessionId || !Object.values(UserRole).includes(decoded.role) || typeof decoded.exp !== "number" || (decoded.sellerId != null && typeof decoded.sellerId !== "string")) {
       throw new Error("Invalid token claims.");
     }
 
