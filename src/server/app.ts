@@ -1,6 +1,7 @@
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
+import { browsePage, renderBrowse, renderBrowseProduct } from "./browse-renderer.js";
 import { rankCatalogue } from "../storefront/search-ranking.js";
 import { createCorsAndOriginGuard } from "../middleware/origin-guard.js";
 import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
@@ -370,6 +371,52 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     const slug = storefronts.resolve(req.get("host"));
     const seller = slug ? await publicSeller(slug) : null;
     res.set("Cache-Control", "no-store").json({ success: true, data: seller ? { storeName: seller.storeName, ...linkInfo(seller) } : null });
+  });
+
+  // Native HTML browsing works even when the browser blocks every script.
+  const browseHeaders = (res: Response) => res.set({
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self' https:; script-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  });
+  app.get("/browse", async (req, res) => {
+    browseHeaders(res);
+    // Native forms submit empty select values. Drop them before schema validation.
+    const raw = Object.fromEntries(Object.entries(req.query).filter(([,value]) => value !== ""));
+    const parsed = catalogueQuery.safeParse(raw);
+    if (!parsed.success) {
+      res.status(400).type("html").send(browsePage("Invalid filters", '<h1>Check your filters</h1><a href="/browse">Return to collections</a>', runtime.mode === "demo"));
+      return;
+    }
+    const scope = await storefrontFor(req);
+    const { q, categoryId, sort, minPrice, maxPrice, offset = 0 } = parsed.data;
+    const store = scope?.storeSlug ?? scope?.id;
+    const rows = await repo.listApprovedProducts({ storefrontSellerId: scope?.id, searchQuery: q, categoryId, sortBy: sort, minPrice, maxPrice });
+    const ranked = q && !sort ? await rankCatalogue(q, rows) : rows;
+    res.type("html").send(renderBrowse(ranked.slice(offset,offset+24), await repo.listCategories(), { q, categoryId, sort, minPrice, maxPrice, offset, store }, ranked.length, runtime.mode === "demo", scope?.storeName));
+  });
+  app.get("/browse/product/:slug", async (req, res) => {
+    browseHeaders(res);
+    const scope = await storefrontFor(req);
+    const result = await listingFor(req, String(req.params.slug));
+    const store = scope?.storeSlug ?? scope?.id;
+    if (!result) {
+      res.status(404).type("html").send(browsePage("Product not found", '<h1>Product not found</h1><p>Return to collections using the navigation above.</p>', runtime.mode === "demo", store));
+      return;
+    }
+    const seller = await repo.findSellerProfileById(result.product.sellerId);
+    res.type("html").send(renderBrowseProduct({ ...result, sellerStoreName: seller?.storeName }, runtime.mode === "demo", store));
+  });
+
+  app.use("/browse", (err: Error, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(err); return; }
+    browseHeaders(res);
+    const missing = err instanceof ResourceNotFoundError;
+    res.status(missing ? 404 : 503).type("html").send(browsePage(
+      missing ? "Collection not found" : "Catalogue unavailable",
+      missing ? "<h1>Collection not found</h1>" : "<h1>Catalogue temporarily unavailable</h1><p>Please try again later.</p>",
+      runtime.mode === "demo"
+    ));
   });
 
   app.get("/api/v1/products", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
