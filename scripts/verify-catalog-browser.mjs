@@ -31,6 +31,19 @@ try {
   page.setDefaultTimeout(12000);
   const origin = 'http://127.0.0.1:' + server.address().port;
   const visit = path => page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+  const noScript = await browser.newPage();
+  await noScript.setJavaScriptEnabled(false);
+  await noScript.setViewport({width:390,height:844});
+  await noScript.goto(origin + '/', {waitUntil:'domcontentloaded'});
+  await noScript.click('noscript a[href="/browse"]');
+  await noScript.waitForSelector('form[action="/browse"]');
+  await noScript.type('input[name="q"]','katan');
+  await Promise.all([noScript.waitForNavigation({waitUntil:'domcontentloaded'}),noScript.click('button[type="submit"]')]);
+  await noScript.waitForSelector('a.product');
+  await Promise.all([noScript.waitForNavigation({waitUntil:'domcontentloaded'}),noScript.click('a.product')]);
+  assert.ok(noScript.url().includes('/browse/product/'));
+  assert.equal(await noScript.$('script'),null);
+  await noScript.close();
   const directory = '#category-discovery-grid .category-discovery-card';
   const fits = async (where) => assert.ok(await page.evaluate(() =>
     document.documentElement.scrollWidth <= innerWidth + 1), where + ': horizontal overflow');
