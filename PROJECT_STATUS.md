@@ -24,5 +24,14 @@ source store. Watch & Shop appears after `IKIO_EDITORIAL_YOUTUBE_ID` and
 Deploy the Prisma migrations before starting this build.
 
 The mode selector links separate configured environments. Live checkout
-requires provider approval and verification. Organic Trending, paid campaign
-booking, advertiser billing and real refunds remain planned.
+requires provider approval and verification. Paid campaign booking, advertiser
+billing and real refunds remain planned.
+
+
+The homepage shows New arrivals, or Editor’s picks when approved in-stock product
+slugs are configured in `IKIO_EDITORIAL_PICK_SLUGS`. Trending is limited to the
+Live marketplace and requires `IKIO_TRENDING_LIVE_PROVIDERS` to list the payment
+providers verified for production use. It ranks delivered purchases from the past
+seven days after excluding simulation, unpaid or unreconciled orders, store
+orders, and qualifying refunds and returns. A listing needs three distinct buyers.
+Keep the provider setting empty until real payments and reconciliation are operational.

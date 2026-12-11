@@ -1,3 +1,4 @@
+import { discoveryScanLimit, rankDeliveredSales, simulatedPaymentMethods } from "../storefront/trending.js";
 import { storeSlugFor } from "../storefront/channels.js";
 import {
   reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
@@ -2690,6 +2691,40 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       await this.recordEvent(audit, tx);
       return true;
     });
+  }
+
+  public async listTrendingProductIds(since: Date, providers: string[]): Promise<string[]> {
+    if (!providers.length) return [];
+    const candidates = await (this.prisma as PrismaClient).orderItem.findMany({
+      where: {
+        variant: { product: {
+          ...this.publishedProductFilter(), marketplaceListed: true,
+          variants: { some: { inventory: { availableStock: { gt: 0 } } } },
+        } },
+        subOrder: {
+          status: "DELIVERED", deliveredAt: { gte: since },
+          refunds: { none: { status: { in: ["REQUESTED", "APPROVED", "PROCESSED"] } } },
+          parentOrder: {
+            storeSellerId: null, paymentStatus: "PAID",
+            paymentMethod: { notIn: simulatedPaymentMethods, mode: "insensitive" },
+            payments: { some: {
+              paymentProvider: { in: providers, mode: "insensitive" }, status: "PAID", isReconciled: true,
+            } },
+          },
+        },
+        returnItems: { none: { returnRequest: { status: { not: "REJECTED" } } } },
+      },
+      select: {
+        quantity: true,
+        variant: { select: { productId: true } },
+        subOrder: { select: { parentOrder: { select: { customerId: true } } } },
+      },
+      orderBy: { id: "asc" },
+      take: discoveryScanLimit + 1,
+    });
+    return rankDeliveredSales(candidates.map(row => ({
+      productId: row.variant.productId, buyerId: row.subOrder.parentOrder.customerId, quantity: row.quantity,
+    })));
   }
 
   public async listRecentOrderSummaries() {

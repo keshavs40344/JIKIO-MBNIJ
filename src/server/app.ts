@@ -1,3 +1,4 @@
+import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
@@ -98,7 +99,7 @@ const fulfillmentUpdate = z.strictObject({
 });
 
 export function createApp(deps?: Partial<AppDependencies>): express.Application {
-  const repo = deps?.repo || new FoundationRepository(undefined, { seedDemoCatalog: false });
+  const repo: MarketplaceRepository = deps?.repo || new FoundationRepository(undefined, { seedDemoCatalog: false });
   const tokenService = deps?.tokenService || new TokenService();
   const sessionManager = deps?.sessionManager || new SessionManager(repo);
   const storageService = deps?.storageService || new SafeStorageService(new LocalProtectedStorageProvider());
@@ -241,6 +242,33 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       timestamp: new Date().toISOString(),
       service: "vespera-atelier-api",
     });
+  });
+
+  const trendingProviders = verifiedTrendingProviders(process.env.IKIO_TRENDING_LIVE_PROVIDERS);
+  const editorialSlugs = [...new Set((process.env.IKIO_EDITORIAL_PICK_SLUGS || "").split(",").map(x => x.trim())
+    .filter(x => /^[a-z0-9][a-z0-9-]{0,119}$/.test(x)))].slice(0, discoverySlots);
+
+  let trendingCache: { until: number; result: Promise<string[]> } | undefined;
+  app.get("/api/v1/discovery/highlights", async (req, res) => {
+    const store = await storefrontFor(req);
+    res.set("Cache-Control", "no-store");
+    if (store) {
+      res.json({ success: true, data: { kind: "arrivals" } });
+      return;
+    }
+    if (runtime.mode === "live" && repo.listTrendingProductIds && trendingProviders.length) {
+      const now = Date.now();
+      if (!trendingCache || trendingCache.until <= now) {
+        const since = new Date(now - discoveryWindowDays * 86_400_000);
+        trendingCache = { until: now + 45_000, result: repo.listTrendingProductIds(since, trendingProviders) };
+      }
+      const ids = await trendingCache.result.catch(() => []);
+      if (ids.length) {
+        res.json({ success: true, data: { kind: "trending", ids, windowDays: discoveryWindowDays } });
+        return;
+      }
+    }
+    res.json({ success: true, data: editorialSlugs.length ? { kind: "editorial", slugs: editorialSlugs } : { kind: "arrivals" } });
   });
 
   app.get("/api/v1/editorial/video", (_req, res) => {
