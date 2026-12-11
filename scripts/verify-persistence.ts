@@ -28,6 +28,10 @@ function connect() {
 let { repo, api } = connect();
 try {
   await repo.initialize();
+  const requiredCategories = ["cat_ethnic", "cat_wedding", "cat_women", "cat_men", "cat_kids", "cat_footwear", "cat_accessories", "cat_royal_jewelry"];
+  const taxonomy = await api.get("/api/v1/categories").expect(200);
+  for (const category of requiredCategories) assert.ok(taxonomy.body.data.some((entry: { id: string }) => entry.id === category), `Missing public category ${category}`);
+  assert.equal(taxonomy.body.data.find((entry: { id: string }) => entry.id === "cat_royal_jewelry").productCount, 0);
   const ownerEmail = `owner-${id}@example.test`;
   const owner = await bootstrapSuperAdmin(repo, process.env.OWNER_BOOTSTRAP_INVITE_TOKEN, ownerEmail, password);
   assert.ok(owner.success && owner.totpSecret && owner.userId);

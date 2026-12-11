@@ -469,5 +469,18 @@ export function buildDefaultCategoriesList(): CategoryRecord[] {
         { id: "sub_potlis", name: "Embroidered Potli Bags", slug: "embroidered-potli-bags" },
       ],
     },
+    {
+      id: "cat_royal_jewelry",
+      name: "Jewellery",
+      slug: "jewellery",
+      description: "Browse jewellery from approved IKIO sellers.",
+      displayOrder: 8,
+      isActive: true,
+      showOnHomepage: true,
+      subcategories: [
+        { id: "sub_jadau", name: "Jadau", slug: "jadau" },
+        { id: "sub_polki", name: "Polki", slug: "polki" },
+      ],
+    },
   ];
 }

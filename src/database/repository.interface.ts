@@ -35,6 +35,7 @@ export interface MarketplacePolicyConfig {
 }
 
 export interface OrderCreationOptions {
+  storefrontSellerId?: string;
   idempotencyKey?: string;
   paymentMethod?: string;
 }
@@ -79,6 +80,8 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
 
   // Seller Profiles & Documents
   createSellerProfile(profile: SellerProfileRecord): Promise<SellerProfileRecord>;
+  updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void>;
+  findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null>;
   findSellerProfileById(id: string): Promise<SellerProfileRecord | null>;
   findSellerProfileByUserId(userId: string): Promise<SellerProfileRecord | null>;
   listAllSellers(): Promise<SellerProfileRecord[]>;
@@ -140,6 +143,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   findVariantsByProductId(productId: string): Promise<ProductVariantRecord[]>;
   findVariantById(variantId: string): Promise<ProductVariantRecord | null>;
   listApprovedProducts(filter?: {
+    storefrontSellerId?: string;
     categoryId?: string;
     subcategoryId?: string;
     audience?: string;
@@ -163,7 +167,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   updateProductActiveStatus(productId: string, isActive: boolean): Promise<void>;
 
   // Cart, Orders, Payments & Fulfilment
-  repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart>;
+  repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart>;
   createCustomerOrder(
     customerId: string,
     customerEmail: string,

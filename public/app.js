@@ -3,6 +3,40 @@
  * High-Fashion Artisanal Marketplace & Bespoke Couture Engine.
  */
 
+let hostStore = null;
+let routeEpoch = 0;
+let activeStore = new URLSearchParams(location.search).get('store') || '';
+function shopCartKey() { return activeStore ? 'icm_cart_store_' + activeStore : 'icm_cart'; }
+function readList(key) {
+  try { const value = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(value) ? value : []; }
+  catch { return []; }
+}
+function writeList(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Session remains usable. */ }
+}
+function switchStore(slug) {
+  if (activeStore !== slug) {
+    activeStore = slug;
+    state.cart = readList(shopCartKey());
+    state.repricedCart = null;
+    updateCartBadge();
+  }
+}
+function scopedURL(href, store = activeStore) {
+  if (!store) return href;
+  const parts = href.split('?', 2);
+  const query = new URLSearchParams(parts[1]);
+  query.set('store', store);
+  return parts[0] + '?' + query;
+}
+async function loadStorefrontHost() {
+  try {
+    const response = await fetch('/api/v1/storefront-context');
+    if (response.status === 404) { hostStore = { unavailable: true }; return; }
+    if (response.ok) hostStore = (await response.json()).data;
+  } catch { /* Keep the existing path storefront available offline. */ }
+}
+
 // Global Application State
 const state = {
   currentPath: '/',
@@ -16,8 +50,8 @@ const state = {
   activePrice: '',
   activeSort: '',
   searchQuery: '',
-  wishlist: JSON.parse(localStorage.getItem('icm_wishlist') || '[]'),
-  cart: JSON.parse(localStorage.getItem('icm_cart') || '[]'),
+  wishlist: readList('icm_wishlist'),
+  cart: readList(shopCartKey()),
   repricedCart: null,
   activePdpProduct: null,
   activePdpVariants: [],
@@ -48,9 +82,8 @@ const categoryImages = {
 // INITIALIZATION
 // --------------------------------------------------------------------------
 async function initApp() {
-  await restoreCustomerSession();
-  await loadCategories();
-  await loadAllProducts();
+  await Promise.all([restoreCustomerSession(), loadCategories(), loadStorefrontHost()]);
+  if (!hostStore && location.pathname !== '/') await loadAllProducts();
 
   renderHeaderSubbar();
   renderMobileQuickCategories();
@@ -158,11 +191,12 @@ function setupLinkInterceptor() {
 
 // Navigate function
 function navigateTo(url, push = true) {
+  if (/^\/(cart|checkout|wishlist|search)(?:\?|$)/.test(url)) url = scopedURL(url);
   if (push && url !== window.location.pathname + window.location.search) {
     history.pushState(null, '', url);
   }
   handleRoute(window.location.pathname, window.location.search);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 // --------------------------------------------------------------------------
@@ -170,13 +204,28 @@ function navigateTo(url, push = true) {
 // --------------------------------------------------------------------------
 async function handleRoute(pathname, search) {
   state.currentPath = pathname;
+  routeEpoch++;
   const searchParams = new URLSearchParams(search);
+  const matchShop = pathname.match(/^\/shops\/([a-z0-9_-]+)\/?$/i);
+  switchStore(hostStore?.storeSlug || matchShop?.[1] || searchParams.get('store') || '');
+  document.body.classList.toggle('seller-shop-host', Boolean(hostStore));
 
   // Hide all page views
   document.querySelectorAll('.page-view, .portal-view').forEach((el) => {
     el.classList.remove('active');
     el.style.display = 'none';
   });
+
+  if (hostStore?.unavailable) {
+    activateView('view-seller-store');
+    document.getElementById('seller-profile-name').textContent = 'Storefront unavailable';
+    return;
+  }
+  if (matchShop || (hostStore && (pathname === '/' || pathname === '/shop' || pathname === '/brands' || pathname.startsWith('/category/') || pathname.startsWith('/seller/')))) {
+    activateView('view-seller-store');
+    await renderSellerStorefrontPage(hostStore?.storeSlug || matchShop[1]);
+    return;
+  }
 
   const portal = getRoutePortal(pathname);
   if (portal && !state[`${portal}Token`]) {
@@ -196,8 +245,7 @@ async function handleRoute(pathname, search) {
   // 1. Homepage: /
   if (pathname === '/' || pathname === '') {
     activateView('view-home');
-    document.title = 'ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture';
-    await loadCategories();
+    document.title = 'IKIO | Indian fashion and independent shops';
     await loadAllProducts();
     renderHeaderSubbar();
     renderMobileQuickCategories();
@@ -339,6 +387,7 @@ async function handleRoute(pathname, search) {
     }
 
     activateView('view-seller-store');
+    switchStore(hostStore?.storeSlug || slug);
     renderSellerStorefrontPage(slug);
     return;
   }
@@ -365,6 +414,7 @@ async function handleRoute(pathname, search) {
   if (pathname === '/wishlist') {
     activateView('view-wishlist');
     document.title = 'Your Saved Wishlist — ICM Madhubani';
+    await loadAllProducts();
     renderWishlistPage();
     return;
   }
@@ -574,15 +624,19 @@ async function loadCategories() {
     if (json.success) {
       state.categories = json.data;
       syncCategoryNavigationCounts();
+      renderCategoryDiscovery(state.categories);
+      return;
     }
+    throw new Error('Category list is unavailable');
   } catch (err) {
+    if (!state.categories.length) renderCategoryDiscovery(null);
     console.error('Error loading categories:', err);
   }
 }
 
 async function loadAllProducts() {
   try {
-    const res = await fetch('/api/v1/products');
+    const res = await fetch(scopedURL('/api/v1/products'));
     const json = await res.json();
     if (json.success) {
       state.products = json.data;
@@ -646,13 +700,61 @@ function renderHeaderSubbar() {
 
   for (const cat of activeCategories) {
     const isCatActive = state.activeCategory === cat.id;
-    html += `<a href="/category/${cat.id}" class="subbar-link ${isCatActive ? 'active' : ''}">${cat.name}</a>`;
+    html += `<a href="/category/${encodeURIComponent(cat.id)}" class="subbar-link ${isCatActive ? 'active' : ''}">${escapeHtml(cat.name)}</a>`;
   }
 
   html += `<a href="/brands" class="subbar-link">Artisan Guilds</a>`;
 
 
   container.innerHTML = html;
+}
+
+function renderCategoryDiscovery(categories) {
+  const grid = document.getElementById('category-discovery-grid');
+  if (!grid) return;
+  grid.setAttribute('aria-busy', 'false');
+  grid.replaceChildren();
+  if (!categories) {
+    const label = document.createElement('p');
+    label.setAttribute('role', 'status');
+    label.textContent = 'Could not load the category list.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry categories';
+    retry.addEventListener('click', async () => {
+      retry.disabled = true;
+      grid.setAttribute('aria-busy', 'true');
+      await loadCategories();
+      renderHeaderSubbar();
+      renderMobileQuickCategories();
+      if (!state.categories.length) grid.querySelector('button')?.focus();
+      else grid.querySelector('a')?.focus();
+    });
+    grid.append(label, retry);
+    return;
+  }
+  const active = categories.filter(category => category.isActive !== false);
+  if (!active.length) { grid.textContent = 'No categories are published yet.'; return; }
+  for (const [index, category] of active.entries()) {
+    const link = document.createElement('a');
+    link.className = 'category-discovery-card';
+    link.href = '/category/' + encodeURIComponent(category.id);
+    const number = document.createElement('span');
+    number.className = 'category-discovery-number';
+    number.setAttribute('aria-hidden', 'true');
+    number.textContent = String(index + 1).padStart(2, '0');
+    const name = document.createElement('strong');
+    name.textContent = category.name;
+    const detail = document.createElement('small');
+    const count = category.productCount;
+    detail.textContent = !Number.isInteger(count) ? 'Browse category' : count === 0 ? 'No listings yet' : count + (count === 1 ? ' listing' : ' listings');
+    const arrow = document.createElement('span');
+    arrow.className = 'category-discovery-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '↗';
+    link.append(number, name, detail, arrow);
+    grid.append(link);
+  }
 }
 
 function renderMobileQuickCategories() {
@@ -667,9 +769,9 @@ function renderMobileQuickCategories() {
 
   for (const cat of activeCategories) {
     const isCatActive = state.activeCategory === cat.id;
-    const shortName = cat.name.split(' ')[0];
+    const shortName = escapeHtml(cat.name);
     const count = cat.productCount !== undefined ? cat.productCount : 0;
-    html += `<a href="/category/${cat.id}" class="quick-cat-chip ${isCatActive ? 'active' : ''}">${shortName} (${count})</a>`;
+    html += `<a href="/category/${encodeURIComponent(cat.id)}" class="quick-cat-chip ${isCatActive ? 'active' : ''}">${shortName} (${count})</a>`;
   }
 
   html += `<a href="/brands" class="quick-cat-chip chip-guild">Guilds (3)</a>`;
@@ -1081,13 +1183,17 @@ async function renderHomepageNewArrivals() {
       const activeCategories = (state.categories || []).filter((c) => c.isActive !== false);
       const currentTab = state.homepageFilter || 'all';
 
-      let tabsHtml = `<button class="mp-tab ${currentTab === 'all' ? 'active' : ''}" onclick="filterHomepageCatalog('all', this)">All Collections (${totalCount})</button>`;
-
-      for (const cat of activeCategories) {
-        const count = cat.productCount !== undefined ? cat.productCount : 0;
-        tabsHtml += `<button class="mp-tab ${currentTab === cat.id ? 'active' : ''}" onclick="filterHomepageCatalog('${cat.id}', this)">${cat.name} (${count})</button>`;
-      }
-      tabsContainer.innerHTML = tabsHtml;
+      const entries = [{ id: 'all', name: 'All collections', productCount: totalCount }, ...activeCategories];
+      tabsContainer.replaceChildren(...entries.map(category => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mp-tab';
+        button.classList.toggle('active', currentTab === category.id);
+        button.setAttribute('aria-pressed', String(currentTab === category.id));
+        button.textContent = category.name + ' (' + (category.productCount ?? 0) + ')';
+        button.addEventListener('click', () => filterHomepageCatalog(category.id, button));
+        return button;
+      }));
     }
 
     // Filter products if a tab is selected
@@ -1109,8 +1215,10 @@ async function renderHomepageNewArrivals() {
 function filterHomepageCatalog(category, btnEl) {
   state.homepageFilter = category;
   const tabs = document.querySelectorAll('.mp-tab');
-  tabs.forEach((t) => t.classList.remove('active'));
-  if (btnEl) btnEl.classList.add('active');
+  tabs.forEach(button => {
+    button.classList.toggle('active', button === btnEl);
+    button.setAttribute('aria-pressed', String(button === btnEl));
+  });
 
   const container = document.getElementById('homepage-new-arrivals-grid');
   if (!container) return;
@@ -1226,7 +1334,14 @@ async function renderCatalogPage() {
   const prcSelect = document.getElementById('filter-price');
   const srtSelect = document.getElementById('filter-sort');
 
-  if (catSelect) catSelect.value = state.activeCategory || '';
+  if (catSelect) {
+    if (state.categories.length) {
+      catSelect.replaceChildren(new Option('All categories', ''), ...state.categories
+        .filter(category => category.isActive !== false)
+        .map(category => new Option(category.name, category.id)));
+    }
+    catSelect.value = state.categories.find(category => category.id === state.activeCategory || category.slug === state.activeCategory)?.id || '';
+  }
   if (occSelect) occSelect.value = state.activeOccasion || '';
   if (fabSelect) fabSelect.value = state.activeFabric || '';
   if (prcSelect) prcSelect.value = state.activePrice || '';
@@ -1300,7 +1415,7 @@ async function renderCatalogPage() {
     } else if (state.activeAudience) {
       const audUpper = state.activeAudience.toUpperCase();
       let targetCatIds = [];
-      if (audUpper === 'WOMEN') targetCatIds = ['cat_ethnic', 'cat_wedding', 'cat_women', 'cat_accessories'];
+      if (audUpper === 'WOMEN') targetCatIds = ['cat_ethnic', 'cat_wedding', 'cat_women', 'cat_accessories', 'cat_royal_jewelry'];
       else if (audUpper === 'MEN') targetCatIds = ['cat_men', 'cat_footwear'];
       else if (audUpper === 'KIDS') targetCatIds = ['cat_kids'];
 
@@ -1350,7 +1465,7 @@ async function renderCatalogPage() {
   if (state.activeSort) queryParams.append('sort', state.activeSort);
 
   try {
-    const res = await fetch(`/api/v1/products?${queryParams.toString()}`);
+    const res = await fetch(scopedURL('/api/v1/products?' + queryParams.toString()));
     const json = await res.json();
     let products = json.success ? json.data : [];
 
@@ -1374,7 +1489,7 @@ async function renderCatalogPage() {
     } else {
       if (emptyState) emptyState.style.display = 'none';
       if (container) {
-        container.innerHTML = products.map((item) => renderProductCardHtml(item)).join('');
+        container.innerHTML = products.map((item) => renderProductCardHtml(item, seller.storeSlug)).join('');
       }
     }
   } catch (err) {
@@ -1502,7 +1617,7 @@ function clearAllFilters() {
   renderCatalogPage();
 }
 
-function renderProductCardHtml(item) {
+function renderProductCardHtml(item, store = activeStore) {
   const prod = item.product;
   const primaryVariant = item.variants[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
@@ -1512,18 +1627,19 @@ function renderProductCardHtml(item) {
       : 0;
   const mainImage = (prod.images && prod.images[0]) || '/assets/campaigns/campaign-sarees.jpg';
   const secondaryImage = (prod.images && prod.images[1]) || null;
+  const productURL = scopedURL('/product/' + encodeURIComponent(prod.slug), store);
 
   // Extract unique colors for swatches
   const colorMap = new Map();
   (item.variants || []).forEach((v) => {
-    if (v.colorHex && !colorMap.has(v.colorHex)) {
+    if (/^#[0-9a-f]{3,8}$/i.test(v.colorHex || '') && !colorMap.has(v.colorHex)) {
       colorMap.set(v.colorHex, v.colorName || 'Color');
     }
   });
   const colorSwatchesHtml = colorMap.size > 1
     ? `<div class="product-swatches" aria-label="Available colours">
         ${Array.from(colorMap.entries()).slice(0, 4).map(([hex, name]) =>
-          `<span class="color-swatch-dot" style="background-color: ${hex};" title="${name}"></span>`
+          `<span class="color-swatch-dot" style="background-color: ${hex};" title="${escapeHtml(name)}"></span>`
         ).join('')}
        </div>`
     : '';
@@ -1531,11 +1647,11 @@ function renderProductCardHtml(item) {
   return `
     <div class="product-card" data-product-id="${prod.id}">
       <div class="product-card__image product-card-img-wrap product-card-media">
-        <a href="/product/${prod.slug}" class="product-card-link-overlay" aria-label="${prod.title}">
-          <img src="${mainImage}" alt="${prod.title}" class="product-card-img-primary" loading="lazy">
-          ${secondaryImage ? `<img src="${secondaryImage}" alt="${prod.title} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
+        <a href="${escapeHtml(productURL)}" class="product-card-link-overlay" aria-label="${escapeHtml(prod.title)}">
+          <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" class="product-card-img-primary" loading="lazy">
+          ${secondaryImage ? `<img src="${escapeHtml(secondaryImage)}" alt="${escapeHtml(prod.title)} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
         </a>
-        <span class="card-badge-top-left">${prod.fabricMaterial || 'Handloom'}</span>
+        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
         <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
@@ -1547,10 +1663,10 @@ function renderProductCardHtml(item) {
       </div>
       <div class="product-card-body">
         <div class="product-card-meta-row">
-          <span class="product-card-seller">by ${item.sellerStoreName}</span>
+          <span class="product-card-seller">by ${escapeHtml(item.sellerStoreName)}</span>
           ${colorSwatchesHtml}
         </div>
-        <h3 class="product-card-title"><a href="/product/${prod.slug}">${prod.title}</a></h3>
+        <h3 class="product-card-title"><a href="${escapeHtml(productURL)}">${escapeHtml(prod.title)}</a></h3>
         <div class="product-card-pricing">
           <span class="card-price">${formatPrice(primaryVariant.price)}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="card-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
@@ -1577,7 +1693,7 @@ async function renderProductDetailPage(slug) {
   const relatedSection = document.getElementById('pdp-related-section');
 
   try {
-    const res = await fetch(`/api/v1/products/${slug}`);
+    const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(slug)));
     const json = await res.json();
 
     if (!json.success || !json.data) {
@@ -1612,7 +1728,7 @@ async function renderProductDetailPage(slug) {
       const sub = cat?.subcategories?.find((s) => s.id === prod.subcategoryId || s.slug === prod.subcategoryId);
       let bHtml = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a>`;
       if (cat) {
-        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${cat.name}</a>`;
+        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${escapeHtml(cat.name)}</a>`;
         if (sub) {
           bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
         }
@@ -1663,7 +1779,7 @@ async function renderProductDetailPage(slug) {
     renderPdpVariants();
 
     // Render Related Products
-    renderPdpRelatedProducts(prod.categoryId, prod.id);
+    renderPdpRelatedProducts(prod.categoryId, prod.id, prod.sellerId);
     loadProductReviews(slug);
   } catch (err) {
     console.error('Error loading product detail:', err);
@@ -1765,6 +1881,7 @@ function renderPdpVariants() {
   const stockEl = document.getElementById('pdp-stock-text');
   const indicator = document.querySelector('.stock-indicator');
   const addBtn = document.getElementById('pdp-btn-add-bag');
+  if (addBtn) addBtn.setAttribute('aria-label', 'Add ' + state.activePdpProduct.title + ' to bag');
   const buyBtn = document.getElementById('pdp-btn-buy-now');
 
   if (current.availableStock > 3) {
@@ -1826,13 +1943,13 @@ function decrementPdpQty() {
 
 async function handlePdpAddToBag() {
   if (!state.selectedVariant) return;
-  await addVariantToCart(state.selectedVariant.id, state.pdpQuantity);
+  if (!await addVariantToCart(state.selectedVariant.id, state.pdpQuantity)) return;
   showToast(`Added ${state.activePdpProduct?.title} (${state.selectedVariant.sizeName}) to your shopping bag.`);
 }
 
 async function handlePdpBuyNow() {
   if (!state.selectedVariant) return;
-  await addVariantToCart(state.selectedVariant.id, state.pdpQuantity);
+  if (!await addVariantToCart(state.selectedVariant.id, state.pdpQuantity)) return;
   navigateTo('/checkout');
 }
 
@@ -1850,11 +1967,11 @@ function handlePdpWishlistToggle() {
   updatePdpWishlistState();
 }
 
-async function renderPdpRelatedProducts(categoryId, currentId) {
+async function renderPdpRelatedProducts(categoryId, currentId, sellerId) {
   const container = document.getElementById('pdp-related-grid');
   if (!container) return;
 
-  const matches = state.products.filter((p) => p.product.categoryId === categoryId && p.product.id !== currentId).slice(0, 3);
+  const matches = state.products.filter((p) => p.product.categoryId === categoryId && p.product.id !== currentId && (activeStore ? p.product.sellerId === sellerId : p.product.marketplaceListed !== false)).slice(0, 3);
   if (matches.length === 0) {
     document.getElementById('pdp-related-section').style.display = 'none';
   } else {
@@ -1907,30 +2024,35 @@ async function renderBrandsDirectoryPage() {
 // PAGE 5: DEDICATED SELLER STOREFRONT (/seller/:slug)
 // --------------------------------------------------------------------------
 async function renderSellerStorefrontPage(sellerId) {
+  const epoch = routeEpoch;
   const container = document.getElementById('seller-products-grid');
   const nameEl = document.getElementById('seller-profile-name');
   const crumbEl = document.getElementById('seller-crumb-name');
 
   try {
-    const res = await fetch(`/api/v1/sellers/${sellerId}`);
+    if (container) container.textContent = 'Loading this shop’s collection…';
+    const res = await fetch('/api/v1/sellers/' + encodeURIComponent(sellerId));
     const json = await res.json();
+    if (epoch !== routeEpoch) return;
 
     if (!json.success || !json.data) {
-      if (nameEl) nameEl.textContent = 'Artisan Guild Not Found';
+      if (nameEl) nameEl.textContent = 'Storefront unavailable';
+      document.querySelector('#view-seller-store .seller-tag-row').hidden = true;
       if (container) container.innerHTML = '<p class="text-center">Artisan collective not found.</p>';
       return;
     }
 
     const { seller, products } = json.data;
+    switchStore(seller.storeSlug);
+    state.products = products;
+    document.querySelector('#view-seller-store .seller-tag-row').hidden = false;
     if (nameEl) nameEl.textContent = seller.storeName;
     if (crumbEl) crumbEl.textContent = seller.storeName;
     const bioEl = document.getElementById('seller-profile-bio');
-    if (bioEl) {
-      bioEl.textContent = seller.registeredAddress
-        ? `📍 Registered Atelier: ${seller.registeredAddress} • Generational handloom workshop partnering with direct 88% collective compensation.`
-        : 'Preserving generational craft heritage with authentic handloom and bespoke apparel.';
-    }
-    document.title = `${seller.storeName} — Handloom Atelier | ICM Madhubani`;
+    if (bioEl) bioEl.textContent = 'Browse this seller’s collection. Shop and marketplace orders share the same stock.';
+    const share = document.getElementById('seller-share-store');
+    if (share) share.href = seller.storefrontPath;
+    document.title = seller.storeName + ' | JIKIO shops';
 
     if (container) {
       if (products.length === 0) {
@@ -1940,7 +2062,7 @@ async function renderSellerStorefrontPage(sellerId) {
       }
     }
   } catch (err) {
-    console.error('Error loading seller storefront:', err);
+    if (epoch === routeEpoch && container) container.textContent = 'Could not load this storefront. Reload to try again.';
   }
 }
 
@@ -1965,7 +2087,7 @@ async function renderSearchPage(query) {
   }
 
   try {
-    const res = await fetch(`/api/v1/products?q=${encodeURIComponent(query)}`);
+    const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(query)));
     const json = await res.json();
     const products = json.success ? json.data : [];
 
@@ -2035,7 +2157,7 @@ function toggleWishlistItem(productId) {
     showToast('Saved item to your wishlist');
     isAdded = true;
   }
-  localStorage.setItem('icm_wishlist', JSON.stringify(state.wishlist));
+  writeList('icm_wishlist', state.wishlist);
   updateWishlistBadge();
 
   // Instant UI feedback on matching buttons across the page
@@ -2094,6 +2216,10 @@ async function renderCartPage() {
     return;
   }
 
+  // A hidden, delisted or unavailable item can remain in a previously saved bag.
+  const checkout = document.querySelector('#view-cart a[href="/checkout"]');
+  if (checkout) checkout.hidden = !repriceData.isValidForCheckout;
+  const unavailable = state.cart.filter(line => !repriceData.items.some(item => item.variantId === line.variantId));
   // Render items
   if (container) {
     container.innerHTML = repriceData.items
@@ -2121,6 +2247,21 @@ async function renderCartPage() {
     `
       )
       .join('');
+    const errors = repriceData.validationErrors || [];
+    if (errors.length) {
+      const issue = document.createElement('p');
+      issue.setAttribute('role', 'status');
+      issue.textContent = errors.join(' ');
+      container.prepend(issue);
+    }
+    for (const line of unavailable) {
+      const remove = document.createElement('button');
+      remove.className = 'btn btn-outline-dark btn-sm';
+      remove.type = 'button';
+      remove.textContent = 'Remove unavailable item';
+      remove.addEventListener('click', () => removeCartItem(line.variantId));
+      container.append(remove);
+    }
   }
 
   // Render Summary
@@ -2156,7 +2297,7 @@ async function repriceCartOnBackend() {
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: state.cart }),
+      body: JSON.stringify({ items: state.cart, storefront: activeStore || undefined }),
     });
     const json = await res.json();
     if (json.success) {
@@ -2176,13 +2317,25 @@ async function addVariantToCart(variantId, qty = 1) {
   } else {
     state.cart.push({ variantId, quantity: qty });
   }
-  localStorage.setItem('icm_cart', JSON.stringify(state.cart));
+  writeList(shopCartKey(), state.cart);
   updateCartBadge();
-  await repriceCartOnBackend();
+  const scope = activeStore;
+  const repriced = await repriceCartOnBackend();
+  if (scope !== activeStore) return false;
+  if (!repriced?.items?.some(item => item.variantId === variantId)) {
+    const line = state.cart.find(item => item.variantId === variantId);
+    if (line) line.quantity -= qty;
+    state.cart = state.cart.filter(item => item.quantity > 0);
+    writeList(shopCartKey(), state.cart);
+    updateCartBadge();
+    showToast('This item could not be added. Check availability and try again.');
+    return false;
+  }
+  return true;
 }
 
 async function quickAddProductToCart(variantId) {
-  await addVariantToCart(variantId, 1);
+  if (!await addVariantToCart(variantId, 1)) return;
   showToast('Garment added to your curated shopping bag');
 }
 
@@ -2194,7 +2347,7 @@ async function updateCartItemQty(variantId, newQty) {
   const item = state.cart.find((i) => i.variantId === variantId);
   if (item) {
     item.quantity = newQty;
-    localStorage.setItem('icm_cart', JSON.stringify(state.cart));
+    writeList(shopCartKey(), state.cart);
     updateCartBadge();
     renderCartPage();
   }
@@ -2202,7 +2355,7 @@ async function updateCartItemQty(variantId, newQty) {
 
 function removeCartItem(variantId) {
   state.cart = state.cart.filter((i) => i.variantId !== variantId);
-  localStorage.setItem('icm_cart', JSON.stringify(state.cart));
+  writeList(shopCartKey(), state.cart);
   updateCartBadge();
   renderCartPage();
 }
@@ -2291,6 +2444,7 @@ async function submitPatronOrder(e) {
   button.disabled = true;
   const payload = {
     items: state.cart,
+    storefront: activeStore || undefined,
     paymentMethod: 'DEMO',
     shippingAddress: {
       recipientName: name,
@@ -2317,7 +2471,7 @@ async function submitPatronOrder(e) {
     if (json.success && json.data) {
       // Clear cart
       state.cart = [];
-      localStorage.setItem('icm_cart', '[]');
+      writeList(shopCartKey(), []);
       updateCartBadge();
 
       // Show success screen
@@ -2515,6 +2669,7 @@ function initSellerWorkspace() {
   document.getElementById('seller-application-status').textContent = 'Approved seller';
   loadSellerOrders();
   loadSellerListings();
+  loadSellerStoreAddress();
   loadSellerSettlements();
 }
 
@@ -2543,7 +2698,7 @@ async function submitSellerApplication(event) {
     const response = await fetch('/api/v1/seller/onboard', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.sellerToken}` },
-      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      body: JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([, value]) => value !== ''))),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || 'Unable to submit application.');
@@ -2628,6 +2783,81 @@ async function loadSellerListings() {
   }
 }
 
+async function loadSellerStoreAddress() {
+  const panel = document.getElementById('seller-store-address');
+  if (!panel || !state.sellerToken) return;
+  try {
+    const response = await fetch('/api/v1/seller/storefront', { headers: { Authorization: 'Bearer ' + state.sellerToken } });
+    if (!response.ok) throw new Error('Storefront details unavailable');
+    const { data } = await response.json();
+    panel.replaceChildren();
+    for (const [label, href] of [['Open your shop', data.storefrontPath], ['Platform subdomain', data.subdomain],
+      ...data.customDomains.map(domain => ['Verified custom domain', domain])]) {
+      if (!href) continue;
+      const link = document.createElement('a');
+      link.textContent = label + ' ↗';
+      link.href = href;
+      panel.append(link);
+    }
+    if (data.customDomains.length === 0) {
+      const note = document.createElement('span');
+      note.textContent = data.requestedStoreDomain
+        ? 'Awaiting DNS verification: ' + data.requestedStoreDomain
+        : 'Have your own domain? Request a connection. It will go live only after ownership and HTTPS are verified.';
+      panel.append(note);
+      const form = document.createElement('form');
+      const input = document.createElement('input');
+      input.placeholder = 'rohitgarments.example';
+      input.setAttribute('aria-label', 'Your custom hostname');
+      input.required = true;
+      input.maxLength = 253;
+      input.value = data.requestedStoreDomain || '';
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.className = 'btn btn-outline-dark btn-sm';
+      button.textContent = 'Request domain connection';
+      form.append(input, button);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        button.disabled = true;
+        try {
+          const result = await fetch('/api/v1/seller/storefront/domain-request', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+            body: JSON.stringify({ domain: input.value }),
+          });
+          const payload = await result.json();
+          if (!result.ok) throw new Error(payload.error?.message || 'Could not save domain request.');
+          await loadSellerStoreAddress();
+        } catch (error) { showToast(error.message || 'Could not save domain request.'); }
+        finally { button.disabled = false; }
+      });
+      panel.append(form);
+    }
+  } catch { panel.textContent = 'Shop address could not be loaded. Refresh to try again.'; }
+}
+
+async function updateListingChannel(select) {
+  const previous = select.dataset.saved;
+  select.disabled = true;
+  try {
+    const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(select.dataset.listingChannel) + '/channel', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+      body: JSON.stringify({ marketplaceListed: select.value === 'both' }),
+    });
+    if (!response.ok) throw new Error('Channel could not be saved');
+    select.dataset.saved = select.value;
+    showToast('Listing channel saved.');
+    state.products = [];
+    await loadAllProducts();
+  } catch { select.value = previous; showToast('Channel could not be saved. Try again.'); }
+  finally { select.disabled = false; }
+}
+document.addEventListener('change', event => {
+  if (event.target.matches('[data-listing-channel]')) updateListingChannel(event.target);
+});
+
 function renderSellerCatalog(products) {
   const tbody = document.getElementById('seller-catalog-table-body');
   if (tbody) {
@@ -2643,7 +2873,10 @@ function renderSellerCatalog(products) {
         <td>${escapeHtml(catMap[p.product.categoryId] || p.product.categoryId)}</td>
         <td>${escapeHtml(p.product.fabricMaterial)}</td>
         <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
-        <td>${p.product.isActive ? 'Active' : 'Unpublished'}</td>
+        <td><select data-listing-channel="${escapeHtml(p.product.id)}" data-saved="${p.product.marketplaceListed === false ? 'store' : 'both'}" aria-label="Sales channel for ${escapeHtml(p.product.title)}">
+          <option value="both" ${p.product.marketplaceListed !== false ? 'selected' : ''}>My shop + marketplace</option>
+          <option value="store" ${p.product.marketplaceListed === false ? 'selected' : ''}>My shop only</option>
+        </select><small>${p.product.isActive ? 'Active' : 'Unpublished'}</small></td>
         <td>
           <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
             ${p.product.isActive ? 'Unpublish' : 'Publish'}
@@ -2781,6 +3014,7 @@ async function submitSellerProduct(event) {
 
   const payload = {
     title,
+    marketplaceListed: document.getElementById('prod-channel')?.value !== 'store',
     categoryId,
     subcategoryId,
     brandClaim,
@@ -3321,10 +3555,16 @@ async function loadAdminSellers() {
         .map(
           (s) => `
         <tr>
-          <td><strong>${s.storeName}</strong></td>
-          <td><code>${s.userId.substring(0, 8)}</code></td>
+          <td><strong>${escapeHtml(s.storeName)}</strong></td>
+          <td><code>${escapeHtml(s.userId.substring(0, 8))}</code></td>
           <td><span class="status-pill paid">${s.verificationStatus}</span></td>
-          <td>Curated Guild</td>
+          <td>${s.requestedStoreDomain ? `<small>DNS request: ${escapeHtml(s.requestedStoreDomain)}</small>` : ''}
+            ${s.verificationStatus === 'SUBMITTED' ? `<form class="seller-verification-form" data-review-seller="${escapeHtml(s.id)}">
+              <label><span class="sr-only">Decision for ${escapeHtml(s.storeName)}</span>
+                <select name="status" required><option value="">Decision</option><option>APPROVED</option><option>REJECTED</option></select></label>
+              <input name="reason" aria-label="Decision reason" placeholder="Reason" required maxlength="300">
+              <button type="submit" class="btn btn-outline-dark btn-sm">Save</button>
+            </form>` : ''}</td>
         </tr>
       `
         )
@@ -3334,6 +3574,26 @@ async function loadAdminSellers() {
     console.error('Error loading admin sellers:', err);
   }
 }
+
+document.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.matches('[data-review-seller]')) return;
+  event.preventDefault();
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/v1/admin/sellers/' + encodeURIComponent(form.dataset.reviewSeller) + '/decision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.adminToken },
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Could not save seller decision.');
+    showToast('Seller decision saved.');
+    await loadAdminSellers();
+  } catch (error) { showToast(error.message || 'Could not save seller decision.'); }
+  finally { button.disabled = false; }
+});
 
 async function loadAdminAuditLogs() {
   if (!state.adminToken) return;
@@ -3820,6 +4080,7 @@ function toggleMobileNav(forceState) {
 
   const shouldOpen = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('active');
   if (shouldOpen) {
+    drawer.inert = false;
     drawer.classList.add('active');
     if (backdrop) backdrop.classList.add('active');
     document.body.classList.add('nav-drawer-open');
@@ -3834,6 +4095,7 @@ function toggleMobileNav(forceState) {
       toggleBtn.setAttribute('aria-expanded', 'false');
       toggleBtn.focus();
     }
+    drawer.inert = true;
   }
 }
 
@@ -3983,7 +4245,7 @@ function handleSearchOverlayInput(e) {
 
   searchDebounceTimer = setTimeout(async () => {
     try {
-      const res = await fetch(`/api/v1/products?q=${encodeURIComponent(val)}`);
+      const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(val)));
       const json = await res.json();
       resultsContainer.style.display = 'block';
       if (!json.success || !json.data || json.data.length === 0) {
@@ -4181,7 +4443,7 @@ async function openQuickView(productId) {
   let item = (state.products || []).find((p) => p.product.id === productId);
   if (!item) {
     try {
-      const res = await fetch(`/api/v1/products/${productId}`);
+      const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(productId)));
       const json = await res.json();
       if (json.success && json.data) {
         item = json.data;

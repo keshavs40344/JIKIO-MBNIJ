@@ -8,7 +8,7 @@ async function start() {
   const app = createApp({ repo, allowSimulatedCheckout: demo });
   if ("initialize" in repo) await repo.initialize();
 
-  const server = app.listen(port, () => {
+  const server = app.listen(port, demo ? "127.0.0.1" : "0.0.0.0", () => {
     console.log(`JIKIO running on http://localhost:${port} (${backend}; checkout ${demo ? "simulation" : "disabled"})`);
   });
 

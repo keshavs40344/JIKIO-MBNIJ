@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import puppeteer from 'puppeteer';
+import { createApp } from '../dist/src/server/app.js';
+import { FoundationRepository } from '../dist/src/database/repository.js';
+
+const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH ||
+  ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(path => existsSync(path));
+if (!executablePath) throw new Error('Install Chrome or set PUPPETEER_EXECUTABLE_PATH.');
+const repo = new FoundationRepository(undefined, { seedDemoCatalog: true });
+const categories = await repo.listCategories();
+const paths = categories.map(item => '/category/' + item.id);
+const server = createApp({ repo }).listen(0, '127.0.0.1');
+await once(server, 'listening');
+let browser;
+try {
+  browser = await puppeteer.launch({ executablePath, headless: true, pipe: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const page = await browser.newPage();
+  const consoleErrors = [];
+  page.on('pageerror', error => consoleErrors.push(error.message));
+  page.setDefaultTimeout(12000);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const visit = path => page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+  const directory = '#category-discovery-grid .category-discovery-card';
+  const fits = async (where) => assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth + 1), where + ': horizontal overflow');
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewport({ width, height: 880 });
+    await visit('/');
+    await page.waitForSelector(directory, { visible: true });
+    assert.deepEqual(await page.$$eval(directory, links => links.map(link => link.pathname)), paths);
+    await fits('Home at ' + width);
+    await page.click(directory + '[href="/category/cat_royal_jewelry"]');
+    await page.waitForFunction(() => location.pathname === '/category/cat_royal_jewelry' &&
+      document.querySelector('#shop-title')?.textContent.includes('Jewellery'));
+    assert.equal(await page.$eval('#filter-category', input => input.value), 'cat_royal_jewelry');
+    await fits('Jewellery at ' + width);
+  }
+  await visit('/');
+  await page.waitForSelector('#ik-style-edits .ik-story-card', { visible: true });
+  assert.equal(await page.$$eval('.ik-story-card', links => links.length), 3);
+  await page.click('[data-look-step="1"]');
+  await page.waitForFunction(() => document.querySelector('#look-title')?.textContent === 'The bridal edit');
+  assert.equal(await page.$eval('#look-link', link => link.pathname), '/category/cat_wedding');
+  assert.equal(await page.$eval('[data-look="1"]', button => button.getAttribute('aria-pressed')), 'true');
+  await page.click('[data-look-step="-1"]');
+  await page.waitForFunction(() => document.querySelector('#look-title')?.textContent === 'The saree edit');
+  await page.click('.ik-story-lead');
+  await page.waitForFunction(() => location.pathname === '/category/cat_wedding' && document.querySelector('#view-shop')?.classList.contains('active'));
+  await visit('/');
+  await page.$eval('#ik-seller-showcase', section => section.scrollIntoView());
+  await page.waitForSelector('#ik-seller-grid .ik-store-card', { visible: true });
+  const sellerPaths = await page.$$eval('#ik-seller-grid .ik-store-card', links => links.map(link => link.pathname));
+  assert.equal(sellerPaths.length, 3);
+  assert.ok(sellerPaths.every(path => path.startsWith('/shops/')));
+  await page.click('#ik-seller-grid .ik-store-card');
+  await page.waitForFunction(() => location.pathname.startsWith('/shops/') && document.querySelector('#seller-products-grid .product-card'));
+  await fits('Seller reached from homepage');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await visit('/');
+  await page.waitForSelector(directory, { visible: true });
+  assert.ok(await page.$eval(directory, card => getComputedStyle(card).transitionDuration.split(',').every(time => parseFloat(time) <= .001)));
+  await visit('/category/cat_royal_jewelry/jadau');
+  await page.waitForFunction(() => document.querySelector('#filter-category')?.value === 'cat_royal_jewelry');
+  assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), true);
+  await page.setViewport({ width: 390, height: 880 });
+  await page.click('#mobile-menu-toggle');
+  assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), false);
+  await page.locator('#btn-close-drawer').click();
+  await page.waitForFunction(() => document.getElementById('mobile-drawer')?.inert === true);
+  assert.deepEqual(consoleErrors, []);
+  console.log('All ' + paths.length + ' categories, five widths, collection controls, seller storefront links, reduced motion and drawer checks passed.');
+} finally {
+  await browser?.close();
+  server.close();
+}

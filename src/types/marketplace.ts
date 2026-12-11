@@ -157,6 +157,7 @@ export type KidsAgeGroup = (typeof STANDARDIZED_KIDS_AGE_GROUPS)[number];
 export type ProductAudience = "WOMEN" | "MEN" | "KIDS" | "UNISEX";
 
 export interface ProductRecord {
+  marketplaceListed?: boolean;
   id: string;
   sellerId: string;
   categoryId: string;

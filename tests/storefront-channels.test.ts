@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import { createApp } from "../src/server/app.js";
+import { FoundationRepository } from "../src/database/repository.js";
+import { TokenService } from "../src/auth/token.service.js";
+import { UserRole, VerificationStatus } from "../src/types/auth.js";
+import { ProductModerationStatus } from "../src/types/marketplace.js";
+import { storefrontRouting } from "../src/storefront/channels.js";
+
+afterEach(() => vi.unstubAllEnvs());
+
+const address = { recipientName: "Demo Buyer", street: "Sample Road", city: "Delhi", state: "Delhi", postalCode: "110001", phone: "9999999999", country: "India" };
+
+async function setup() {
+  vi.stubEnv("JIKIO_STOREFRONT_BASE_DOMAIN", "jkio.example");
+  vi.stubEnv("JIKIO_VERIFIED_STOREFRONT_HOSTS", '{"weaves.example":"banaras-heritage"}');
+  const repo = new FoundationRepository(undefined, { seedDemoCatalog: true });
+  const tokens = new TokenService("test-storefront-secret-for-local-checks-only", "15m");
+  const createToken = async (id: string, role: UserRole) => {
+    const email = id + "@test.example";
+    await repo.createUser({ id, email, passwordHash: "unused", role, isActive: true, isMfaEnabled: false, createdAt: new Date(), updatedAt: new Date() });
+    const sessionId = "session-" + id;
+    await repo.createSession({ id: sessionId, userId: id, tokenHash: sessionId, createdAt: new Date(), expiresAt: new Date(Date.now() + 300000) });
+    return tokens.signAccessToken({ userId: id, email, role, sessionId });
+  };
+  const app = request(createApp({ repo, tokenService: tokens, allowSimulatedCheckout: true }));
+  const banaras = await repo.findSellerProfileByStoreSlug("banaras-heritage");
+  const jaipur = await repo.findSellerProfileByStoreSlug("jaipur-royal");
+  if (!banaras || !jaipur) throw new Error("Missing seller fixtures.");
+  const own = (await repo.listApprovedProducts({ storefrontSellerId: banaras.id }))[0];
+  const other = (await repo.listApprovedProducts({ storefrontSellerId: jaipur.id }))[0];
+  return { repo, app, banaras, jaipur, own, other, createToken };
+}
+
+describe("JIKIO sales channels", () => {
+  it("resolves only exact verified aliases and first-level platform subdomains", () => {
+    const routing = storefrontRouting("jkio.example", '{"garments.example":"rohitgarments"}');
+    expect(routing.resolve("rohitgarments.jkio.example:443")).toBe("rohitgarments");
+    expect(routing.resolve("GARMENTS.EXAMPLE")).toBe("rohitgarments");
+    for (const host of ["garments.example.forged.example", "www.jkio.example", "a.b.jkio.example", "rohitgarments.jkio.example.forged.example"]) expect(routing.resolve(host)).toBeUndefined();
+    expect(routing.canRequest("jkio.example")).toBe(false);
+    expect(routing.canRequest("garments.example")).toBe(false);
+    expect(routing.canRequest("new-shop.example")).toBe(true);
+  });
+
+  it("limits search, product links, reviews and seller listing to the correct channel", async () => {
+    const { repo, app, own, other, banaras } = await setup();
+    await repo.updateProduct(own.product.id, { marketplaceListed: false });
+    const marketplace = await app.get("/api/v1/products").query({ sellerId: banaras.id });
+    expect(marketplace.body.data.map((row: any) => row.product.id)).not.toContain(own.product.id);
+    const href = "/api/v1/products/" + own.product.slug;
+    await app.get(href).expect(404);
+    await app.get(href + "/reviews").expect(404);
+    await app.get(href).query({ store: "banaras-heritage" }).expect(200);
+    await app.get(href).set("Host", "weaves.example").expect(200);
+    await app.get("/api/v1/storefront-context").set("Host", "weaves.example").expect(200).expect(res => expect(res.body.data.storeSlug).toBe("banaras-heritage"));
+    await app.get("/api/v1/storefront-context").set("Host", "unknown.jkio.example").expect(404);
+    await app.get("/api/v1/products/" + other.product.slug).set("Host", "banaras-heritage.jkio.example").expect(404);
+    await app.get("/api/v1/sellers/jaipur-royal").set("Host", "weaves.example").expect(404);
+    await app.get("/api/v1/sellers/banaras-heritage").expect(200).expect(res => expect(res.body.data.products.map((row: any) => row.product.id)).toContain(own.product.id));
+    await repo.updateProductModerationStatus(own.product.id, ProductModerationStatus.REJECTED, "fixture");
+    await app.get(href).set("Host", "weaves.example").expect(404);
+  });
+
+  it("shares inventory, rejects marketplace purchase of a store-only item and prevents cross-store order lines", async () => {
+    const { repo, app, own, other, createToken } = await setup();
+    await repo.updateProduct(own.product.id, { marketplaceListed: false });
+    const items = [{ variantId: own.variants[0].id, quantity: 1 }];
+    const requestOrder = { items, shippingAddress: address, paymentMethod: "DEMO" };
+    const initial = own.variants[0].availableStock;
+    await app.post("/api/v1/cart/reprice").send({ items }).expect(200).expect(res => expect(res.body.data.isValidForCheckout).toBe(false));
+    await app.post("/api/v1/cart/reprice").set("Host", "weaves.example").send({ items }).expect(200).expect(res => expect(res.body.data.isValidForCheckout).toBe(true));
+    await app.post("/api/v1/cart/reprice").set("Host", "weaves.example").send({ items: [...items, { variantId: other.variants[0].id, quantity: 1 }] }).expect(200).expect(res => expect(res.body.data.isValidForCheckout).toBe(false));
+    const token = await createToken("buyer", UserRole.CUSTOMER);
+    const rejected = await app.post("/api/v1/checkout/create-order").set("Authorization", "Bearer " + token).send(requestOrder);
+    expect(rejected.status).toBeGreaterThanOrEqual(400);
+    expect((await repo.findVariantById(items[0].variantId))?.availableStock).toBe(initial);
+    await app.post("/api/v1/checkout/create-order").set("Authorization", "Bearer " + token).send({ ...requestOrder, storefront: "banaras-heritage" }).expect(201);
+    expect((await repo.findVariantById(items[0].variantId))?.availableStock).toBe(initial - 1);
+  });
+
+  it("persists seller requests without attaching unverified domains and rejects edits to another seller's listing", async () => {
+    const { repo, app, own, other, banaras, createToken } = await setup();
+    const token = await createToken(banaras.userId, UserRole.APPROVED_SELLER);
+    const auth = "Bearer " + token;
+    const route = "/api/v1/seller/products/";
+    await app.patch(route + other.product.id + "/channel").set("Authorization", auth).send({ marketplaceListed: false }).expect(404);
+    await app.patch(route + own.product.id + "/channel").set("Authorization", auth).send({ marketplaceListed: "false" }).expect(400);
+    await app.patch(route + own.product.id + "/channel").set("Authorization", auth).send({ marketplaceListed: false }).expect(200);
+    expect((await repo.findProductById(own.product.id))?.marketplaceListed).toBe(false);
+    await app.put("/api/v1/seller/storefront/domain-request").set("Authorization", auth).send({ domain: "new-weaves.example" }).expect(200);
+    await app.get("/api/v1/seller/storefront").set("Authorization", auth).expect(200).expect(res => {
+      expect(res.body.data.requestedStoreDomain).toBe("new-weaves.example");
+      expect(res.body.data.customDomains).toEqual(["https://weaves.example/"]);
+    });
+    await app.get("/api/v1/storefront-context").set("Host", "new-weaves.example").expect(200).expect(res => expect(res.body.data).toBe(null));
+    await repo.updateSellerStatus(banaras.id, VerificationStatus.REJECTED, "fixture-admin");
+    await app.get("/api/v1/storefront-context").set("Host", "weaves.example").expect(404);
+  });
+});

@@ -1,3 +1,4 @@
+import { validStoreHandle } from "../storefront/channels.js";
 import { z } from "zod";
 
 export class ValidationError extends Error {
@@ -46,6 +47,7 @@ export const CustomerProfileUpdateSchema = z
 export const SellerOnboardingSchema = z
   .object({
     storeName: z.string().min(2).max(100),
+    storeSlug: z.string().trim().toLowerCase().min(3).max(42).refine(validStoreHandle, "Invalid or reserved shop address").optional(),
     businessGstin: z.string().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, "Invalid GSTIN format").optional(),
     businessPan: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Invalid PAN format").optional(),
     registeredAddress: z.string().min(5).max(300),
