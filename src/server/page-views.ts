@@ -9,3 +9,8 @@ export function readPageView(view: string): string {
   if (!allPageViews.has(view)) throw new Error("Unknown page view");
   return readFileSync(path.resolve(process.cwd(), "src/server/views", view + ".html"), "utf8");
 }
+
+export function readPortalBundle(portal: string): string {
+  if (portal !== "seller" && portal !== "admin") throw new Error("Unknown portal");
+  return readFileSync(path.resolve(process.cwd(), "src/server/views", portal + ".js"), "utf8");
+}

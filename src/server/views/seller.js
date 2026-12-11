@@ -1,0 +1,594 @@
+function switchSellerSubRoute(sub) {
+  document.querySelectorAll('.seller-sub-tab').forEach((el) => (el.style.display = 'none'));
+  const target = document.getElementById(`seller-tab-${sub}`);
+  if (target) target.style.display = 'block';
+
+  document.querySelectorAll('#view-seller .tab-btn').forEach((btn) => btn.classList.remove('active'));
+  const activeBtn = Array.from(document.querySelectorAll('#view-seller .tab-btn')).find((b) =>
+    b.getAttribute('onclick')?.includes(sub)
+  );
+  if (activeBtn) activeBtn.classList.add('active');
+
+  initSellerWorkspace();
+}
+
+function initSellerWorkspace() {
+  if (state.sellerRole === 'CUSTOMER') {
+    document.getElementById('seller-application-form').hidden = false;
+    document.getElementById('seller-application-status').textContent = '';
+    return;
+  }
+  document.getElementById('seller-application-form').hidden = true;
+  if (state.sellerRole === 'SELLER_APPLICANT') {
+    loadSellerApplicationStatus();
+    return;
+  }
+  document.getElementById('seller-application-status').textContent = 'Approved seller';
+  loadSellerOrders();
+  loadSellerListings();
+  loadSellerStoreAddress();
+  loadSellerSettlements();
+}
+
+async function loadSellerApplicationStatus() {
+  const status = document.getElementById('seller-application-status');
+  try {
+    const response = await fetch('/api/v1/seller/profile', {
+      headers: { Authorization: `Bearer ${state.sellerToken}` },
+    });
+    const result = await response.json();
+    status.textContent = response.ok
+      ? `Application status: ${result.data.verificationStatus.replaceAll('_', ' ').toLowerCase()}`
+      : result.error?.message || 'Unable to load application status.';
+  } catch {
+    status.textContent = 'Unable to load application status.';
+  }
+}
+
+async function submitSellerApplication(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
+  const status = document.getElementById('seller-application-status');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/v1/seller/onboard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.sellerToken}` },
+      body: JSON.stringify(Object.fromEntries([...new FormData(form)].filter(([, value]) => value !== ''))),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Unable to submit application.');
+    form.reset();
+    form.hidden = true;
+    status.textContent = 'Application submitted. Sign in again to check its status.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+
+
+async function loadSellerOrders() {
+  const tbody = document.getElementById('seller-orders-table-body');
+  if (!tbody || !state.sellerToken) return;
+  try {
+    const res = await fetch('/api/v1/seller/orders', {
+      headers: { Authorization: `Bearer ${state.sellerToken}` },
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load orders.');
+    tbody.innerHTML = json.data.map(order => {
+      const label = orderStatusLabel(order.status);
+      const next = { PLACED: ['PROCESSING', 'Start processing'], PROCESSING: ['DISPATCHED', 'Mark dispatched'],
+        DISPATCHED: ['IN_TRANSIT', 'Mark in transit'], IN_TRANSIT: ['DELIVERED', 'Mark delivered'] }[order.status];
+      const form = order.paymentStatus === 'PAID' && next ? `<form onsubmit="fulfillOrder(event)" data-order="${escapeHtml(order.id)}" data-next="${next[0]}">
+        ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
+        <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
+      </form>` : '—';
+      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
+        <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
+        <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
+        ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
+        <td>${formatPrice(order.netSellerAmount)}</td><td>${form}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="text-center">No orders assigned.</td></tr>';
+  } catch (error) {
+    tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+async function fulfillOrder(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { order, next } = form.dataset;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const fields = new FormData(form);
+    const res = await fetch(`/api/v1/seller/orders/${encodeURIComponent(order)}/fulfill`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.sellerToken}` },
+      body: JSON.stringify({ status: next, carrierName: fields.get('carrier')?.trim() || undefined,
+        trackingNumber: fields.get('tracking')?.trim() || undefined }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not update the order.');
+    showToast('Fulfillment updated.');
+    await loadSellerOrders();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadSellerListings() {
+  if (!state.sellerToken) return;
+  try {
+    const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${state.sellerToken}` } });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load seller listings.');
+    renderSellerCatalog(json.data);
+    renderSellerInventory(json.data);
+  } catch (error) {
+    document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
+    document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+async function loadSellerStoreAddress() {
+  const panel = document.getElementById('seller-store-address');
+  if (!panel || !state.sellerToken) return;
+  try {
+    const response = await fetch('/api/v1/seller/storefront', { headers: { Authorization: 'Bearer ' + state.sellerToken } });
+    if (!response.ok) throw new Error('Storefront details unavailable');
+    const { data } = await response.json();
+    panel.replaceChildren();
+    for (const [label, href] of [['Open your shop', data.storefrontPath], ['Platform subdomain', data.subdomain],
+      ...data.customDomains.map(domain => ['Verified custom domain', domain])]) {
+      if (!href) continue;
+      const link = document.createElement('a');
+      link.textContent = label + ' ↗';
+      link.href = href;
+      panel.append(link);
+    }
+    if (data.customDomains.length === 0) {
+      const note = document.createElement('span');
+      note.textContent = data.requestedStoreDomain
+        ? 'Awaiting DNS verification: ' + data.requestedStoreDomain
+        : 'Have your own domain? Request a connection. It will go live only after ownership and HTTPS are verified.';
+      panel.append(note);
+      const form = document.createElement('form');
+      const input = document.createElement('input');
+      input.placeholder = 'rohitgarments.example';
+      input.setAttribute('aria-label', 'Your custom hostname');
+      input.required = true;
+      input.maxLength = 253;
+      input.value = data.requestedStoreDomain || '';
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.className = 'btn btn-outline-dark btn-sm';
+      button.textContent = 'Request domain connection';
+      form.append(input, button);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        button.disabled = true;
+        try {
+          const result = await fetch('/api/v1/seller/storefront/domain-request', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+            body: JSON.stringify({ domain: input.value }),
+          });
+          const payload = await result.json();
+          if (!result.ok) throw new Error(payload.error?.message || 'Could not save domain request.');
+          await loadSellerStoreAddress();
+        } catch (error) { showToast(error.message || 'Could not save domain request.'); }
+        finally { button.disabled = false; }
+      });
+      panel.append(form);
+    }
+  } catch { panel.textContent = 'Shop address could not be loaded. Refresh to try again.'; }
+}
+
+async function updateListingChannel(select) {
+  const previous = select.dataset.saved;
+  select.disabled = true;
+  try {
+    const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(select.dataset.listingChannel) + '/channel', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+      body: JSON.stringify({ marketplaceListed: select.value !== 'store', storeListed: select.value !== 'marketplace' }),
+    });
+    if (!response.ok) throw new Error('Channel could not be saved');
+    select.dataset.saved = select.value;
+    showToast('Listing channel saved.');
+    state.products = [];
+    await loadAllProducts();
+  } catch { select.value = previous; showToast('Channel could not be saved. Try again.'); }
+  finally { select.disabled = false; }
+}
+document.addEventListener('change', event => {
+  if (event.target.matches('[data-listing-channel]')) updateListingChannel(event.target);
+});
+
+function renderSellerCatalog(products) {
+  const tbody = document.getElementById('seller-catalog-table-body');
+  if (tbody) {
+    const catMap = {};
+    (state.categories || []).forEach((c) => {
+      catMap[c.id] = c.name;
+    });
+
+    tbody.innerHTML = products.map(
+        (p) => `
+      <tr>
+        <td><strong>${escapeHtml(p.product.title)}</strong></td>
+        <td>${escapeHtml(catMap[p.product.categoryId] || p.product.categoryId)}</td>
+        <td>${escapeHtml(p.product.fabricMaterial)}</td>
+        <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
+        <td><select data-listing-channel="${escapeHtml(p.product.id)}" data-saved="${p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both'}" aria-label="Sales channel for ${escapeHtml(p.product.title)}">
+          <option value="both" ${p.product.marketplaceListed !== false && p.product.storeListed !== false ? 'selected' : ''}>My shop + marketplace</option>
+          <option value="marketplace" ${p.product.storeListed === false ? 'selected' : ''}>Marketplace only</option>
+          <option value="store" ${p.product.marketplaceListed === false ? 'selected' : ''}>My shop only</option>
+        </select><small>${p.product.isActive ? 'Active' : 'Unpublished'}</small></td>
+        <td>
+          <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
+            ${p.product.isActive ? 'Unpublish' : 'Publish'}
+          </button>
+        </td>
+      </tr>
+    `
+      )
+      .join('') || '<tr><td colspan="6" class="text-center">No seller listings yet.</td></tr>';
+  }
+}
+
+function renderSellerInventory(products) {
+  const tbody = document.getElementById('seller-inventory-table-body');
+  if (!tbody) return;
+
+  const allVariants = [];
+  products.forEach((p) => {
+    (p.variants || []).forEach((v) => {
+      allVariants.push({
+        ...v,
+        productTitle: p.product.title,
+      });
+    });
+  });
+
+  if (allVariants.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center">No inventory variants found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = allVariants
+    .map(
+      (v) => `
+    <tr>
+      <td><code>${escapeHtml(v.sku)}</code></td>
+      <td>${escapeHtml(v.colorName)}</td>
+      <td><strong>${escapeHtml(v.sizeName)}</strong></td>
+      <td>₹${v.price.toLocaleString('en-IN')}</td>
+      <td>
+        <span class="${v.availableStock > 0 ? 'text-success' : 'text-danger'}" style="font-weight: 600;">
+          ${v.availableStock} units
+        </span>
+      </td>
+      <td>${v.reservedStock || 0}</td>
+      <td>
+        <button class="btn btn-outline-dark btn-sm" onclick="promptUpdateStock('${v.id}', ${v.availableStock})">
+          Update Stock
+        </button>
+      </td>
+    </tr>
+  `
+    )
+    .join('');
+}
+
+function openAddProductModal() {
+  const modal = document.getElementById('modal-seller-add-product');
+  if (!modal) return;
+
+  // Populate categories from active taxonomy
+  const catSelect = document.getElementById('prod-category');
+  if (catSelect) {
+    const activeCats = (state.categories || []).filter((c) => c.isActive !== false);
+    catSelect.innerHTML =
+      '<option value="">-- Select from taxonomy --</option>' +
+      activeCats.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+  }
+
+  handleProductCategoryChange();
+  modal.classList.add('active');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function closeAddProductModal() {
+  const modal = document.getElementById('modal-seller-add-product');
+  if (modal) {
+    modal.classList.remove('active');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+}
+
+function handleProductCategoryChange() {
+  const catSelect = document.getElementById('prod-category');
+  const subSelect = document.getElementById('prod-subcategory');
+  if (!catSelect || !subSelect) return;
+
+  const selectedCatId = catSelect.value;
+  const category = (state.categories || []).find((c) => c.id === selectedCatId);
+
+  if (category && category.subcategories && category.subcategories.length > 0) {
+    subSelect.innerHTML =
+      '<option value="">-- Select subcategory (optional) --</option>' +
+      category.subcategories.map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+  } else {
+    subSelect.innerHTML = '<option value="">-- No subcategories defined --</option>';
+  }
+}
+
+async function submitSellerProduct(event) {
+  event.preventDefault();
+  if (!state.sellerToken) {
+    showToast('Authenticating workshop session...');
+    await initSellerWorkspace();
+  }
+
+  const title = document.getElementById('prod-title')?.value.trim();
+  const categoryId = document.getElementById('prod-category')?.value;
+  const subcategoryId = document.getElementById('prod-subcategory')?.value || undefined;
+  const brandClaim = document.getElementById('prod-brand')?.value.trim() || undefined;
+  const fabricMaterial = document.getElementById('prod-fabric')?.value.trim();
+  const occasion = document.getElementById('prod-occasion')?.value;
+  const description = document.getElementById('prod-description')?.value.trim();
+  const fit = document.getElementById('prod-fit')?.value.trim() || 'Regular Fit';
+  const careInstructions = document.getElementById('prod-care')?.value.trim() || 'Dry clean only';
+  const tagsRaw = document.getElementById('prod-tags')?.value.trim();
+  const styleTags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
+  const imageUrl = document.getElementById('prod-image')?.value.trim() || '/assets/campaigns/campaign-main-hero.jpg';
+
+  const colorName = document.getElementById('var-color')?.value.trim() || 'Madder Crimson';
+  const sizeName = document.getElementById('var-size')?.value || 'Free Size';
+  const sku = document.getElementById('var-sku')?.value.trim() || `ICM-${Date.now().toString().slice(-4)}`;
+  const mrp = Number(document.getElementById('var-mrp')?.value) || 15000;
+  const price = Number(document.getElementById('var-price')?.value) || 12000;
+  const costPriceRaw = document.getElementById('var-cost')?.value;
+  const costPrice = costPriceRaw ? Number(costPriceRaw) : undefined;
+  const availableStock = Number(document.getElementById('var-stock')?.value ?? 0);
+
+  const proposedHsn = document.getElementById('prod-hsn')?.value.trim() || undefined;
+  const proposedGstRate = Number(document.getElementById('prod-gst-rate')?.value ?? 0.05);
+  const taxClassificationNotes = document.getElementById('prod-tax-notes')?.value.trim() || undefined;
+  const shippingMethod = document.getElementById('prod-shipping-method')?.value || 'PLATFORM_STANDARD';
+  const sellerDeliveryCharge = Number(document.getElementById('prod-delivery-charge')?.value) || 0;
+  const dispatchLeadDays = Number(document.getElementById('prod-dispatch-days')?.value) || 3;
+
+  const payload = {
+    title,
+    marketplaceListed: document.getElementById('prod-channel')?.value !== 'store',
+    storeListed: document.getElementById('prod-channel')?.value !== 'marketplace',
+    categoryId,
+    subcategoryId,
+    brandClaim,
+    fabricMaterial,
+    occasion,
+    description,
+    fit,
+    careInstructions,
+    styleTags,
+    images: [imageUrl],
+    costPrice,
+    proposedHsn,
+    proposedGstRate,
+    taxClassificationNotes,
+    shippingMethod,
+    sellerDeliveryCharge,
+    dispatchLeadDays,
+    variants: [
+      {
+        sku,
+        colorName,
+        colorHex: '#B8860B',
+        sizeName,
+        mrp,
+        price,
+        costPrice,
+        availableStock,
+        reservedStock: 0,
+      },
+    ],
+  };
+
+  try {
+    const res = await fetch('/api/v1/seller/products', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.sellerToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const json = await res.json();
+    if (json.success) {
+      showToast('Garment submitted for authenticity moderation!');
+      closeAddProductModal();
+      document.getElementById('seller-add-product-form')?.reset();
+      await loadAllProducts();
+      await loadCategories();
+      loadSellerListings();
+      loadSellerListings();
+      if (state.currentPath === '/' || state.currentPath === '') {
+        renderHeaderSubbar();
+        renderMobileQuickCategories();
+        renderHomepageNewArrivals();
+        renderHomepageCategoryGrids();
+      }
+    } else {
+      alert(`Error submitting garment: ${json.error?.message || 'Submission failed'}`);
+    }
+  } catch (err) {
+    console.error('Submit product error:', err);
+    alert('Failed to submit product to server.');
+  }
+}
+
+function toggleSellerDeliveryChargeInput() {
+  const method = document.getElementById('prod-shipping-method')?.value;
+  const input = document.getElementById('prod-delivery-charge');
+  if (input) {
+    if (method === 'SELLER_MANAGED') {
+      input.disabled = false;
+      if (Number(input.value) === 0) input.value = '150';
+    } else {
+      input.disabled = true;
+      input.value = '0';
+    }
+  }
+  updateSellerPricingPreview();
+}
+
+function updateSellerPricingPreview() {
+  const price = Number(document.getElementById('var-price')?.value) || 0;
+  const costRaw = document.getElementById('var-cost')?.value;
+  const cost = costRaw ? Number(costRaw) : 0;
+  const commissionRate = 0.12; // 12% immutable platform commission
+  const commission = Math.round(price * commissionRate);
+  const netProceeds = price - commission;
+  const grossProfit = cost > 0 ? (netProceeds - cost) : 0;
+  const grossMarginPct = (cost > 0 && price > 0) ? ((grossProfit / price) * 100).toFixed(1) : 'N/A';
+
+  const elPrice = document.getElementById('prev-selling-price');
+  const elComm = document.getElementById('prev-commission');
+  const elNet = document.getElementById('prev-net-proceeds');
+  const elCost = document.getElementById('prev-cost-price');
+  const elMargin = document.getElementById('prev-gross-margin');
+
+  if (elPrice) elPrice.textContent = `₹${price.toLocaleString('en-IN')}`;
+  if (elComm) elComm.textContent = `₹${commission.toLocaleString('en-IN')}`;
+  if (elNet) elNet.textContent = `₹${netProceeds.toLocaleString('en-IN')}`;
+  if (elCost) elCost.textContent = cost > 0 ? `₹${cost.toLocaleString('en-IN')}` : 'Not Specified';
+  if (elMargin) {
+    if (cost > 0) {
+      elMargin.textContent = `₹${grossProfit.toLocaleString('en-IN')} (${grossMarginPct}%)`;
+      elMargin.style.color = grossProfit >= 0 ? '#1E7E34' : '#DC2626';
+    } else {
+      elMargin.textContent = 'Enter cost price';
+      elMargin.style.color = '#7A766F';
+    }
+  }
+}
+
+async function toggleProductActive(productId, newStatus) {
+  if (!state.sellerToken) {
+    await initSellerWorkspace();
+  }
+  try {
+    const res = await fetch(`/api/v1/seller/products/${productId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.sellerToken}`,
+      },
+      body: JSON.stringify({ isActive: newStatus }),
+    });
+
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Product ${newStatus ? 'published' : 'unpublished'}.`);
+      await loadAllProducts();
+      await loadCategories();
+      loadSellerListings();
+      if (state.currentPath === '/' || state.currentPath === '') {
+        renderHeaderSubbar();
+        renderMobileQuickCategories();
+        renderHomepageNewArrivals();
+        renderHomepageCategoryGrids();
+      }
+    }
+  } catch (err) {
+    console.error('Toggle active error:', err);
+  }
+}
+
+async function promptUpdateStock(variantId, currentStock) {
+  const input = prompt(`Update available inventory stock (current: ${currentStock}):`, currentStock);
+  if (input === null) return;
+  const newStock = Number(input);
+  if (!input.trim() || !Number.isSafeInteger(newStock) || newStock < 0) {
+    showToast('Enter a non-negative whole stock quantity.');
+    return;
+  }
+
+  if (!state.sellerToken) {
+    await initSellerWorkspace();
+  }
+
+  try {
+    const res = await fetch(`/api/v1/seller/variants/${variantId}/stock`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.sellerToken}`,
+      },
+      body: JSON.stringify({ availableStock: newStock }),
+    });
+
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Stock updated to ${newStock} units.`);
+      await loadAllProducts();
+      await loadCategories();
+      loadSellerListings();
+      if (state.currentPath === '/' || state.currentPath === '') {
+        renderHeaderSubbar();
+        renderMobileQuickCategories();
+        renderHomepageNewArrivals();
+        renderHomepageCategoryGrids();
+      }
+    }
+  } catch (err) {
+    console.error('Update stock error:', err);
+  }
+}
+
+async function loadSellerSettlements() {
+  if (!state.sellerToken) return;
+  try {
+    const res = await fetch('/api/v1/seller/settlements', {
+      headers: { Authorization: `Bearer ${state.sellerToken}` },
+    });
+    const json = await res.json();
+    if (json.success && json.data) {
+      const balance = document.getElementById('seller-current-balance');
+      if (balance) balance.textContent = formatPrice(json.data.currentBalance);
+
+      const tbody = document.getElementById('seller-ledger-table-body');
+      if (tbody) {
+        tbody.innerHTML = json.data.entries
+          .map(
+            (entry) => `
+          <tr>
+            <td><code>${entry.id.substring(0, 8)}</code></td>
+            <td>${entry.entryType}</td>
+            <td>${entry.subOrderId ? entry.subOrderId.substring(0, 8) : '-'}</td>
+            <td>₹${entry.amount.toLocaleString('en-IN')}</td>
+            <td>${new Date(entry.createdAt).toLocaleDateString()}</td>
+          </tr>
+        `
+          )
+          .join('') || '<tr><td colspan="5" class="text-center">No ledger entries yet.</td></tr>';
+      }
+    } else {
+      showToast(json.error?.message || 'Could not load the seller ledger.');
+    }
+  } catch (err) {
+    console.error('Error loading settlements:', err);
+  }
+}
+
