@@ -1,6 +1,7 @@
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
+import { rankCatalogue } from "../storefront/search-ranking.js";
 import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
@@ -361,7 +362,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         sortBy: sort as "price_asc" | "price_desc" | "newest" | undefined,
       });
 
-      res.status(200).json({ success: true, count: products.length, data: products.map(sanitizePublicProduct) });
+      const ranked = typeof q === "string" && q.trim() && !sort ? await rankCatalogue(q, products) : products;
+      res.status(200).json({ success: true, count: ranked.length, data: ranked.map(sanitizePublicProduct) });
     } catch (err) {
       next(err);
     }
