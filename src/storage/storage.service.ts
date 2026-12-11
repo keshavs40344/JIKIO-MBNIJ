@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { resolveStorageSigningSecret } from "../config/security-config.js";
 import { IStorageProvider, StorageUploadResult } from "./storage.interface.js";
 
 export class StorageValidationError extends Error {
@@ -33,9 +34,21 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   private readonly basePath: string;
   private readonly signSecret: string;
 
-  constructor(basePath: string = path.resolve(process.cwd(), "storage/private/kyc"), signSecret: string = "local-storage-sign-secret-32-chars") {
+  constructor(basePath: string = path.resolve(process.cwd(), "storage/private/kyc"), signSecret?: string) {
     this.basePath = basePath;
-    this.signSecret = signSecret;
+    this.signSecret = resolveStorageSigningSecret(process.env, signSecret);
+  }
+
+  private safePath(key: string): string {
+    const root = path.resolve(this.basePath);
+    const target = path.resolve(root, key);
+    if (!target.startsWith(root + path.sep)) throw new StorageValidationError("Invalid storage key.");
+    return target;
+  }
+
+  public async readSigned(key: string, expiresAt: number, signature: string): Promise<Buffer> {
+    if (!this.verifySignature(key, expiresAt, signature)) throw new StorageValidationError("Invalid or expired document link.");
+    return fs.readFile(this.safePath(key));
   }
 
   public isConfigured(): boolean {
@@ -43,7 +56,7 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   }
 
   public async upload(key: string, buffer: Buffer): Promise<void> {
-    const fullPath = path.resolve(this.basePath, key);
+    const fullPath = this.safePath(key);
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
     await fs.writeFile(fullPath, buffer);
   }
@@ -59,7 +72,7 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   }
 
   public async delete(key: string): Promise<void> {
-    const fullPath = path.resolve(this.basePath, key);
+    const fullPath = this.safePath(key);
     try {
       await fs.unlink(fullPath);
     } catch {
@@ -68,7 +81,7 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   }
 
   public verifySignature(key: string, expiresAt: number, signature: string): boolean {
-    if (Math.floor(Date.now() / 1000) > expiresAt) {
+    if (!Number.isSafeInteger(expiresAt) || !/^[a-f0-9]{64}$/.test(signature) || Math.floor(Date.now() / 1000) > expiresAt) {
       return false; // Expired
     }
     const expected = crypto
@@ -87,7 +100,8 @@ export class S3StorageProvider implements IStorageProvider {
     // Verified check against environment variables
     const key = process.env.STORAGE_ACCESS_KEY;
     const secret = process.env.STORAGE_SECRET_KEY;
-    return Boolean(key && secret && !key.includes("placeholder") && !secret.includes("placeholder"));
+    // No object-storage transport has been installed yet; never advertise a mock as active.
+    return false;
   }
 
   public async upload(): Promise<void> {
@@ -105,7 +119,7 @@ export class S3StorageProvider implements IStorageProvider {
         "Storage provider BLOCKED: S3 credentials are not configured. Cannot generate pre-signed URL."
       );
     }
-    return "https://storage.example.com/mock-signed-url";
+    throw new StorageUnavailableError("Object storage transport is not implemented.");
   }
 
   public async delete(): Promise<void> {
@@ -150,7 +164,7 @@ export class SafeStorageService {
       buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
       buffer.subarray(8, 12).toString("ascii") === "WEBP";
 
-    if (!isPdf && !isJpeg && !isPng && !isWebp) {
+    if (!({"application/pdf": isPdf, "image/jpeg": isJpeg, "image/png": isPng, "image/webp": isWebp}[declaredMimeType])) {
       throw new StorageValidationError("Binary content signature does not match declared allowed image or PDF format.");
     }
   }
@@ -183,6 +197,11 @@ export class SafeStorageService {
       mimeType,
       fileSizeBytes: buffer.length,
     };
+  }
+
+  public async readSignedLocalDocument(key: string, expiresAt: number, signature: string): Promise<Buffer> {
+    if (!(this.provider instanceof LocalProtectedStorageProvider)) throw new StorageUnavailableError("Local document transport unavailable.");
+    return this.provider.readSigned(key, expiresAt, signature);
   }
 
   public async getEphemeralDownloadUrl(storageKey: string, ttlSeconds: number = 60): Promise<string> {
