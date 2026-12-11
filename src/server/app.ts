@@ -1084,14 +1084,18 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
       const { documentType, base64Content, fileName, declaredMimeType } = req.body;
 
-      if (!base64Content || !fileName || !declaredMimeType || !documentType) {
+      if (typeof base64Content !== "string" || typeof fileName !== "string" || !fileName.trim() || fileName.length > 255 || typeof declaredMimeType !== "string" || !Object.values(DocumentType).includes(documentType as DocumentType) || !base64Content || base64Content.length > 6990508 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64Content)) {
         res.status(400).json({ success: false, error: { message: "Missing required document upload fields." } });
         return;
       }
 
       const buffer = Buffer.from(base64Content, "base64");
       const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
-      const sellerId = sellerProfile?.id || req.user!.sellerId || req.user!.userId;
+      if (!sellerProfile) {
+        res.status(403).json({ success: false, error: { code: "SELLER_PROFILE_REQUIRED", message: "Seller profile required before uploading documents." } });
+        return;
+      }
+      const sellerId = sellerProfile.id;
 
       const uploadResult = await storageService.uploadPrivateKycDocument(
         sellerId,
@@ -1110,6 +1114,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         fileSizeBytes: uploadResult.fileSizeBytes,
         verificationStatus: VerificationStatus.SUBMITTED,
         createdAt: new Date(),
+      }).catch(async error => {
+        try { await storageService.deletePrivateKycDocument(uploadResult.storageKey); } catch { /* preserve original database error */ }
+        throw error;
       });
 
       await auditLogger.logSecurityEvent({
@@ -1119,7 +1126,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "SellerDocument",
         targetId: doc.id,
         clientIp: req.ip,
-        details: { documentType, fileName: uploadResult.originalFileName, fileSizeBytes: uploadResult.fileSizeBytes },
+        details: { documentType, fileSizeBytes: uploadResult.fileSizeBytes },
       });
 
       res.status(201).json({
@@ -1137,29 +1144,57 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       res.status(400).end(); return;
     }
     try {
+      if (!await repo.findSellerDocumentByStorageKey(key)) { res.status(404).end(); return; }
       const data = await storageService.readSignedLocalDocument(key, Number(expires), sig);
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Content-Disposition", "attachment");
+      res.setHeader("Content-Security-Policy", "sandbox");
+      res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("Cache-Control", "private, no-store");
       res.send(data);
     } catch { res.status(404).end(); }
   });
 
+  const authorizedDocument = async (req: Request) => {
+    RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
+    const doc = await repo.findSellerDocumentById(String(req.params.id));
+    if (!doc) throw new ResourceNotFoundError("Document not found.");
+    if (req.user!.role !== UserRole.SUPER_ADMIN) {
+      const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile || profile.id !== doc.sellerId) throw new ResourceNotFoundError("Document not found.");
+    }
+    return doc;
+  };
+
+  app.get("/api/v1/seller/documents", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (!profile) throw new ResourceNotFoundError("Seller profile not found.");
+    const docs = await repo.listSellerDocuments(profile.id);
+    res.json({ success: true, data: docs.map(({id, documentType, originalFileName, mimeType, fileSizeBytes, verificationStatus, createdAt}) => ({
+      documentId: id, documentType, originalFileName, mimeType, fileSizeBytes, verificationStatus, createdAt,
+    })) });
+  });
+
+  app.get("/api/v1/seller/documents/:id/download", authenticate, async (req, res) => {
+    const doc = await authorizedDocument(req);
+    let bytes: Buffer;
+    try { bytes = await storageService.readPrivateKycDocument(doc.privateStorageKey); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ResourceNotFoundError("Document not found."); throw error; }
+    await auditLogger.logSecurityEvent({ actorId: req.user!.userId, actorRole: req.user!.role,
+      action: "KYC_DOCUMENT_DOWNLOAD_SUCCESS", targetType: "SellerDocument", targetId: doc.id, clientIp: req.ip,
+      details: { documentType: doc.documentType, fileSizeBytes: bytes.length } });
+    res.set({ "Content-Type": "application/octet-stream", "Content-Disposition": "attachment", "Content-Security-Policy": "sandbox",
+      "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-store" }).send(bytes);
+  });
+
   app.get("/api/v1/seller/documents/:id", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const docId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const doc = await repo.findSellerDocumentById(docId);
-
-      if (!doc) {
-        res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-        return;
-      }
-
-      // Strict seller tenant isolation check
-      OwnershipGuard.assertSellerOwnership(req.user!, doc.sellerId, "Document");
-
+      const doc = await authorizedDocument(req);
       const signedUrl = await storageService.getEphemeralDownloadUrl(doc.privateStorageKey, 60);
+      await auditLogger.logSecurityEvent({ actorId: req.user!.userId, actorRole: req.user!.role,
+        action: "KYC_DOCUMENT_LINK_ISSUED", targetType: "SellerDocument", targetId: doc.id, clientIp: req.ip,
+        details: { documentType: doc.documentType, expiresInSeconds: 60 } });
 
       res.status(200).json({
         success: true,
@@ -1167,6 +1202,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           documentId: doc.id,
           documentType: doc.documentType,
           downloadUrl: signedUrl,
+          authenticatedDownloadUrl: "/api/v1/seller/documents/" + encodeURIComponent(doc.id) + "/download",
           expiresInSeconds: 60,
         },
       });
