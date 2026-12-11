@@ -1,0 +1,65 @@
+<main id="view-cart" class="page-view">
+    <div class="section-wrapper page-container">
+      <nav class="atelier-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <span class="current">Shopping Bag</span>
+      </nav>
+
+      <h1 class="page-main-title">Shopping bag</h1>
+
+      <div class="cart-layout-grid" id="cart-content-grid">
+        <!-- Cart Items Column -->
+        <div class="cart-items-col" id="cart-items-container">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <!-- Order Summary Column -->
+        <div class="cart-summary-col">
+          <div class="order-summary-card">
+            <h3>Order Summary</h3>
+
+            <div class="free-shipping-progress" id="free-shipping-bar">
+              <span id="shipping-progress-text">Add ₹2,999 for Complimentary Secure Delivery</span>
+              <div class="progress-track"><div class="progress-fill" id="shipping-progress-fill" style="width: 0%;"></div></div>
+            </div>
+
+            <div class="summary-line">
+              <span>Bag Subtotal</span>
+              <span id="cart-subtotal-val">₹0</span>
+            </div>
+
+            <div class="summary-line">
+              <span>Estimated GST <span class="tax-info-tooltip" title="Calculated from the approved tax configuration for each item." aria-label="Tax policy information">ℹ</span></span>
+              <span id="cart-tax-val">₹0</span>
+            </div>
+
+            <div class="summary-line">
+              <span>Premium White-Glove Dispatch</span>
+              <span id="cart-shipping-val">₹0</span>
+            </div>
+
+            <div class="summary-line total-line">
+              <span>Total Payable</span>
+              <span id="cart-total-val" class="highlight-price">₹0</span>
+            </div>
+
+            <a href="/checkout" class="btn btn-gold btn-lg w-100" style="margin-top: 24px; text-align: center;">
+              Proceed To Checkout →
+            </a>
+
+            <div class="cart-trust-badges">
+              <span>Delivery costs are shown before you order.</span>
+              <a href="/account/returns">View return requests</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="empty-state-card" id="cart-empty-state" style="display: none;">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--color-zari-gold)" stroke-width="1.5"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line></svg>
+        <h3>Your Shopping Bag is Empty</h3>
+        <p>Items you add will appear here.</p>
+        <a href="/shop" class="btn btn-gold">Explore Collections</a>
+      </div>
+    </div>
+    <div id="footer-cart-container"></div>
+  </main>

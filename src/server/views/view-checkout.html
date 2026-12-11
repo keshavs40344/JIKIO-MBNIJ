@@ -1,0 +1,100 @@
+<main id="view-checkout" class="page-view">
+    <div class="section-wrapper page-container">
+      <nav class="atelier-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <a href="/cart">Bag</a> <span>/</span> <span class="current">Checkout</span>
+      </nav>
+
+      <h1 class="page-main-title">Checkout</h1>
+
+      <div class="checkout-layout-grid" id="checkout-main-grid">
+        <!-- Left: Shipping Address & Payment Selection -->
+        <div class="checkout-form-col">
+          <form id="checkout-form" onsubmit="submitPatronOrder(event)">
+            <div class="checkout-section-block">
+              <h3 class="checkout-section-title">1. Delivery Address</h3>
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label>Full Name *</label>
+                  <input type="text" id="chk-name" required placeholder="Siddharth Roy">
+                </div>
+                <div class="form-field">
+                  <label>Mobile Number (For Delivery Tracking) *</label>
+                  <input type="tel" id="chk-phone" required pattern="[0-9]{10}" placeholder="9876543210">
+                </div>
+              </div>
+              <div class="form-field">
+                <label>Address Line (Flat, Villa, Street) *</label>
+                <input type="text" id="chk-address" required placeholder="42 Royal Silk Enclave, Civil Lines">
+              </div>
+              <div class="form-grid-3">
+                <div class="form-field">
+                  <label>City *</label>
+                  <input type="text" id="chk-city" required placeholder="New Delhi">
+                </div>
+                <div class="form-field">
+                  <label>State *</label>
+                  <input type="text" id="chk-state" required placeholder="Delhi">
+                </div>
+                <div class="form-field">
+                  <label>PIN Code *</label>
+                  <input type="text" id="chk-pincode" required pattern="[0-9]{6}" placeholder="110001">
+                </div>
+              </div>
+            </div>
+
+            <div class="checkout-section-block">
+              <h3 class="checkout-section-title">2. Payment</h3>
+              <p id="checkout-availability" role="status">Checking checkout availability…</p>
+            </div>
+
+            <button type="submit" class="btn btn-gold btn-lg w-100" id="btn-place-order" disabled>
+              Place demo order
+            </button>
+          </form>
+        </div>
+
+        <!-- Right: Order Summary Sidebar -->
+        <div class="checkout-summary-col">
+          <div class="order-summary-card">
+            <h3>Items in Order</h3>
+            <div id="checkout-items-list" class="checkout-items-list"></div>
+
+            <div class="summary-line" style="margin-top: 16px;">
+              <span>Subtotal</span>
+              <span id="chk-subtotal-val">₹0</span>
+            </div>
+            <div class="summary-line">
+              <span>Estimated GST <span class="tax-info-tooltip" title="Calculated from the approved tax configuration for each item." aria-label="Tax policy information">ℹ</span></span>
+              <span id="chk-tax-val">₹0</span>
+            </div>
+            <div class="summary-line">
+              <span>Secure Shipping</span>
+              <span id="chk-shipping-val">₹0</span>
+            </div>
+            <div class="summary-line total-line">
+              <span>Total Amount</span>
+              <span id="chk-total-val" class="highlight-price">₹0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Order Confirmation Screen (Hidden until order completes) -->
+      <div class="order-confirmation-card" id="order-success-screen" style="display: none;">
+        <div class="success-icon">✓</div>
+        <h2>Demo order placed</h2>
+        <p class="order-success-lead">
+          You can track this simulated order in your account. No money was charged.
+        </p>
+        <div class="order-id-box">
+          <span>Order Reference ID:</span>
+          <strong id="confirmed-order-id">-</strong>
+        </div>
+        <div class="confirmation-actions">
+          <a href="#" id="btn-view-confirmed-order" class="btn btn-gold">View Order Details</a>
+          <a href="/shop" class="btn btn-outline-white">Continue Exploring</a>
+        </div>
+      </div>
+    </div>
+    <div id="footer-checkout-container"></div>
+  </main>

@@ -30,6 +30,13 @@ describe("storefront delivery budget", () => {
     const home = await app.get("/").set(header("identity")).expect(200);
     const shop = await app.get("/shops/banaras-heritage").set(header("identity")).expect(200);
     expect(home.text).toBe(shop.text);
+    expect(home.text).toContain('id="view-home"');
+    for (const id of ["view-shop", "view-product-detail", "view-cart", "view-checkout", "view-account", "view-seller", "view-admin", "modal-admin-credential-replace", "modal-seller-add-product", "ikio-mode-dialog"]) {
+      expect(home.text).not.toContain(`id="${id}"`);
+    }
+    await app.get("/api/v1/ui/views/view-shop").expect(200).expect("Cache-Control", "private, no-store").expect(res => expect(res.text).toContain('id="view-shop"'));
+    for (const id of ["view-admin", "view-seller", "view-account"]) await app.get("/api/v1/ui/views/" + id).expect(401);
+    await app.get("/api/v1/ui/views/unknown").expect(404);
     await app.get("/app.js").set({ ...header("br"), Range: "bytes=0-10" }).expect(206);
     const health = await app.get("/api/v1/health").set(header("br")).expect(200);
     expect(health.headers["content-encoding"]).toBeUndefined();

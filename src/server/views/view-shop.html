@@ -1,0 +1,123 @@
+<main id="view-shop" class="page-view">
+    <div class="section-wrapper page-container">
+      <!-- Breadcrumbs -->
+      <nav class="atelier-breadcrumbs" id="shop-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <span class="current">All Collections</span>
+      </nav>
+
+      <!-- Shop Editorial Header -->
+      <div class="shop-header-banner">
+        <div class="shop-header-info">
+          <span class="badge-pill" id="shop-header-badge">Atelier Directory</span>
+          <h1 class="page-main-title" id="shop-title">Handcrafted Luxury Catalogue</h1>
+          <p class="page-main-desc" id="shop-desc">
+            Explore authentic hand-drawn Mithila sarees, regal Banarasi weaves, and bespoke tailoring directly from verified master guilds.
+          </p>
+        </div>
+        <div class="shop-header-stats">
+          <span class="count-badge" id="shop-results-count">Showing 7 Creations</span>
+        </div>
+      </div>
+
+      <!-- Dynamic Subcategory Filter Bar (Phase 5 Category Architecture) -->
+      <div class="shop-subcategories-bar" id="shop-subcategories-bar" style="display: none;">
+        <div class="subcat-bar-header">
+          <span class="subcat-bar-title" id="subcat-bar-title">Curated Subcategories</span>
+          <span class="subcat-bar-hint desktop-only">Filter by specific artisanal weave &amp; cut</span>
+        </div>
+        <div class="subcat-pills-row" id="shop-subcategories-pills">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- Filters & Sorting Bar -->
+      <div class="catalog-toolbar">
+        <div class="toolbar-left">
+          <!-- Category Filter -->
+          <div class="filter-pill-select">
+            <label for="filter-category">Category:</label>
+            <select id="filter-category" onchange="onFilterChange()">
+              <option value="">All Categories</option>
+              <option value="cat_ethnic">Ethnic Wear & Sarees</option>
+              <option value="cat_wedding">Wedding & Festive</option>
+              <option value="cat_women">Women's Fashion</option>
+              <option value="cat_men">Men's Bespoke</option>
+              <option value="cat_kids">Kids' Clothing</option>
+              <option value="cat_footwear">Footwear & Mojaris</option>
+              <option value="cat_accessories">Bags &amp; Accessories</option>
+              <option value="cat_royal_jewelry">Jewellery</option>
+            </select>
+          </div>
+
+          <!-- Occasion Filter -->
+          <div class="filter-pill-select">
+            <label for="filter-occasion">Occasion:</label>
+            <select id="filter-occasion" onchange="onFilterChange()">
+              <option value="">All Occasions</option>
+              <option value="Festive">Festive</option>
+              <option value="Wedding">Wedding</option>
+              <option value="Formal">Formal & Royal</option>
+            </select>
+          </div>
+
+          <!-- Fabric Filter -->
+          <div class="filter-pill-select">
+            <label for="filter-fabric">Fabric:</label>
+            <select id="filter-fabric" onchange="onFilterChange()">
+              <option value="">All Fabrics</option>
+              <option value="Tussar Silk">Tussar Silk</option>
+              <option value="Pure Silk">Pure Silk</option>
+              <option value="Chanderi Silk">Chanderi Silk</option>
+              <option value="Pure Leather & Silk">Pure Leather & Silk</option>
+            </select>
+          </div>
+
+          <!-- Price Range Filter -->
+          <div class="filter-pill-select">
+            <label for="filter-price">Price:</label>
+            <select id="filter-price" onchange="onFilterChange()">
+              <option value="">All Prices</option>
+              <option value="under_5000">Under ₹5,000</option>
+              <option value="5000_15000">₹5,000 – ₹15,000</option>
+              <option value="15000_30000">₹15,000 – ₹30,000</option>
+              <option value="above_30000">₹30,000+</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <!-- Sort Selector -->
+          <div class="filter-pill-select">
+            <label for="filter-sort">Sort:</label>
+            <select id="filter-sort" onchange="onFilterChange()">
+              <option value="">Featured Heirlooms</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+              <option value="newest">Newest Creations</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Filters Chips -->
+      <div class="active-filters-row" id="active-filters-container" style="display: none;">
+        <span class="active-filters-label">Active Filters:</span>
+        <div class="chips-wrap" id="active-filter-chips"></div>
+        <button class="btn-clear-filters" onclick="clearAllFilters()">Clear All</button>
+      </div>
+
+      <!-- Product Cards Grid -->
+      <div class="product-cards-grid" id="catalog-products-grid">
+        <!-- Rendered dynamically via JS -->
+      </div>
+
+      <!-- Empty State -->
+      <div class="empty-state-card" id="catalog-empty-state" style="display: none;">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--color-zari-gold)" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        <h3>No Garments Found</h3>
+        <p>No artisanal garments match the selected criteria. Try adjusting or clearing your filters.</p>
+        <button class="btn btn-gold" onclick="clearAllFilters()">Reset All Filters</button>
+      </div>
+    </div>
+    <div id="footer-shop-container"></div>
+  </main>

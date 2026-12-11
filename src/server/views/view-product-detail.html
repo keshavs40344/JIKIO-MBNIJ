@@ -1,0 +1,162 @@
+<main id="view-product-detail" class="page-view">
+    <div class="section-wrapper page-container">
+      <!-- Breadcrumbs -->
+      <nav class="atelier-breadcrumbs" id="pdp-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current" id="pdp-crumb-title">Product</span>
+      </nav>
+
+      <!-- Main PDP Layout (2 Columns) -->
+      <div class="pdp-layout" id="pdp-main-content">
+        <!-- Left: Gallery -->
+        <div class="pdp-gallery-col">
+          <div class="pdp-stage-container" id="pdp-zoom-stage">
+            <img src="" alt="Product Stage" id="pdp-main-img" class="pdp-main-img">
+            <span class="pdp-tag-badge" id="pdp-badge">Handloom Artisan</span>
+          </div>
+          <div class="pdp-thumbnails-strip" id="pdp-thumbnails">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Right: Information & Purchasing Options -->
+        <div class="pdp-info-col">
+          <div class="pdp-seller-attribution">
+            <span>Crafted by </span>
+            <a href="#" id="pdp-seller-link" class="pdp-seller-name">Mithila Master Weavers</a>
+            <span class="verified-seal" title="Curated Artisan Guild">✓ Curated</span>
+          </div>
+
+          <h1 class="pdp-title" id="pdp-title">Garment Title</h1>
+          <button type="button" id="pdp-reviews-jump" class="reviews-link" hidden></button>
+          <p class="pdp-desc" id="pdp-desc">Description</p>
+
+          <!-- Price Display -->
+          <div class="pdp-price-row">
+            <span class="pdp-selling-price" id="pdp-price">₹0</span>
+            <span class="pdp-mrp" id="pdp-mrp">₹0</span>
+            <span class="pdp-discount-badge" id="pdp-discount">0% OFF</span>
+            <span class="pdp-tax-note">Inclusive of all taxes</span>
+          </div>
+
+          <!-- Color Swatches -->
+          <div class="pdp-option-section" id="pdp-colors-section">
+            <label class="option-label">Color: <span class="selected-val" id="pdp-selected-color">-</span></label>
+            <div class="color-swatches-row" id="pdp-color-swatches"></div>
+          </div>
+
+          <!-- Size Selector -->
+          <div class="pdp-option-section">
+            <div class="size-header-row">
+              <label class="option-label">Size: <span class="selected-val" id="pdp-selected-size">-</span></label>
+              <button class="size-guide-btn" onclick="openSizeGuideModal()">Size Guide</button>
+            </div>
+            <div class="size-pills-row" id="pdp-size-pills"></div>
+          </div>
+
+          <!-- Authoritative Stock Status -->
+          <div class="pdp-stock-status" id="pdp-stock-status">
+            <span class="stock-indicator green"></span>
+            <span id="pdp-stock-text">In Stock</span>
+          </div>
+
+          <!-- Quantity & Purchase Actions -->
+          <div class="pdp-cta-actions">
+            <div class="pdp-quantity-stepper">
+              <button onclick="decrementPdpQty()" aria-label="Decrease quantity">−</button>
+              <span id="pdp-qty-val">1</span>
+              <button onclick="incrementPdpQty()" aria-label="Increase quantity">+</button>
+            </div>
+            <button class="btn btn-gold btn-lg flex-1" id="pdp-btn-add-bag" onclick="handlePdpAddToBag()">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line></svg>
+              Add To Bag
+            </button>
+            <button class="btn btn-outline-white btn-lg" id="pdp-btn-buy-now" onclick="handlePdpBuyNow()">
+              Buy Now
+            </button>
+            <button class="btn-wishlist-pdp" id="pdp-btn-wishlist" onclick="handlePdpWishlistToggle()" aria-label="Save to Wishlist">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+            </button>
+          </div>
+
+          <!-- Detailed Craft Accordions -->
+          <div class="pdp-accordions">
+            <details class="pdp-acc-item" open>
+              <summary>Fabric & Artisanal Technique</summary>
+              <div class="acc-body">
+                <p id="pdp-spec-fabric">Authentic handloom material with traditional weave.</p>
+                <p id="pdp-spec-fit">Silhouette fit details.</p>
+              </div>
+            </details>
+
+            <details class="pdp-acc-item">
+              <summary>Care & Preservation</summary>
+              <div class="acc-body">
+                <p id="pdp-spec-care">Professional dry clean only. Store in unbleached archival muslin wrap.</p>
+              </div>
+            </details>
+
+            <details class="pdp-acc-item">
+              <summary>Premium White-Glove Delivery</summary>
+              <div class="acc-body">
+                <p>Complimentary insured courier across India on orders over ₹2,999. Dispatched in archival wooden chest packaging within 24–48 business hours.</p>
+              </div>
+            </details>
+
+            <details class="pdp-acc-item">
+              <summary>7-Day Artisanal Exchange Policy</summary>
+              <div class="acc-body">
+                <p>Unworn handcrafted garments with intact tags can be exchanged or returned within 7 calendar days of receipt. Dedicated courier pickup arranged across India.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+
+      <!-- PDP 404 Empty State -->
+      <div class="empty-state-card" id="pdp-not-found" style="display: none;">
+        <h3>Garment Not Found in Atelier Archives</h3>
+        <p>The requested bespoke creation does not exist or has been archived from public curation.</p>
+        <a href="/shop" class="btn btn-gold">Explore All Collections</a>
+      </div>
+
+      <!-- Related Products Section -->
+      <section class="section-wrapper review-panel" id="pdp-reviews" aria-labelledby="pdp-reviews-title" hidden>
+        <h2 id="pdp-reviews-title" tabindex="-1">Customer reviews</h2>
+        <div class="review-layout">
+          <div>
+            <div id="pdp-review-summary"></div>
+            <p id="pdp-review-status" role="status"></p>
+            <button type="button" class="reviews-link" id="review-sign-in" hidden>Sign in to review a purchase</button>
+            <details id="write-review" hidden>
+              <summary>Write a review</summary>
+              <form id="review-form" class="review-form">
+                <fieldset>
+                  <legend>Overall rating</legend>
+                  <div class="review-rating">
+                    <label><input type="radio" name="rating" value="1" required><span>1<span class="screen-reader-only"> star</span></span></label>
+                    <label><input type="radio" name="rating" value="2"><span>2<span class="screen-reader-only"> stars</span></span></label>
+                    <label><input type="radio" name="rating" value="3"><span>3<span class="screen-reader-only"> stars</span></span></label>
+                    <label><input type="radio" name="rating" value="4"><span>4<span class="screen-reader-only"> stars</span></span></label>
+                    <label><input type="radio" name="rating" value="5"><span>5<span class="screen-reader-only"> stars</span></span></label>
+                  </div>
+                </fieldset>
+                <label>Title<input name="title" required minlength="3" maxlength="80"></label>
+                <label>Your experience<textarea name="body" rows="4" required minlength="20" maxlength="800" placeholder="How did the fit, fabric or colour compare with the listing?"></textarea></label>
+                <button type="submit" class="btn btn-gold">Submit review</button>
+                <p id="review-form-status" role="status"></p>
+              </form>
+            </details>
+          </div>
+          <div id="pdp-review-list" class="review-list"></div>
+        </div>
+      </section>
+      <section class="section-wrapper" id="pdp-related-section" style="padding-top: 60px;">
+        <div class="section-header">
+          <span class="section-badge">Atelier Pairings</span>
+          <h2 class="section-title">Related Handcrafted Creations</h2>
+        </div>
+        <div class="product-cards-grid" id="pdp-related-grid"></div>
+      </section>
+    </div>
+    <div id="footer-pdp-container"></div>
+  </main>

@@ -1,0 +1,45 @@
+<main id="view-account" class="page-view">
+    <div class="section-wrapper page-container">
+      <nav class="atelier-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <span class="current">Patron Account</span>
+      </nav>
+
+      <h1 class="page-main-title">Your account</h1>
+
+      <div class="account-dashboard-grid">
+        <div class="account-card profile-card">
+          <div class="profile-header">
+            <div class="user-avatar-circle">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            </div>
+            <div>
+              <h3 id="acc-user-email"></h3>
+              <span class="badge-pill">Authenticated Patron</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline-gold" onclick="signOutPortal('customer')">Sign out</button>
+        </div>
+
+        <div class="account-actions-grid">
+          <a href="/account/orders" class="account-nav-tile">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line></svg>
+            <h4>My Orders & Tracking</h4>
+            <p>View order progress, multi-seller packages, and tracking details.</p>
+          </a>
+
+          <a href="/wishlist" class="account-nav-tile">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+            <h4>Saved Wishlist</h4>
+            <p>Curated list of your favorite bespoke pieces.</p>
+          </a>
+
+          <a href="/account/returns" class="account-nav-tile">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+            <h4>Returns</h4>
+            <p>Track your requests and view responses.</p>
+          </a>
+        </div>
+      </div>
+    </div>
+    <div id="footer-account-container"></div>
+  </main>

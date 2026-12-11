@@ -195,20 +195,82 @@ function navigateTo(url, push = true) {
   if (push && url !== window.location.pathname + window.location.search) {
     history.pushState(null, '', url);
   }
-  handleRoute(window.location.pathname, window.location.search);
+  const route = handleRoute(window.location.pathname, window.location.search);
   window.scrollTo({ top: 0, behavior: 'auto' });
+  return route;
 }
 
 // --------------------------------------------------------------------------
 // CLIENT-SIDE ROUTER DISPATCHER
 // --------------------------------------------------------------------------
+// Page markup is fetched only for the active route. Privileged templates are never public assets.
+function routeView(pathname, portal, matchShop) {
+  if (hostStore?.unavailable || matchShop || (hostStore && (pathname === '/' || pathname === '/shop' || pathname === '/brands' || pathname.startsWith('/category/') || pathname.startsWith('/seller/')))) return 'view-seller-store';
+  if (portal && !state[portal + 'Token']) return 'view-sign-in';
+  if (pathname === '/' || pathname === '' || pathname === '/atelier') return 'view-home';
+  if (pathname === '/brands') return 'view-brands';
+  if (pathname.startsWith('/seller/')) return portal === 'seller' ? 'view-seller' : 'view-seller-store';
+  if (pathname.startsWith('/product/')) return 'view-product-detail';
+  if (pathname === '/search') return 'view-search';
+  if (pathname === '/wishlist') return 'view-wishlist';
+  if (pathname === '/cart') return 'view-cart';
+  if (pathname === '/checkout') return 'view-checkout';
+  if (pathname === '/account') return 'view-account';
+  if (pathname === '/account/orders') return 'view-account-orders';
+  if (pathname.startsWith('/account/orders/')) return 'view-account-order-detail';
+  if (pathname === '/account/returns') return 'view-account-returns';
+  if (pathname.startsWith('/admin')) return 'view-admin';
+  return 'view-shop';
+}
+async function ensurePageView(id, portal) {
+  if (document.getElementById(id)) return true;
+  const token = portal ? state[portal + 'Token'] : null;
+  const response = await fetch('/api/v1/ui/views/' + encodeURIComponent(id), {
+    headers: token ? { Authorization: 'Bearer ' + token } : {}, cache: 'no-store',
+  });
+  if (!response.ok) {
+    if ((response.status === 401 || response.status === 403) && portal) {
+      state[portal + 'Token'] = null;
+      if (portal === 'customer') saveCustomerSession(null);
+    }
+    throw new Error('Unable to load this page.');
+  }
+  const markup = await response.text();
+  if (portal && token !== state[portal + 'Token']) return false;
+  if (document.getElementById(id)) return true;
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  const main = template.content.querySelector('main');
+  if (!main || main.id !== id) throw new Error('Invalid page response.');
+  document.getElementById('route-view-mount').append(template.content);
+  if (id === 'view-product-detail') initProductReviewView();
+  if (id === 'view-admin') { initOwnerReviewView(); initOwnerModeView(); }
+  if (id === 'view-admin' || id === 'view-account-returns' || id === 'view-account-order-detail') initReturnViews();
+  return true;
+}
+function displayRouteError() {
+  document.querySelectorAll('.page-view, .portal-view').forEach(el => { el.classList.remove('active'); el.style.display = 'none'; });
+  document.getElementById('route-load-error').hidden = false;
+}
+
 async function handleRoute(pathname, search) {
   state.currentPath = pathname;
-  routeEpoch++;
+  const epoch = ++routeEpoch;
   const searchParams = new URLSearchParams(search);
   const matchShop = pathname.match(/^\/shops\/([a-z0-9_-]+)\/?$/i);
   switchStore(hostStore?.storeSlug || matchShop?.[1] || searchParams.get('store') || '');
   document.body.classList.toggle('seller-shop-host', Boolean(hostStore));
+
+  const portal = getRoutePortal(pathname);
+  const id = routeView(pathname, portal, matchShop);
+  document.getElementById('route-load-error').hidden = true;
+  try {
+    if (!await ensurePageView(id, id === 'view-sign-in' ? null : portal) || epoch !== routeEpoch) return;
+  } catch {
+    if (epoch !== routeEpoch) return;
+    if (portal && !state[portal + 'Token']) { await showPortalSignIn(portal); return; }
+    displayRouteError(); return;
+  }
 
   // Hide all page views
   document.querySelectorAll('.page-view, .portal-view').forEach((el) => {
@@ -227,9 +289,8 @@ async function handleRoute(pathname, search) {
     return;
   }
 
-  const portal = getRoutePortal(pathname);
   if (portal && !state[`${portal}Token`]) {
-    showPortalSignIn(portal);
+    await showPortalSignIn(portal);
     return;
   }
 
@@ -542,7 +603,11 @@ async function restoreCustomerSession() {
   }
 }
 
-function showPortalSignIn(portal) {
+async function showPortalSignIn(portal) {
+  const epoch = routeEpoch;
+  try { if (!await ensurePageView("view-sign-in", null) || epoch !== routeEpoch) return; }
+  catch { if (epoch === routeEpoch) displayRouteError(); return; }
+  document.getElementById("route-load-error").hidden = true;
   document.querySelectorAll('.page-view, .portal-view').forEach((view) => {
     view.classList.remove('active');
     view.style.display = 'none';
