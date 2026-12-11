@@ -1743,13 +1743,13 @@ function clearAllFilters() {
 
 function renderProductCardHtml(item, store = activeStore) {
   const prod = item.product;
-  const primaryVariant = item.variants[0] || {};
+  const primaryVariant = item.variants.find(v => v.availableStock > 0) || item.variants[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
   const discountPct =
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
       : 0;
-  const mainImage = (prod.images && prod.images[0]) || '/assets/campaigns/campaign-sarees.jpg';
+  const mainImage = productImage(prod.images?.[0]);
   const secondaryImage = (prod.images && prod.images[1]) || null;
   const productURL = scopedURL('/product/' + encodeURIComponent(prod.slug), store);
 
@@ -1775,12 +1775,12 @@ function renderProductCardHtml(item, store = activeStore) {
           <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" class="product-card-img-primary" loading="lazy">
           ${secondaryImage ? `<img src="${escapeHtml(secondaryImage)}" alt="${escapeHtml(prod.title)} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
         </a>
-        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || 'Handloom')}</span>
+        ${prod.fabricMaterial ? `<span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial)}</span>` : ''}
         <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${prod.title}">
+        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${escapeHtml(prod.title)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
@@ -1797,9 +1797,9 @@ function renderProductCardHtml(item, store = activeStore) {
           ${discountPct > 0 ? `<span class="card-discount">${discountPct}% OFF</span>` : ''}
         </div>
         <div class="product-card-actions">
-          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${prod.title} to Shopping Bag">
+          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${escapeHtml(prod.title)} to Shopping Bag" ${primaryVariant.availableStock > 0 ? '' : 'disabled'}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
-            <span>Add to Bag</span>
+            <span>${primaryVariant.availableStock > 0 ? 'Add to Bag' : 'Out of stock'}</span>
           </button>
         </div>
       </div>
@@ -1824,7 +1824,7 @@ async function renderProductDetailPage(slug) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
       if (notFoundState) notFoundState.style.display = 'block';
-      document.title = 'Garment Not Found — ICM Madhubani';
+      document.title = 'Product not found — IKIO';
       return;
     }
 
@@ -1843,7 +1843,7 @@ async function renderProductDetailPage(slug) {
     // Track in recently viewed
     trackRecentlyViewed(prod.id);
 
-    document.title = `${prod.title} — ICM Madhubani Handcrafted Luxury`;
+    document.title = `${prod.title} — IKIO`;
 
     // Hierarchical Breadcrumbs
     const breadcrumbsNav = document.getElementById('pdp-breadcrumbs');
@@ -1854,26 +1854,26 @@ async function renderProductDetailPage(slug) {
       if (cat) {
         bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${escapeHtml(cat.name)}</a>`;
         if (sub) {
-          bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
+          bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${escapeHtml(sub.name)}</a>`;
         }
       }
-      bHtml += ` <span>/</span> <span class="current">${prod.title}</span>`;
+      bHtml += ` <span>/</span> <span class="current">${escapeHtml(prod.title)}</span>`;
       breadcrumbsNav.innerHTML = bHtml;
     }
 
     // Gallery & Weave Inspection Zoom
     const mainImg = document.getElementById('pdp-main-img');
     const thumbStrip = document.getElementById('pdp-thumbnails');
-    if (mainImg && prod.images.length) {
-      mainImg.src = prod.images[0];
+    if (mainImg) {
+      mainImg.src = productImage(prod.images?.[0]);
       mainImg.alt = prod.title;
     }
     if (thumbStrip) {
-      thumbStrip.innerHTML = prod.images
+      thumbStrip.innerHTML = (prod.images || [])
         .map(
           (img, idx) => `
-        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" onclick="switchPdpImage('${img}', this)">
-          <img src="${img}" alt="${prod.title} thumbnail">
+        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-image="${escapeHtml(productImage(img))}" onclick="switchPdpImage(this.dataset.image, this)">
+          <img src="${escapeHtml(productImage(img))}" alt="${escapeHtml(prod.title)} thumbnail">
         </div>
       `
         )
@@ -1884,9 +1884,9 @@ async function renderProductDetailPage(slug) {
     // Info
     const sellerLink = document.getElementById('pdp-seller-link');
     if (sellerLink) {
-      sellerLink.textContent = item.sellerStoreName || 'Master Guild';
+      sellerLink.textContent = item.sellerStoreName || 'Seller';
       sellerLink.href = `/seller/${prod.sellerId}`;
-      sellerLink.title = 'Visit verified artisan workshop';
+      sellerLink.title = 'Visit seller shop';
     }
     document.getElementById('pdp-title').textContent = prod.title;
     document.getElementById('pdp-desc').textContent = prod.description;
@@ -2351,10 +2351,10 @@ async function renderCartPage() {
         (item) => `
       <div class="cart-item-row">
         <div class="cart-item-thumb">
-          <img src="${item.imageUrl || item.productImage || '/assets/campaigns/campaign-sarees.jpg'}" alt="${item.productTitle}">
+          <img src="${escapeHtml(productImage(item.imageUrl || item.productImage))}" alt="${escapeHtml(item.productTitle)}">
         </div>
         <div class="cart-item-info">
-          <h4 class="cart-item-title">${item.productTitle}</h4>
+          <h4 class="cart-item-title">${escapeHtml(item.productTitle)}</h4>
           <span class="cart-item-meta">Size: ${item.sizeName} • Color: ${item.colorName}</span>
           <span class="cart-item-meta">SKU: ${item.sku}</span>
           <div class="cart-item-actions">
@@ -2949,6 +2949,16 @@ function toggleDrawerAccordion(accordionId) {
   }
 }
 
+function productImage(value) {
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const url = new URL(value, location.origin);
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin === location.origin ? url.pathname + url.search : url.href;
+    } catch { /* Use explicitly labelled unavailable image. */ }
+  }
+  return '/assets/product-image-unavailable.svg';
+}
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str)
@@ -2971,6 +2981,7 @@ function syncCategoryNavigationCounts() {
 }
 
 let searchDebounceTimer = null;
+let searchSuggestionEpoch = 0;
 let searchLastActiveElement = null;
 
 function trapSearchOverlayFocus(e) {
@@ -3067,6 +3078,8 @@ function selectCuratedSearch(term) {
 
 function handleSearchOverlayInput(e) {
   const val = e.target.value.trim();
+  const epoch = ++searchSuggestionEpoch;
+  const store = activeStore;
   const resultsContainer = document.getElementById('search-live-results');
   if (!resultsContainer) return;
 
@@ -3080,9 +3093,11 @@ function handleSearchOverlayInput(e) {
 
   searchDebounceTimer = setTimeout(async () => {
     try {
-      const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(val)));
+      const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(val), store));
       const json = await res.json();
+      if (epoch !== searchSuggestionEpoch || store !== activeStore) return;
       resultsContainer.style.display = 'block';
+      if (!res.ok || !json.success) throw new Error('Search unavailable');
       if (!json.success || !json.data || json.data.length === 0) {
         resultsContainer.innerHTML = `
           <div style="padding: 1.5rem; text-align: center; color: var(--color-charcoal-light); font-size: 0.88rem;">
@@ -3097,14 +3112,14 @@ function handleSearchOverlayInput(e) {
         .map(
           (item) => {
             const p = item.product || item;
-            const img = Array.isArray(p.images) ? p.images[0] : (typeof p.images === 'string' ? p.images.split(' ')[0] : (p.media && p.media[0] ? p.media[0].url : '/images/placeholder.webp'));
+            const img = productImage(Array.isArray(p.images) ? p.images[0] : undefined);
             const price = item.variants && item.variants[0] ? item.variants[0].price : (p.variants && p.variants[0] ? p.variants[0].price : 0);
             return `
-        <a href="/product/${p.id}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
-          <img src="${img}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
+        <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(p.slug), store))}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
+          <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
           <div style="flex: 1; min-width: 0;">
             <div style="font-family: var(--font-serif-display, serif); font-size: 0.92rem; font-weight: 500; color: #171513; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(p.title)}</div>
-            <div style="font-size: 0.76rem; color: #7E7B73;">${escapeHtml(p.fabricMaterial || p.fabric || 'Pure Handloom')} • ₹${price.toLocaleString('en-IN')}</div>
+            <div style="font-size: 0.76rem; color: #7E7B73;">${p.fabricMaterial ? escapeHtml(p.fabricMaterial) + ' • ' : ''}${formatPrice(price)}</div>
           </div>
         </a>
       `;
@@ -3112,7 +3127,10 @@ function handleSearchOverlayInput(e) {
         )
         .join('');
     } catch (err) {
-      console.error('Search suggestion error:', err);
+      if (epoch === searchSuggestionEpoch && store === activeStore) {
+        resultsContainer.style.display = 'block';
+        resultsContainer.textContent = 'Search is temporarily unavailable. Please try again.';
+      }
     }
   }, 220);
 }
@@ -3124,7 +3142,7 @@ function handleOverlaySearchSubmit(e) {
   const q = input.value.trim();
   closeSearchOverlay();
   if (q) {
-    navigateTo(`/search?q=${encodeURIComponent(q)}`);
+    navigateTo(scopedURL(`/search?q=${encodeURIComponent(q)}`));
   }
 }
 
@@ -3290,34 +3308,34 @@ async function openQuickView(productId) {
   trackRecentlyViewed(productId);
 
   const prod = item.product;
-  const primaryVariant = (item.variants && item.variants[0]) || {};
+  const primaryVariant = item.variants?.find(v => v.availableStock > 0) || item.variants?.[0] || {};
   const discountPct =
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
       : 0;
-  const images = (prod.images && prod.images.length > 0) ? prod.images : ['/assets/campaigns/campaign-sarees.jpg'];
+  const images = (prod.images?.length ? prod.images : [null]).map(productImage);
   const mainImage = images[0];
 
   content.innerHTML = `
     <div class="quick-view-grid">
       <div class="quick-view-media-wrap">
         <div class="quick-view-media" id="quick-view-stage" onclick="toggleQuickViewZoom(this)">
-          <img src="${mainImage}" alt="${prod.title}" id="quick-view-main-img">
+          <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" id="quick-view-main-img">
           <span class="quick-view-zoom-hint">Click to Zoom 2×</span>
         </div>
         ${images.length > 1 ? `
           <div class="quick-view-thumbs-strip">
             ${images.map((img, idx) => `
-              <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" onclick="switchQuickViewImg('${img}', this)">
-                <img src="${img}" alt="${prod.title} thumbnail ${idx + 1}">
+              <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" data-image="${escapeHtml(img)}" onclick="switchQuickViewImg(this.dataset.image, this)">
+                <img src="${escapeHtml(img)}" alt="${escapeHtml(prod.title)} thumbnail ${idx + 1}">
               </div>
             `).join('')}
           </div>
         ` : ''}
       </div>
       <div class="quick-view-details">
-        <span class="quick-view-seller">By ${item.sellerStoreName || 'Master Guild'} • Verified Atelier</span>
-        <h2 class="quick-view-title" id="quick-view-title">${prod.title}</h2>
+        <span class="quick-view-seller">By ${escapeHtml(item.sellerStoreName || 'Seller')}</span>
+        <h2 class="quick-view-title" id="quick-view-title">${escapeHtml(prod.title)}</h2>
         <div class="quick-view-price-row">
           <span class="quick-view-price">${formatPrice(primaryVariant.price)}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="quick-view-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
@@ -3325,19 +3343,19 @@ async function openQuickView(productId) {
         </div>
         <div class="quick-view-stock-badge">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
-          <span>Authentic Handloom Archive • Available in Stock</span>
+          <span>${primaryVariant.availableStock > 0 ? 'In stock' : 'Out of stock'}</span>
         </div>
         <ul class="quick-view-craft-notes">
-          <li><strong>Fabric:</strong> ${prod.fabricMaterial || 'Pure Silk Handloom'}</li>
-          <li><strong>Craft Tradition:</strong> ${prod.brandClaim || 'Authentic Regional Weaver Guild'}</li>
-          <li><strong>Occasion & Fit:</strong> ${prod.occasion || 'Festive'} • ${prod.fit || 'Tailored'}</li>
+          <li><strong>Fabric:</strong> ${escapeHtml(prod.fabricMaterial || 'Not specified')}</li>
+          <li><strong>Craft Tradition:</strong> ${escapeHtml(prod.brandClaim || 'Not specified')}</li>
+          <li><strong>Occasion & Fit:</strong> ${escapeHtml(prod.occasion || 'Not specified')} • ${escapeHtml(prod.fit || 'Not specified')}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(prod.slug)))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
             View Full Product Details →
           </a>
-          <button type="button" class="btn btn-outline-dark btn-block" onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
-            Quick Add to Bag (${formatPrice(primaryVariant.price)})
+          <button type="button" class="btn btn-outline-dark btn-block" ${primaryVariant.availableStock > 0 ? '' : 'disabled'} onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
+            ${primaryVariant.availableStock > 0 ? 'Quick Add to Bag (' + formatPrice(primaryVariant.price) + ')' : 'Out of stock'}
           </button>
         </div>
       </div>
