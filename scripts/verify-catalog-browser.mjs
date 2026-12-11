@@ -67,8 +67,8 @@ try {
   await page.setViewport({ width: 390, height: 880 });
   await page.click('#mobile-menu-toggle');
   assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), false);
-  await page.click('#btn-close-drawer');
-  assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), true);
+  await page.locator('#btn-close-drawer').click();
+  await page.waitForFunction(() => document.getElementById('mobile-drawer')?.inert === true);
   assert.deepEqual(consoleErrors, []);
   console.log('All ' + paths.length + ' categories, five widths, collection controls, seller storefront links, reduced motion and drawer checks passed.');
 } finally {
