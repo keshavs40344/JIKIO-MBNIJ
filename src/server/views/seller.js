@@ -1,33 +1,38 @@
 function switchSellerSubRoute(sub) {
+  if (sub === "dispatch") sub = "orders";
+  if (!["orders","catalogue","inventory","settlements","onboarding","documents"].includes(sub)) sub = "orders";
+  if (state.sellerRole !== "APPROVED_SELLER" && sub !== "documents") sub = "onboarding";
   document.querySelectorAll('.seller-sub-tab').forEach((el) => (el.style.display = 'none'));
   const target = document.getElementById(`seller-tab-${sub}`);
   if (target) target.style.display = 'block';
 
   document.querySelectorAll('#view-seller .tab-btn').forEach((btn) => btn.classList.remove('active'));
-  const activeBtn = Array.from(document.querySelectorAll('#view-seller .tab-btn')).find((b) =>
-    b.getAttribute('onclick')?.includes(sub)
-  );
+  const activeBtn = Array.from(document.querySelectorAll('#view-seller .tab-btn')).find(b => b.dataset.sellerTab === sub);
   if (activeBtn) activeBtn.classList.add('active');
+  document.querySelectorAll('#view-seller .tab-btn').forEach(b => b.setAttribute('aria-pressed', String(b === activeBtn)));
 
-  initSellerWorkspace();
+  initSellerWorkspace(sub);
 }
 
-function initSellerWorkspace() {
+function initSellerWorkspace(sub = 'orders') {
   if (state.sellerRole === 'CUSTOMER') {
     document.getElementById('seller-application-form').hidden = false;
+    document.getElementById('seller-documents-entry').hidden = true;
     document.getElementById('seller-application-status').textContent = '';
     return;
   }
   document.getElementById('seller-application-form').hidden = true;
+  document.getElementById('seller-documents-entry').hidden = false;
+  if (sub === 'documents') { loadSellerDocuments(); return; }
   if (state.sellerRole === 'SELLER_APPLICANT') {
     loadSellerApplicationStatus();
     return;
   }
   document.getElementById('seller-application-status').textContent = 'Approved seller';
-  loadSellerOrders();
-  loadSellerListings();
-  loadSellerStoreAddress();
-  loadSellerSettlements();
+  if (sub === 'orders') loadSellerOrders();
+  if (sub === 'catalogue' || sub === 'inventory') loadSellerListings();
+  if (sub === 'catalogue') loadSellerStoreAddress();
+  if (sub === 'settlements') loadSellerSettlements();
 }
 
 async function loadSellerApplicationStatus() {
@@ -205,7 +210,6 @@ async function updateListingChannel(select) {
     select.dataset.saved = select.value;
     showToast('Listing channel saved.');
     state.products = [];
-    await loadAllProducts();
   } catch { select.value = previous; showToast('Channel could not be saved. Try again.'); }
   finally { select.disabled = false; }
 }
@@ -299,10 +303,11 @@ function openAddProductModal() {
     const activeCats = (state.categories || []).filter((c) => c.isActive !== false);
     catSelect.innerHTML =
       '<option value="">-- Select from taxonomy --</option>' +
-      activeCats.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+      activeCats.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
   }
 
   handleProductCategoryChange();
+  updateSellerPricingPreview();
   modal.classList.add('active');
   modal.setAttribute('aria-hidden', 'false');
 }
@@ -326,7 +331,7 @@ function handleProductCategoryChange() {
   if (category && category.subcategories && category.subcategories.length > 0) {
     subSelect.innerHTML =
       '<option value="">-- Select subcategory (optional) --</option>' +
-      category.subcategories.map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+      category.subcategories.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
   } else {
     subSelect.innerHTML = '<option value="">-- No subcategories defined --</option>';
   }
@@ -419,10 +424,8 @@ async function submitSellerProduct(event) {
       showToast('Garment submitted for authenticity moderation!');
       closeAddProductModal();
       document.getElementById('seller-add-product-form')?.reset();
-      await loadAllProducts();
-      await loadCategories();
-      loadSellerListings();
-      loadSellerListings();
+      state.products = [];
+      await loadSellerListings();
       if (state.currentPath === '/' || state.currentPath === '') {
         renderHeaderSubbar();
         renderMobileQuickCategories();
@@ -453,35 +456,43 @@ function toggleSellerDeliveryChargeInput() {
   updateSellerPricingPreview();
 }
 
+let sellerPreviewTimer;
+let sellerPreviewEpoch = 0;
 function updateSellerPricingPreview() {
-  const price = Number(document.getElementById('var-price')?.value) || 0;
-  const costRaw = document.getElementById('var-cost')?.value;
-  const cost = costRaw ? Number(costRaw) : 0;
-  const commissionRate = 0.12; // 12% immutable platform commission
-  const commission = Math.round(price * commissionRate);
-  const netProceeds = price - commission;
-  const grossProfit = cost > 0 ? (netProceeds - cost) : 0;
-  const grossMarginPct = (cost > 0 && price > 0) ? ((grossProfit / price) * 100).toFixed(1) : 'N/A';
-
-  const elPrice = document.getElementById('prev-selling-price');
-  const elComm = document.getElementById('prev-commission');
-  const elNet = document.getElementById('prev-net-proceeds');
-  const elCost = document.getElementById('prev-cost-price');
-  const elMargin = document.getElementById('prev-gross-margin');
-
-  if (elPrice) elPrice.textContent = `₹${price.toLocaleString('en-IN')}`;
-  if (elComm) elComm.textContent = `₹${commission.toLocaleString('en-IN')}`;
-  if (elNet) elNet.textContent = `₹${netProceeds.toLocaleString('en-IN')}`;
-  if (elCost) elCost.textContent = cost > 0 ? `₹${cost.toLocaleString('en-IN')}` : 'Not Specified';
-  if (elMargin) {
-    if (cost > 0) {
-      elMargin.textContent = `₹${grossProfit.toLocaleString('en-IN')} (${grossMarginPct}%)`;
-      elMargin.style.color = grossProfit >= 0 ? '#1E7E34' : '#DC2626';
-    } else {
-      elMargin.textContent = 'Enter cost price';
-      elMargin.style.color = '#7A766F';
-    }
-  }
+  clearTimeout(sellerPreviewTimer);
+  const epoch = ++sellerPreviewEpoch;
+  const fields = ['prev-selling-price','prev-commission','prev-net-proceeds','prev-cost-price','prev-gross-margin'];
+  const put = (id,text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  for (const id of fields) put(id,'—');
+  const price = Number(document.getElementById('var-price')?.value);
+  const cost = document.getElementById('var-cost')?.value;
+  const message = document.getElementById('seller-pricing-state');
+  if (!message) return;
+  if (!Number.isFinite(price) || price <= 0) { message.textContent = 'Enter a selling price.'; return; }
+  message.textContent = 'Calculating server estimate…';
+  const token = state.sellerToken;
+  sellerPreviewTimer = setTimeout(async () => {
+    try {
+      const params = new URLSearchParams({
+        sellingPrice: String(price),
+        gstRate: document.getElementById('prod-gst-rate').value,
+        shippingMethod: document.getElementById('prod-shipping-method').value,
+        sellerDeliveryCharge: document.getElementById('prod-delivery-charge').value || '0',
+      });
+      if (cost !== '') params.set('costPrice',cost);
+      const res = await fetch('/api/v1/seller/pricing-preview?' + params, {headers:{Authorization:'Bearer '+token},cache:'no-store'});
+      const payload = await res.json();
+      if (epoch !== sellerPreviewEpoch || token !== state.sellerToken) return;
+      if (!res.ok || !payload.success) throw new Error(payload.error?.message || 'Estimate unavailable.');
+      const d = payload.data;
+      put('prev-selling-price',formatPrice(d.sellingPrice));
+      put('prev-commission',formatPrice(d.platformCommissionAmount));
+      put('prev-net-proceeds',formatPrice(d.estimatedSellerProceeds));
+      put('prev-cost-price',d.costPrice === undefined ? 'Not specified' : formatPrice(d.costPrice));
+      put('prev-gross-margin',d.estimatedGrossMargin === undefined ? 'Not specified' : formatPrice(d.estimatedGrossMargin));
+      message.textContent = 'Commission: ' + (d.platformCommissionRate*100).toFixed(2) + '%. ' + d.disclaimer;
+    } catch(error) { if(epoch===sellerPreviewEpoch && token===state.sellerToken) message.textContent=error.message || 'Estimate unavailable.'; }
+  },250);
 }
 
 async function toggleProductActive(productId, newStatus) {
@@ -501,9 +512,8 @@ async function toggleProductActive(productId, newStatus) {
     const json = await res.json();
     if (json.success) {
       showToast(`Product ${newStatus ? 'published' : 'unpublished'}.`);
-      await loadAllProducts();
-      await loadCategories();
-      loadSellerListings();
+      state.products = [];
+      await loadSellerListings();
       if (state.currentPath === '/' || state.currentPath === '') {
         renderHeaderSubbar();
         renderMobileQuickCategories();
@@ -542,9 +552,8 @@ async function promptUpdateStock(variantId, currentStock) {
     const json = await res.json();
     if (json.success) {
       showToast(`Stock updated to ${newStock} units.`);
-      await loadAllProducts();
-      await loadCategories();
-      loadSellerListings();
+      state.products = [];
+      await loadSellerListings();
       if (state.currentPath === '/' || state.currentPath === '') {
         renderHeaderSubbar();
         renderMobileQuickCategories();
@@ -592,3 +601,56 @@ async function loadSellerSettlements() {
   }
 }
 
+
+let sellerDocumentEpoch = 0;
+async function loadSellerDocuments() {
+  const epoch = ++sellerDocumentEpoch;
+  const token = state.sellerToken;
+  const panel = document.getElementById('seller-documents-list');
+  if (!panel || !token) return;
+  panel.textContent = 'Loading documents…';
+  try {
+    const res = await fetch('/api/v1/seller/documents',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const result = await res.json();
+    if (epoch !== sellerDocumentEpoch || token !== state.sellerToken) return;
+    if (!res.ok || !result.success) throw new Error(result.error?.message || 'Documents unavailable.');
+    panel.replaceChildren();
+    if (!result.data.length) { panel.textContent='No documents submitted yet.'; return; }
+    for (const doc of result.data) {
+      const row=document.createElement('li');
+      const label=document.createElement('span');
+      label.textContent=doc.documentType.replaceAll('_',' ')+' — '+doc.originalFileName+' · '+doc.verificationStatus.replaceAll('_',' ');
+      const btn=document.createElement('button'); btn.type='button'; btn.className='btn btn-outline-dark btn-sm'; btn.textContent='Download';
+      btn.addEventListener('click',async()=>{
+        btn.disabled=true;
+        try{
+          const response=await fetch('/api/v1/seller/documents/'+encodeURIComponent(doc.documentId)+'/download',{headers:{Authorization:'Bearer '+state.sellerToken},cache:'no-store'});
+          if(!response.ok) throw new Error('Document could not be downloaded.');
+          const blob=await response.blob();
+          if(token!==state.sellerToken) return;
+          const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=doc.originalFileName;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(error){showToast(error.message)}finally{btn.disabled=false}
+      });
+      row.append(label,btn);panel.append(row);
+    }
+  } catch(error) { if(epoch===sellerDocumentEpoch && token===state.sellerToken) panel.textContent=error.message; }
+}
+async function submitSellerDocument(event) {
+  event.preventDefault();
+  const form=event.currentTarget, button=event.submitter, status=document.getElementById('seller-document-status');
+  const data=new FormData(form), file=data.get('file');
+  if(!(file instanceof File) || !file.size || file.size>5*1024*1024 || !['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)){
+    status.textContent='Select a PDF, JPEG, PNG or WebP file up to 5 MB.';return;
+  }
+  button.disabled=true;
+  const token=state.sellerToken;
+  try{
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let binary=''; for(let i=0;i<bytes.length;i+=32768) binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+    const response=await fetch('/api/v1/seller/documents/upload',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({documentType:data.get('documentType'),base64Content:btoa(binary),fileName:file.name,declaredMimeType:file.type})});
+    const result=await response.json();
+    if(token!==state.sellerToken)return;
+    if(!response.ok||!result.success)throw new Error(result.error?.message||'Upload failed.');
+    form.reset();status.textContent='Document submitted for verification.';await loadSellerDocuments();
+  }catch(error){status.textContent=error.message||'Upload failed.'}finally{button.disabled=false}
+}

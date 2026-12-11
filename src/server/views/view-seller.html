@@ -7,10 +7,11 @@
           <h1 class="page-main-title">Seller workspace</h1>
         </div>
         <div class="portal-nav-tabs">
-          <button class="tab-btn active" onclick="switchSellerSubRoute('orders')">Orders</button>
-          <button class="tab-btn" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
-          <button class="tab-btn" onclick="switchSellerSubRoute('inventory')">Inventory</button>
-          <button class="tab-btn" onclick="switchSellerSubRoute('settlements')">Settlements</button>
+          <button class="tab-btn active" data-seller-tab="orders" aria-pressed="true" onclick="switchSellerSubRoute('orders')">Orders</button>
+          <button class="tab-btn" data-seller-tab="catalogue" aria-pressed="false" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
+          <button class="tab-btn" data-seller-tab="inventory" aria-pressed="false" onclick="switchSellerSubRoute('inventory')">Inventory</button>
+          <button class="tab-btn" data-seller-tab="settlements" aria-pressed="false" onclick="switchSellerSubRoute('settlements')">Settlements</button>
+          <button class="tab-btn" data-seller-tab="documents" aria-pressed="false" onclick="switchSellerSubRoute('documents')">Documents</button>
         </div>
       </div>
 
@@ -33,8 +34,20 @@
           <button class="btn btn-gold" type="submit">Submit application</button>
         </form>
         <p id="seller-application-status" role="status"></p>
+        <button type="button" id="seller-documents-entry" class="btn btn-outline-dark" hidden onclick="switchSellerSubRoute('documents')">Manage verification documents</button>
       </section>
 
+      <section id="seller-tab-documents" class="seller-sub-tab" style="display:none">
+        <h2>Verification documents</h2><p>Submit business documents privately. Uploads are subject to verification.</p>
+        <button type="button" class="btn btn-outline-dark btn-sm" onclick="switchSellerSubRoute('onboarding')">Application status</button>
+        <form class="account-card" onsubmit="submitSellerDocument(event)">
+          <div class="form-group"><label for="seller-document-type">Document type</label><select id="seller-document-type" name="documentType" required>
+          <option value="GST_CERTIFICATE">GST certificate</option><option value="BUSINESS_PAN">Business PAN</option><option value="BANK_CANCELLED_CHEQUE">Cancelled cheque</option><option value="BRAND_AUTHORIZATION_LETTER">Brand authorization</option><option value="SUPPLIER_INVOICE">Supplier invoice</option></select></div>
+          <div class="form-group"><label for="seller-document-file">Private file (maximum 5 MB)</label><input id="seller-document-file" name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></div>
+          <button class="btn btn-gold" type="submit">Submit document</button><p id="seller-document-status" role="status"></p>
+        </form>
+        <h3>Submitted documents</h3><ul id="seller-documents-list" aria-live="polite"></ul>
+      </section>
       <!-- Seller Sub-Tab 1: Orders -->
       <div id="seller-tab-orders" class="seller-sub-tab">
         <h3>Orders To Fulfill</h3>
@@ -329,28 +342,28 @@
         <div class="seller-earnings-card" id="seller-earnings-preview">
           <h5>
             <span>Live Commercials &amp; Net Settlement Preview</span>
-            <span style="font-size: 0.72rem; color: #7A766F; font-weight: normal;">Platform Commission: 12%</span>
+            <span id="seller-pricing-state" role="status" style="font-size:0.72rem;font-weight:normal;">Enter a selling price.</span>
           </h5>
           <div class="earnings-grid-metrics">
             <div class="earnings-metric-item">
               <div class="earnings-metric-label">Selling Price</div>
-              <div class="earnings-metric-val" id="prev-selling-price">₹14,800</div>
+              <div class="earnings-metric-val" id="prev-selling-price">—</div>
             </div>
             <div class="earnings-metric-item">
-              <div class="earnings-metric-label">Platform Fee (12%)</div>
-              <div class="earnings-metric-val commission" id="prev-commission">₹1,776</div>
+              <div class="earnings-metric-label">Estimated platform fee</div>
+              <div class="earnings-metric-val commission" id="prev-commission">—</div>
             </div>
             <div class="earnings-metric-item">
               <div class="earnings-metric-label">Net Settlement</div>
-              <div class="earnings-metric-val profit" id="prev-net-proceeds">₹13,024</div>
+              <div class="earnings-metric-val profit" id="prev-net-proceeds">—</div>
             </div>
             <div class="earnings-metric-item">
               <div class="earnings-metric-label">Private Cost</div>
-              <div class="earnings-metric-val" id="prev-cost-price">₹9,500</div>
+              <div class="earnings-metric-val" id="prev-cost-price">—</div>
             </div>
             <div class="earnings-metric-item">
               <div class="earnings-metric-label">Est. Gross Profit</div>
-              <div class="earnings-metric-val profit" id="prev-gross-margin">₹3,524 (23.8%)</div>
+              <div class="earnings-metric-val profit" id="prev-gross-margin">—</div>
             </div>
           </div>
         </div>
