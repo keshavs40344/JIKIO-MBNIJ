@@ -27,6 +27,10 @@ describe("IKIO deployment mode isolation", () => {
     expect(createMarketplaceRepository({ IKIO_MODE: "demo" }).backend).toBe("memory");
   });
   it("shows only mode publicly and returns deployment links only to the signed-in owner", async () => {
+    // The workflow provides PostgreSQL for a different test step; this test is deliberately isolated.
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("DIRECT_URL", "");
+    vi.stubEnv("PERSISTENCE_BACKEND", "");
     vi.stubEnv("IKIO_MODE", "demo");
     vi.stubEnv("IKIO_DEMO_ORIGIN", "https://demo.example");
     vi.stubEnv("IKIO_LIVE_ORIGIN", "https://shop.example");
