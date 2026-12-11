@@ -66,3 +66,36 @@
 @media(hover:hover) and (prefers-reduced-motion:no-preference){#view-home #look-link{transition:transform 160ms ease}#view-home #look-link:hover{transform:translateY(-2px)}}
 .seller-store-address form{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
 .seller-store-address form input{min-height:42px;max-width:100%;padding:.45rem;border:1px solid #adab9d}
+
+/* Category directory: every active category has a visible, keyboard-friendly home. */
+#view-home .category-discovery{max-width:1440px;margin-inline:auto;padding:clamp(24px,5vw,65px) clamp(16px,5vw,72px) 0}
+#view-home .category-discovery-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 1.5rem;padding-bottom:.8rem;border-bottom:1px solid var(--jikio-rule)}
+#view-home .category-discovery-head h2{margin:.4rem 0 0;font:400 clamp(1.9rem,4.4vw,4rem)/1 Georgia,serif;letter-spacing:-.045em;color:var(--jikio-ink)}
+#view-home .category-discovery-head small{color:#506254;letter-spacing:.12em}
+#view-home .category-discovery-head a{min-height:44px;display:inline-flex;align-items:center;gap:.45rem;text-decoration:underline;text-underline-offset:.2em}
+#view-home .category-discovery-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border:1px solid var(--jikio-rule);margin-top:.85rem;background:var(--jikio-rule)}
+#view-home .category-discovery-card{display:grid;align-content:center;grid-template-columns:minmax(0,1fr) auto;gap:.28rem .55rem;min-height:92px;padding:.8rem;background:var(--jikio-paper);color:var(--jikio-ink);overflow-wrap:anywhere}
+#view-home .category-discovery-card strong{font:600 1rem/1.3 system-ui;grid-column:1;grid-row:2}
+#view-home .category-discovery-card small{grid-column:1;grid-row:3;color:#506254}
+.category-discovery-number{font-size:.74rem;color:#506254}
+.category-discovery-arrow{grid-column:2;grid-row:2;line-height:1.25;height:max-content}
+#view-home .category-discovery-card:hover,#view-home .category-discovery-card:focus-visible{background:var(--jikio-signal)}
+#view-home .category-discovery-grid>p,#view-home .category-discovery-grid>button{grid-column:1/-1;padding:.85rem;background:var(--jikio-paper)}
+#view-home .category-discovery-card:focus-visible,.product-card-actions .btn:focus-visible,.mp-tab:focus-visible{outline:2px solid #315842;outline-offset:-3px}
+#mobile-drawer{height:100dvh;visibility:hidden}
+#mobile-drawer.active{visibility:visible}
+#mobile-drawer-backdrop,#atelier-toast{backdrop-filter:none}
+#atelier-toast{animation:none;bottom:max(1rem,env(safe-area-inset-bottom));background:#17221b;color:#fff9e8;max-width:calc(100% - 2rem);overflow-wrap:anywhere}
+@media(max-width:780px){#view-home .category-discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:no-preference){
+  #view-home .category-discovery-card{transition:background-color 160ms ease}
+  .category-discovery-arrow{transition:transform 160ms ease}
+  .category-discovery-card:hover .category-discovery-arrow,.category-discovery-card:focus-visible .category-discovery-arrow{transform:translate(2px,-2px)}
+  .site-header .megamenu-panel{transition:opacity 160ms ease,transform 160ms ease,visibility 160ms}
+  #mobile-drawer{transition:transform 225ms cubic-bezier(.2,.75,.25,1),visibility 0s linear 225ms}
+  #mobile-drawer.active{transition-delay:0s}
+  #mobile-drawer-backdrop{transition:opacity 180ms ease,visibility 0s linear 180ms}
+  #mobile-drawer-backdrop.active{transition-delay:0s}
+  .product-card-actions .btn,.mp-tab{transition:transform 110ms ease,background-color 140ms ease}
+  .product-card-actions .btn:active:not(:disabled),.mp-tab:active:not(:disabled){transform:translateY(1px)}
+}

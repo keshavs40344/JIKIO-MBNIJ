@@ -624,8 +624,12 @@ async function loadCategories() {
     if (json.success) {
       state.categories = json.data;
       syncCategoryNavigationCounts();
+      renderCategoryDiscovery(state.categories);
+      return;
     }
+    throw new Error('Category list is unavailable');
   } catch (err) {
+    if (!state.categories.length) renderCategoryDiscovery(null);
     console.error('Error loading categories:', err);
   }
 }
@@ -696,13 +700,61 @@ function renderHeaderSubbar() {
 
   for (const cat of activeCategories) {
     const isCatActive = state.activeCategory === cat.id;
-    html += `<a href="/category/${cat.id}" class="subbar-link ${isCatActive ? 'active' : ''}">${cat.name}</a>`;
+    html += `<a href="/category/${encodeURIComponent(cat.id)}" class="subbar-link ${isCatActive ? 'active' : ''}">${escapeHtml(cat.name)}</a>`;
   }
 
   html += `<a href="/brands" class="subbar-link">Artisan Guilds</a>`;
 
 
   container.innerHTML = html;
+}
+
+function renderCategoryDiscovery(categories) {
+  const grid = document.getElementById('category-discovery-grid');
+  if (!grid) return;
+  grid.setAttribute('aria-busy', 'false');
+  grid.replaceChildren();
+  if (!categories) {
+    const label = document.createElement('p');
+    label.setAttribute('role', 'status');
+    label.textContent = 'Could not load the category list.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry categories';
+    retry.addEventListener('click', async () => {
+      retry.disabled = true;
+      grid.setAttribute('aria-busy', 'true');
+      await loadCategories();
+      renderHeaderSubbar();
+      renderMobileQuickCategories();
+      if (!state.categories.length) grid.querySelector('button')?.focus();
+      else grid.querySelector('a')?.focus();
+    });
+    grid.append(label, retry);
+    return;
+  }
+  const active = categories.filter(category => category.isActive !== false);
+  if (!active.length) { grid.textContent = 'No categories are published yet.'; return; }
+  for (const [index, category] of active.entries()) {
+    const link = document.createElement('a');
+    link.className = 'category-discovery-card';
+    link.href = '/category/' + encodeURIComponent(category.id);
+    const number = document.createElement('span');
+    number.className = 'category-discovery-number';
+    number.setAttribute('aria-hidden', 'true');
+    number.textContent = String(index + 1).padStart(2, '0');
+    const name = document.createElement('strong');
+    name.textContent = category.name;
+    const detail = document.createElement('small');
+    const count = category.productCount;
+    detail.textContent = !Number.isInteger(count) ? 'Browse category' : count === 0 ? 'No listings yet' : count + (count === 1 ? ' listing' : ' listings');
+    const arrow = document.createElement('span');
+    arrow.className = 'category-discovery-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '↗';
+    link.append(number, name, detail, arrow);
+    grid.append(link);
+  }
 }
 
 function renderMobileQuickCategories() {
@@ -717,9 +769,9 @@ function renderMobileQuickCategories() {
 
   for (const cat of activeCategories) {
     const isCatActive = state.activeCategory === cat.id;
-    const shortName = cat.name.split(' ')[0];
+    const shortName = escapeHtml(cat.name);
     const count = cat.productCount !== undefined ? cat.productCount : 0;
-    html += `<a href="/category/${cat.id}" class="quick-cat-chip ${isCatActive ? 'active' : ''}">${shortName} (${count})</a>`;
+    html += `<a href="/category/${encodeURIComponent(cat.id)}" class="quick-cat-chip ${isCatActive ? 'active' : ''}">${shortName} (${count})</a>`;
   }
 
   html += `<a href="/brands" class="quick-cat-chip chip-guild">Guilds (3)</a>`;
@@ -1131,13 +1183,17 @@ async function renderHomepageNewArrivals() {
       const activeCategories = (state.categories || []).filter((c) => c.isActive !== false);
       const currentTab = state.homepageFilter || 'all';
 
-      let tabsHtml = `<button class="mp-tab ${currentTab === 'all' ? 'active' : ''}" onclick="filterHomepageCatalog('all', this)">All Collections (${totalCount})</button>`;
-
-      for (const cat of activeCategories) {
-        const count = cat.productCount !== undefined ? cat.productCount : 0;
-        tabsHtml += `<button class="mp-tab ${currentTab === cat.id ? 'active' : ''}" onclick="filterHomepageCatalog('${cat.id}', this)">${cat.name} (${count})</button>`;
-      }
-      tabsContainer.innerHTML = tabsHtml;
+      const entries = [{ id: 'all', name: 'All collections', productCount: totalCount }, ...activeCategories];
+      tabsContainer.replaceChildren(...entries.map(category => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mp-tab';
+        button.classList.toggle('active', currentTab === category.id);
+        button.setAttribute('aria-pressed', String(currentTab === category.id));
+        button.textContent = category.name + ' (' + (category.productCount ?? 0) + ')';
+        button.addEventListener('click', () => filterHomepageCatalog(category.id, button));
+        return button;
+      }));
     }
 
     // Filter products if a tab is selected
@@ -1159,8 +1215,10 @@ async function renderHomepageNewArrivals() {
 function filterHomepageCatalog(category, btnEl) {
   state.homepageFilter = category;
   const tabs = document.querySelectorAll('.mp-tab');
-  tabs.forEach((t) => t.classList.remove('active'));
-  if (btnEl) btnEl.classList.add('active');
+  tabs.forEach(button => {
+    button.classList.toggle('active', button === btnEl);
+    button.setAttribute('aria-pressed', String(button === btnEl));
+  });
 
   const container = document.getElementById('homepage-new-arrivals-grid');
   if (!container) return;
@@ -1276,7 +1334,14 @@ async function renderCatalogPage() {
   const prcSelect = document.getElementById('filter-price');
   const srtSelect = document.getElementById('filter-sort');
 
-  if (catSelect) catSelect.value = state.activeCategory || '';
+  if (catSelect) {
+    if (state.categories.length) {
+      catSelect.replaceChildren(new Option('All categories', ''), ...state.categories
+        .filter(category => category.isActive !== false)
+        .map(category => new Option(category.name, category.id)));
+    }
+    catSelect.value = state.categories.find(category => category.id === state.activeCategory || category.slug === state.activeCategory)?.id || '';
+  }
   if (occSelect) occSelect.value = state.activeOccasion || '';
   if (fabSelect) fabSelect.value = state.activeFabric || '';
   if (prcSelect) prcSelect.value = state.activePrice || '';
@@ -1350,7 +1415,7 @@ async function renderCatalogPage() {
     } else if (state.activeAudience) {
       const audUpper = state.activeAudience.toUpperCase();
       let targetCatIds = [];
-      if (audUpper === 'WOMEN') targetCatIds = ['cat_ethnic', 'cat_wedding', 'cat_women', 'cat_accessories'];
+      if (audUpper === 'WOMEN') targetCatIds = ['cat_ethnic', 'cat_wedding', 'cat_women', 'cat_accessories', 'cat_royal_jewelry'];
       else if (audUpper === 'MEN') targetCatIds = ['cat_men', 'cat_footwear'];
       else if (audUpper === 'KIDS') targetCatIds = ['cat_kids'];
 
@@ -1663,7 +1728,7 @@ async function renderProductDetailPage(slug) {
       const sub = cat?.subcategories?.find((s) => s.id === prod.subcategoryId || s.slug === prod.subcategoryId);
       let bHtml = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a>`;
       if (cat) {
-        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${cat.name}</a>`;
+        bHtml += ` <span>/</span> <a href="/category/${cat.slug}">${escapeHtml(cat.name)}</a>`;
         if (sub) {
           bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
         }
@@ -4015,6 +4080,7 @@ function toggleMobileNav(forceState) {
 
   const shouldOpen = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('active');
   if (shouldOpen) {
+    drawer.inert = false;
     drawer.classList.add('active');
     if (backdrop) backdrop.classList.add('active');
     document.body.classList.add('nav-drawer-open');
@@ -4029,6 +4095,7 @@ function toggleMobileNav(forceState) {
       toggleBtn.setAttribute('aria-expanded', 'false');
       toggleBtn.focus();
     }
+    drawer.inert = true;
   }
 }
 

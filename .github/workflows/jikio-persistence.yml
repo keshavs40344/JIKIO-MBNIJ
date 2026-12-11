@@ -41,6 +41,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Verify categories and motion in Chromium
+        run: node scripts/verify-catalog-browser.mjs
       - run: npm run db:deploy
       - run: npm run db:verify
 

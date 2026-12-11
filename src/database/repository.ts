@@ -1,3 +1,4 @@
+import { buildDefaultCategoriesList } from "./marketplace-helpers.js";
 import { listedForChannel, storeSlugFor } from "../storefront/channels.js";
 import type { OrderCreationOptions } from "./repository.interface.js";
 import {
@@ -129,125 +130,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   // ------------------- INITIAL CATEGORY SEEDING -------------------
   private seedInitialCategories(): void {
-    const defaultCategories: CategoryRecord[] = [
-      {
-        id: "cat_ethnic",
-        name: "Ethnic Wear",
-        slug: "ethnic-wear",
-        description: "Timeless handcrafted saris, kurtas, and traditional lehengas.",
-        displayOrder: 1,
-        subtitle: "Mithila Tussar & Banarasi Weaves",
-        merchandisingTag: "Ancestral Looms",
-        image: "/assets/campaigns/campaign-sarees.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_sarees_tussar", name: "Tussar Silk Sarees", slug: "tussar-silk-sarees" },
-          { id: "sub_sarees_katan", name: "Banarasi Katan Sarees", slug: "banarasi-katan-sarees" },
-          { id: "sub_kurtas", name: "Handcrafted Kurtas", slug: "handcrafted-kurtas" },
-        ],
-      },
-      {
-        id: "cat_wedding",
-        name: "Wedding & Festive",
-        slug: "wedding-festive",
-        description: "Opulent wedding couture, sherwanis, and bridal heirlooms.",
-        displayOrder: 2,
-        subtitle: "Mulberry Silk Bridal Lehengas",
-        merchandisingTag: "Ceremonial Splendor",
-        image: "/assets/campaigns/campaign-bridal.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_bridal_lehengas", name: "Bridal Lehengas", slug: "bridal-lehengas" },
-          { id: "sub_sherwanis", name: "Groom Sherwanis", slug: "groom-sherwanis" },
-          { id: "sub_festive_dupatta", name: "Ceremonial Odhnas & Dupattas", slug: "ceremonial-dupattas" },
-        ],
-      },
-      {
-        id: "cat_women",
-        name: "Women's Fashion",
-        slug: "womens-fashion",
-        description: "Contemporary luxury designer silhouettes and artisanal separates.",
-        displayOrder: 3,
-        subtitle: "Handcrafted Zari Angrakhas",
-        merchandisingTag: "Artisanal Silhouettes",
-        image: "/assets/campaigns/campaign-womens-couture.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_angrakha", name: "Angrakha Anarkalis", slug: "angrakha-anarkalis" },
-          { id: "sub_separates", name: "Couture Tunics & Trousers", slug: "couture-tunics" },
-        ],
-      },
-      {
-        id: "cat_men",
-        name: "Men's Fashion",
-        slug: "mens-fashion",
-        description: "Bespoke tailoring, Bandhgalas, fine linen shirts, and Nehru jackets.",
-        displayOrder: 4,
-        subtitle: "Bespoke Silk Bandhgalas",
-        merchandisingTag: "Bespoke Atelier",
-        image: "/assets/campaigns/campaign-menswear.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_bandhgalas", name: "Royal Bandhgalas", slug: "royal-bandhgalas" },
-          { id: "sub_nehru_jackets", name: "Nehru Waistcoats", slug: "nehru-waistcoats" },
-          { id: "sub_kurtas_men", name: "Raw Silk Kurtas", slug: "raw-silk-kurtas" },
-        ],
-      },
-      {
-        id: "cat_kids",
-        name: "Kids' Clothing",
-        slug: "kids-clothing",
-        description: "Gentle organic cottons and festive miniature ethnic attire.",
-        displayOrder: 5,
-        subtitle: "Miniature Festive Ensembles",
-        merchandisingTag: "Pure & Gentle",
-        image: "/assets/campaigns/campaign-craft-storytelling.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_boys_kurta", name: "Boys' Festive Kurtas", slug: "boys-festive-kurtas" },
-          { id: "sub_girls_lehenga", name: "Girls' Miniature Pattu Pavadai", slug: "girls-pattu-pavadai" },
-        ],
-      },
-      {
-        id: "cat_footwear",
-        name: "Footwear",
-        slug: "footwear",
-        description: "Handcrafted leather juttis, mojaris, and contemporary evening mules.",
-        displayOrder: 6,
-        subtitle: "Zardozi Bullion Mojaris",
-        merchandisingTag: "Artisanal Details",
-        image: "/assets/campaigns/campaign-accessories.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_mojaris", name: "Zardozi Mojaris", slug: "zardozi-mojaris" },
-          { id: "sub_juttis", name: "Embroidered Juttis", slug: "embroidered-juttis" },
-        ],
-      },
-      {
-        id: "cat_accessories",
-        name: "Bags & Accessories",
-        slug: "accessories",
-        description: "Potli bags, raw silk stoles, dupattas, and handcrafted jewellery.",
-        displayOrder: 7,
-        subtitle: "Handpainted Silk Stoles & Potlis",
-        merchandisingTag: "Craft Accents",
-        image: "/assets/campaigns/campaign-accessories.jpg",
-        isActive: true,
-        showOnHomepage: true,
-        subcategories: [
-          { id: "sub_stoles", name: "Handpainted Silk Stoles", slug: "handpainted-silk-stoles" },
-          { id: "sub_potlis", name: "Embroidered Potli Bags", slug: "embroidered-potli-bags" },
-        ],
-      },
-    ];
-
-    for (const cat of defaultCategories) {
+    for (const cat of buildDefaultCategoriesList()) {
       this.categories.set(cat.id, cat);
     }
 
@@ -727,7 +610,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
 
     for (const prod of this.products.values()) {
-      if (!this.isProductPublished(prod)) continue;
+      if (!this.isProductPublished(prod) || !listedForChannel(prod)) continue;
       const prodVariants = this.findVariantsByProductId(prod.id);
       const totalStock = prodVariants.reduce((sum, v) => sum + v.availableStock, 0);
       if (totalStock <= 0) continue;

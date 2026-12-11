@@ -880,10 +880,17 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async listCategories(includeInactive = false): Promise<CategoryRecord[]> {
     const rows = await this.prisma.category.findMany({
       where: includeInactive ? undefined : { isActive: true },
-      include: { subcategories: true },
-      orderBy: { displayOrder: "asc" },
+      include: {
+        subcategories: true,
+        _count: { select: { products: { where: {
+          ...this.publishedProductFilter(),
+          marketplaceListed: true,
+          variants: { some: { inventory: { availableStock: { gt: 0 } } } },
+        } } } },
+      },
+      orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
     });
-    return rows.map((r: any) => this.mapCategory(r));
+    return rows.map((r: any) => ({ ...this.mapCategory(r), productCount: r._count.products }));
   }
 
   public async getCategoryProductCounts(): Promise<Record<string, number>> {
