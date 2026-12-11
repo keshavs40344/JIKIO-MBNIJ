@@ -581,6 +581,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return doc ? { ...doc } : null;
   }
 
+  public async findSellerDocumentByStorageKey(storageKey: string): Promise<SellerDocumentRecord | null> {
+    for (const doc of this.sellerDocuments.values()) {
+      if (doc.privateStorageKey === storageKey) return { ...doc };
+    }
+    return null;
+  }
+
   public async listSellerDocuments(sellerId: string): Promise<SellerDocumentRecord[]> {
     const results: SellerDocumentRecord[] = [];
     for (const doc of this.sellerDocuments.values()) {

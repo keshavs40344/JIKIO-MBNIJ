@@ -222,7 +222,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
 }
 
 export type MarketplaceRepository = Pick<IMarketplaceRepository, Exclude<keyof IMarketplaceRepository,
-  "seedDemoUsers" | "findVariantsByProductId" | "updateCustomerProfile" | "updateUserMfaConfig" | "findSellerDocumentByStorageKey" | "listSellerDocuments"
+  "seedDemoUsers" | "findVariantsByProductId" | "updateCustomerProfile" | "updateUserMfaConfig"
 >> & ProductReviewRepository & OrderReturnRepository & {
   listTrendingProductIds?(since: Date, providers: string[]): Promise<string[]>;
   listRecentOrderSummaries(): OrderSummary[] | Promise<OrderSummary[]>;
