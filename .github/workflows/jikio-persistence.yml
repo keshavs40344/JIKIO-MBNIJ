@@ -59,6 +59,25 @@ jobs:
         run: node scripts/verify-catalog-browser.mjs
       - run: npm run db:deploy
       - run: npm run db:verify
+      - name: Verify production-only dependency installation and startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --omit=dev
+          npx --no-install prisma generate
+          NODE_ENV=development PORT=38081 npm start > "$RUNNER_TEMP/ikio-runtime.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:38081/api/v1/health > /dev/null; then
+              curl -fsS http://127.0.0.1:38081/api/v1/categories > /dev/null
+              curl -fsS http://127.0.0.1:38081/ > /dev/null
+              exit 0
+            fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          exit 1
 
   hosted-schema:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
