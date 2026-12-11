@@ -534,7 +534,7 @@ describe("Seller Pricing, Tax Configuration & Shipping Management Integration Su
 
     expect(previewRes.status).toBe(200);
     for (const query of ["sellingPrice=Infinity","sellingPrice=-1","sellingPrice=100&gstRate=0.99","sellingPrice=100&costPrice=-1","sellingPrice=100&shippingMethod=INVALID","sellingPrice=100&sellerDeliveryCharge=-1"]) {
-      await request(app).get("/api/v1/seller/pricing-preview?"+query).set("Authorization", "Bearer "+sellerToken).expect(400);
+      await request(app).get("/api/v1/seller/pricing-preview?"+query).set("Authorization", "Bearer "+sellerAToken).expect(400);
     }
     const data = previewRes.body.data;
     expect(data.sellingPrice).toBe(25000);
