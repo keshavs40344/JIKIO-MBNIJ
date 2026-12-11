@@ -151,6 +151,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     next();
   });
 
+  app.use("/api/v1/seller/documents/upload", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
 
   // Pre-encode only the public HTML/CSS/JS shell. Account and other API responses are untouched.
@@ -1061,6 +1062,20 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  app.get("/api/v1/private-storage/download", async (req, res) => {
+    const { key, expires, sig } = req.query;
+    if (typeof key !== "string" || typeof expires !== "string" || typeof sig !== "string" || !/^\d+$/.test(expires)) {
+      res.status(400).end(); return;
+    }
+    try {
+      const data = await storageService.readSignedLocalDocument(key, Number(expires), sig);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", "attachment");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.send(data);
+    } catch { res.status(404).end(); }
   });
 
   app.get("/api/v1/seller/documents/:id", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
