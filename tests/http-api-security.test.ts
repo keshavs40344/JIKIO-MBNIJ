@@ -346,5 +346,9 @@ describe("Phase 3 HTTP API Endpoints & Security Integration Tests", () => {
     // Must return 404 (not 403) to prevent ID enumeration
     expect(breachAttempt.status).toBe(404);
     expect(breachAttempt.body.error.code).toBe("NOT_FOUND");
+    await request(app).get(`/api/v1/seller/documents/${docB.id}/download`).set("Authorization", `Bearer ${sellerAToken}`).expect(404);
+    const list = await request(app).get("/api/v1/seller/documents").set("Authorization", `Bearer ${sellerAToken}`).expect(200);
+    expect(list.body.data).toEqual([]);
+    await request(app).post("/api/v1/seller/documents/upload").set("Authorization", `Bearer ${sellerAToken}`).send({documentType:"UNKNOWN",base64Content:Buffer.from("%PDF-test").toString("base64"),fileName:"doc.pdf",declaredMimeType:"application/pdf"}).expect(400);
   });
 });
