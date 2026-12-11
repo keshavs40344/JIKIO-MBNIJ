@@ -1,3 +1,4 @@
+import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { resolveDatabaseUrl, isPlaceholderDatabaseUrl } from "../config/security-config.js";
 import { FoundationRepository } from "./repository.js";
 import { PrismaMarketplaceRepository } from "./prisma-repository.js";
@@ -23,11 +24,9 @@ export function marketplaceDatabaseUrl(env = process.env, migrate = false): stri
 }
 
 export function createMarketplaceRepository(env = process.env) {
-  const demo = env.JIKIO_DEMO_MODE === "true";
+  const runtime = resolveMarketplaceMode(env);
+  const demo = runtime.mode === "demo";
   const url = marketplaceDatabaseUrl(env);
-  if (demo && (env.NODE_ENV === "production" || (url && !localHosts.has(new URL(url).hostname)))) {
-    throw new Error("Demo checkout requires a local development runtime and a local database.");
-  }
   if (!url) {
     const repo = new FoundationRepository(undefined, { seedDemoCatalog: demo });
     if (demo) repo.seedDemoUsers();

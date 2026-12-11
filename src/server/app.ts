@@ -1,3 +1,4 @@
+import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
@@ -105,6 +106,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const integrationManager = deps?.integrationManager || IntegrationManager.getInstance();
   const paytmProvider = deps?.paytmProvider || new PaytmPaymentProvider(integrationManager);
 
+  const runtime = resolveMarketplaceMode();
   const allowSimulatedCheckout = process.env.NODE_ENV !== "production" &&
     (deps?.allowSimulatedCheckout ?? process.env.NODE_ENV === "test");
   const app = express();
@@ -217,6 +219,22 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // HEALTH & DISCOVERY
   // --------------------------------------------------------------------------
+  app.get("/api/v1/runtime-mode", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({
+      mode: runtime.mode,
+      simulatedCheckout: allowSimulatedCheckout,
+    });
+  });
+
+  app.get("/api/v1/admin/environments", authenticate, (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.set("Cache-Control", "private, no-store").json({
+      mode: runtime.mode,
+      links: { demo: runtime.demoOrigin, live: runtime.liveOrigin },
+      liveCheckout: false,
+    });
+  });
+
   app.get("/api/v1/health", (_req: Request, res: Response) => {
     res.status(200).json({
       status: "healthy",

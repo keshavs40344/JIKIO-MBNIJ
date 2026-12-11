@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/returns.css">
 </head>
 <body>
+  <div id="ikio-demo-banner" class="ikio-demo-banner" hidden>DEMO · Sample data only. No real payments or shipments.</div>
 
   <!-- Top Utility Strip (Desktop only, minimal 26px height) -->
   <div class="utility-strip desktop-only">
@@ -1397,6 +1398,13 @@
     </div>
   </main>
 
+  <dialog id="ikio-mode-dialog" class="ikio-mode-dialog" aria-labelledby="ikio-mode-title">
+    <form method="dialog"><button aria-label="Close environment choices" type="submit">×</button></form>
+    <h2 id="ikio-mode-title">Choose an environment</h2>
+    <p>Demo and Live use separate accounts, inventory and orders. Opening another environment does not change anyone else’s session.</p>
+    <div id="ikio-mode-options" aria-live="polite"></div>
+  </dialog>
+
   <!-- ========================================================================
        VIEW 15: ADMIN CONSOLE (Super Admin Governance)
        ======================================================================== -->
@@ -1409,6 +1417,7 @@
         <div>
           <span class="badge-pill">Owner Governance Console</span>
           <h1 class="page-main-title">Platform Administration</h1>
+          <button type="button" class="btn btn-outline-gold btn-sm" id="ikio-mode-open">Demo / Live</button>
         </div>
         <div class="portal-nav-tabs">
           <button class="tab-btn active" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>

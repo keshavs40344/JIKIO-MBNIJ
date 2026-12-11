@@ -108,3 +108,9 @@
 
 - Keep the initial HTML, CSS and JavaScript below **100 KB Brotli**. Keep the small campaign hero below **100 KB**. The HTTP regression test verifies those budgets, cache validation, uncompressed fallback, and that no API payload is compressed by the storefront handler. Report transfer bytes separately from timings or Core Web Vitals.
 - Use owned seller photos or licensed editorial photography for live campaigns. Confirm permission and asset provenance before publishing. Illustrative imagery must not be presented as a photograph of the actual item or as proof of its origin. Do not add review, security, delivery or return promises that the product does not enforce.
+
+### Demo and Live mode selection
+
+- The owner console's **Demo / Live** picker navigates to deployment URLs. It does not switch users, database connections, inventory, accounts or payments inside the current server. Configure `IKIO_DEMO_ORIGIN` and `IKIO_LIVE_ORIGIN` as two separate HTTPS origins only after verifying each deployment.
+- For a developer demo, set `IKIO_MODE=demo` and leave all PostgreSQL settings unset. The demo runs on loopback only. The separate owner-private hosted showcase uses its own demo data and isn't a Live deployment.
+- For Live set `NODE_ENV=production`, `IKIO_MODE=live`, a production PostgreSQL connection with its own credentials, and the production-only secrets. Never reuse the demo's authentication or datastore. Production will not start in Demo or development mode. Live checkout is still gated; real gateway sandbox acceptance, permissions, domain/TLS, shipping and refunds are separate release requirements.

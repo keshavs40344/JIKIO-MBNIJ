@@ -208,3 +208,13 @@
 #view-home :is(.ik-home-cta span[aria-hidden],.ik-story-copy b,.ik-store-card b,.ik-service a span[aria-hidden],.ik-sellers a span[aria-hidden],.category-discovery-head a span[aria-hidden],.category-discovery-arrow){position:relative;display:inline-block;width:.86rem;height:.86rem;flex:none;font-size:0}
 #view-home :is(.ik-home-cta span[aria-hidden],.ik-story-copy b,.ik-store-card b,.ik-service a span[aria-hidden],.ik-sellers a span[aria-hidden],.category-discovery-head a span[aria-hidden],.category-discovery-arrow)::before{content:"";position:absolute;left:8%;top:48%;width:86%;border-top:1.25px solid currentColor;transform:rotate(-45deg)}
 #view-home :is(.ik-home-cta span[aria-hidden],.ik-story-copy b,.ik-store-card b,.ik-service a span[aria-hidden],.ik-sellers a span[aria-hidden],.category-discovery-head a span[aria-hidden],.category-discovery-arrow)::after{content:"";position:absolute;right:9%;top:9%;width:53%;height:53%;border-top:1.25px solid currentColor;border-right:1.25px solid currentColor}
+
+.ikio-demo-banner:not([hidden]){padding:.5rem 1rem;background:#efe1c8;color:#3a241c;text-align:center;font-weight:700;font-size:.85rem}
+.ikio-mode-dialog{padding:clamp(18px,3.5vw,38px);border:1px solid #cab6ad;color:#251a19;background:#fbf5eb;width:min(640px,calc(100% - 24px));max-height:90dvh;overflow:auto}
+.ikio-mode-dialog::backdrop{background:#23171bb0}
+.ikio-mode-dialog form button{float:right;min-height:44px;min-width:44px;border:1px solid #cab6ad;background:transparent;font-size:1.25rem}
+.ikio-mode-dialog h2{padding-right:55px}
+#ikio-mode-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin-top:1rem}
+#ikio-mode-options section{padding:1rem;border:1px solid #cab6ad;min-width:0}
+#ikio-mode-options p{margin:.4rem 0 .75rem}
+@media(max-width:480px){#ikio-mode-options{grid-template-columns:1fr}}

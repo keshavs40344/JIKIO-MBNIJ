@@ -124,3 +124,55 @@ async function loadOwnerOrders() {
     body.insertRow().insertCell().textContent = 'Unable to load orders.';
   }
 }
+
+
+fetch('/api/v1/runtime-mode').then(response => response.ok ? response.json() : null).then(runtime => {
+  if (runtime?.mode === 'demo') document.getElementById('ikio-demo-banner').hidden = false;
+}).catch(() => { /* This banner is supplemental, not a checkout control. */ });
+
+document.getElementById('ikio-mode-open')?.addEventListener('click', async () => {
+  const dialog = document.getElementById('ikio-mode-dialog');
+  const options = document.getElementById('ikio-mode-options');
+  options.textContent = 'Checking environment connections…';
+  dialog.showModal();
+  try {
+    const response = await fetch('/api/v1/admin/environments', {
+      headers: { Authorization: 'Bearer ' + state.adminToken },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error('Unable to load your environment choices.');
+    const runtime = await response.json();
+    options.replaceChildren();
+    for (const [mode, title, description] of [
+      ['demo', 'Demo', 'Sample data and simulated checkout only.'],
+      ['live', 'Live', 'Real catalog and accounts. Live checkout is not yet activated.'],
+    ]) {
+      const card = document.createElement('section');
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      const details = document.createElement('p');
+      details.textContent = description;
+      card.append(heading, details);
+      if (runtime.mode === mode) {
+        const active = document.createElement('strong');
+        active.textContent = 'Current environment';
+        card.append(active);
+      } else if (runtime.links?.[mode]) {
+        const link = document.createElement('a');
+        link.href = runtime.links[mode];
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'btn btn-outline-gold';
+        link.textContent = 'Open ' + title;
+        card.append(link);
+      } else {
+        const blocked = document.createElement('span');
+        blocked.textContent = 'Not connected';
+        card.append(blocked);
+      }
+      options.append(card);
+    }
+  } catch (error) {
+    options.textContent = error.message || 'Unable to load environment choices.';
+  }
+});
