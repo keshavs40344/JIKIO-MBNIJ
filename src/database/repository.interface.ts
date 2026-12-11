@@ -190,7 +190,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]>;
   findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null>;
   listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & {
-    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string;
+    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null;
   })[]>;
   updateSubOrderStatus(
     subOrderId: string,
@@ -228,6 +228,7 @@ export type MarketplaceRepository = Pick<IMarketplaceRepository, Exclude<keyof I
 };
 
 export type OrderSummary = {
+  storeSellerId: string | null;
   orderNumber: string;
   totalAmount: number;
   packages: { seller: string; status: FulfilmentStatus }[];

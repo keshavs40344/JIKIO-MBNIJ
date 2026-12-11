@@ -496,6 +496,19 @@
       <div class="product-cards-grid product-grid" id="recently-viewed-grid"></div>
     </section>
 
+    <section class="section-wrapper ikio-editorial" id="ikio-watch" aria-labelledby="ikio-watch-title" hidden>
+      <div class="ikio-watch-media" id="ikio-watch-media">
+        <img src="/assets/campaigns/campaign-craft-storytelling.jpg" alt="" loading="lazy">
+        <button class="btn btn-outline-dark" id="ikio-watch-play" type="button">Play video</button>
+      </div>
+      <div class="ikio-watch-copy">
+        <p>Watch &amp; Shop</p>
+        <h2 id="ikio-watch-title"></h2>
+        <a id="ikio-watch-collection" href="/shop">Browse collection</a>
+        <a id="ikio-watch-youtube" rel="noopener" target="_blank">Watch on YouTube</a>
+      </div>
+    </section>
+
     <section class="ik-sellers" id="ik-seller-showcase" aria-labelledby="ik-sellers-title">
       <header class="ik-home-heading">
         <div><p class="ik-section-kicker">04 / INDEPENDENT SHOPS</p><h2 id="ik-sellers-title">Shop direct with a seller</h2></div>
@@ -1433,7 +1446,7 @@
       </div>
 
       <section id="admin-tab-orders" class="admin-sub-tab" style="display:none"><h2>Recent orders</h2>
-        <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
+        <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Channel</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
       </section>
       <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
         <div class="review-queue-head">
@@ -1877,6 +1890,7 @@
             <select id="prod-channel" aria-describedby="prod-channel-hint">
               <option value="both">My shop and the IKIO marketplace</option>
               <option value="store">My shop only</option>
+              <option value="marketplace">Marketplace only</option>
             </select>
             <small id="prod-channel-hint">Both channels share stock. Products appear only after approval.</small>
             <label for="prod-title">Garment Title *</label>

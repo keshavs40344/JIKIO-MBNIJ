@@ -114,7 +114,7 @@ async function loadOwnerOrders() {
     const { data } = await response.json();
     for (const order of data) {
       const row = body.insertRow();
-      for (const value of [order.orderNumber, order.packages.map(p => p.seller).join(', '),
+      for (const value of [order.orderNumber, order.storeSellerId ? 'Storefront' : 'Marketplace', order.packages.map(p => p.seller).join(', '),
         order.packages.map(p => p.status).join(', '), formatPrice(order.totalAmount)]) {
         row.insertCell().textContent = value;
       }
@@ -176,3 +176,32 @@ document.getElementById('ikio-mode-open')?.addEventListener('click', async () =>
     options.textContent = error.message || 'Unable to load environment choices.';
   }
 });
+
+let editorialRequest;
+function loadEditorialVideo() {
+  editorialRequest ??= configureEditorialVideo().catch(() => { editorialRequest = undefined; });
+  return editorialRequest;
+}
+
+async function configureEditorialVideo() {
+  const response = await fetch('/api/v1/editorial/video');
+  if (!response.ok) throw Error('Editorial video unavailable');
+  const { data: video } = await response.json();
+  if (!video || !/^[A-Za-z0-9_-]{11}$/.test(video.id)) return;
+
+  const play = document.getElementById('ikio-watch-play');
+  document.getElementById('ikio-watch-title').textContent = video.title;
+  document.getElementById('ikio-watch-youtube').href = 'https://www.youtube.com/watch?v=' + video.id;
+  if (video.category) document.getElementById('ikio-watch-collection').href = '/category/' + encodeURIComponent(video.category);
+  document.getElementById('ikio-watch').hidden = false;
+  play.addEventListener('click', () => {
+    const frame = document.createElement('iframe');
+    frame.title = video.title;
+    frame.allowFullscreen = true;
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture';
+    frame.src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?autoplay=1';
+    const media = document.getElementById('ikio-watch-media');
+    media.replaceChildren(frame);
+    frame.focus();
+  }, { once: true });
+}

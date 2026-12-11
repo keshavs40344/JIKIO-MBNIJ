@@ -418,6 +418,7 @@ model Product {
   images                   String[]
   styleTags                String[]
   isActive                 Boolean                 @default(true)
+  storeListed              Boolean                 @default(true)
   marketplaceListed        Boolean                 @default(true)
   isDeleted                Boolean                 @default(false)
   costPrice                Decimal?                @db.Decimal(12, 2)
@@ -666,6 +667,7 @@ model CustomerOrder {
   paymentStatus       OrderPaymentStatus @default(PENDING)
   shippingAddressJson Json
   idempotencyKey      String?
+  storeSellerId       String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 

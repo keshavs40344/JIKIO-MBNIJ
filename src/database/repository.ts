@@ -1398,6 +1398,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
     const customerOrder: CustomerOrderRecord = {
       id: parentOrderId,
+      storeSellerId: options?.storefrontSellerId ?? null,
       customerId,
       customerEmail,
       orderNumber,
@@ -1673,6 +1674,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   public listRecentOrderSummaries() {
     return Array.from(this.orders.values()).slice(-100).reverse().map(order => ({
       orderNumber: order.orderNumber,
+      storeSellerId: order.storeSellerId ?? null,
       totalAmount: order.totalAmount,
       packages: order.subOrders.map(sub => ({ seller: sub.sellerStoreName, status: sub.status })),
     }));
@@ -1693,12 +1695,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return sub ? { ...sub } : null;
   }
 
-  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string })[]> {
-    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string })[] = [];
+  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[]> {
+    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[] = [];
     for (const sub of this.subOrders.values()) {
       if (sub.sellerId === sellerId) {
         const order = this.orders.get(sub.parentOrderId);
-        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber });
+        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber, storeSellerId: order?.storeSellerId ?? null });
       }
     }
     return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

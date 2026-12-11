@@ -158,6 +158,7 @@ export type ProductAudience = "WOMEN" | "MEN" | "KIDS" | "UNISEX";
 
 export interface ProductRecord {
   marketplaceListed?: boolean;
+  storeListed?: boolean;
   id: string;
   sellerId: string;
   categoryId: string;
@@ -301,6 +302,7 @@ export interface FulfilmentSubOrderRecord {
 }
 
 export interface CustomerOrderRecord {
+  storeSellerId?: string | null;
   id: string;
   customerId: string;
   customerEmail: string;

@@ -403,6 +403,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       images: Array.isArray(row.images) ? [...row.images] : [],
       isActive: Boolean(row.isActive),
       marketplaceListed: row.marketplaceListed !== false,
+      storeListed: row.storeListed !== false,
       styleTags: Array.isArray(row.styleTags) ? [...row.styleTags] : [],
       costPrice: toOptNum(row.costPrice),
       proposedHsn: row.proposedHsn ?? null,
@@ -489,6 +490,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       customerId: row.customerId,
       customerEmail: row.customerEmail,
       orderNumber: row.orderNumber,
+      storeSellerId: row.storeSellerId ?? null,
       totalAmount: toNum(row.totalAmount),
       taxAmount: toNum(row.taxAmount),
       shippingFee: toNum(row.shippingFee),
@@ -1060,6 +1062,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           styleTags: product.styleTags ?? [],
           isActive: product.isActive,
           marketplaceListed: product.marketplaceListed !== false,
+          storeListed: product.storeListed !== false,
           costPrice: product.costPrice ?? null,
           proposedHsn: product.proposedHsn ?? null,
           proposedGstRate: product.proposedGstRate ?? null,
@@ -1334,6 +1337,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           ...(updates.styleTags !== undefined ? { styleTags: updates.styleTags } : {}),
           ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
           ...(updates.marketplaceListed !== undefined ? { marketplaceListed: updates.marketplaceListed } : {}),
+          ...(updates.storeListed !== undefined ? { storeListed: updates.storeListed } : {}),
           ...(updates.costPrice !== undefined ? { costPrice: updates.costPrice } : {}),
           ...(updates.proposedHsn !== undefined ? { proposedHsn: updates.proposedHsn } : {}),
           ...(updates.proposedGstRate !== undefined ? { proposedGstRate: updates.proposedGstRate } : {}),
@@ -1574,7 +1578,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const rows = await this.prisma.product.findMany({
       where: {
         ...this.publishedProductFilter(),
-        ...(filter?.storefrontSellerId ? { sellerId: filter.storefrontSellerId } : { marketplaceListed: true }),
+        ...(filter?.storefrontSellerId ? { sellerId: filter.storefrontSellerId, storeListed: true } : { marketplaceListed: true }),
         ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
       },
       include: {
@@ -1783,7 +1787,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     if (variantIds.length === 0) return { lookup, invIdByVariant };
 
     const variantRows = await db.productVariant.findMany({
-      where: { id: { in: variantIds }, product: { ...this.publishedProductFilter(), ...(storefrontSellerId ? { sellerId: storefrontSellerId } : { marketplaceListed: true }) } },
+      where: { id: { in: variantIds }, product: { ...this.publishedProductFilter(), ...(storefrontSellerId ? { sellerId: storefrontSellerId, storeListed: true } : { marketplaceListed: true }) } },
       include: {
         inventory: true,
         product: {
@@ -2017,6 +2021,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
               paymentStatus: initialPaymentStatus,
               shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
               idempotencyKey: options?.idempotencyKey ?? null,
+              storeSellerId: options?.storefrontSellerId ?? null,
               subOrders: {
                 create: subOrderSpecs.map((s) => ({
                   id: s.subOrderId,
@@ -2115,6 +2120,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             paymentStatus: initialPaymentStatus,
             shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
             idempotencyKey: options?.idempotencyKey ?? null,
+              storeSellerId: options?.storefrontSellerId ?? null,
           },
         });
 
@@ -2690,10 +2696,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const orders = await this.prisma.customerOrder.findMany({
       take: 100,
       orderBy: { createdAt: "desc" },
-      select: { orderNumber: true, totalAmount: true, subOrders: { select: { sellerStoreName: true, status: true } } },
+      select: { orderNumber: true, storeSellerId: true, totalAmount: true, subOrders: { select: { sellerStoreName: true, status: true } } },
     });
     return orders.map((order: any) => ({
       orderNumber: order.orderNumber,
+      storeSellerId: order.storeSellerId ?? null,
       totalAmount: toNum(order.totalAmount),
       packages: order.subOrders.map((sub: any) => ({ seller: sub.sellerStoreName, status: sub.status as FulfilmentStatus })),
     }));
@@ -2702,12 +2709,13 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async listSellerSubOrders(sellerId: string) {
     const rows = await this.prisma.fulfilmentSubOrder.findMany({
       where: { sellerId },
-      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true } } },
+      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true } } },
       orderBy: { createdAt: "desc" },
     });
     return rows.map((row: any) => ({
       ...this.mapSubOrder(row), paymentStatus: row.parentOrder.paymentStatus as OrderPaymentStatus,
       parentOrderNumber: row.parentOrder.orderNumber,
+      storeSellerId: row.parentOrder.storeSellerId ?? null,
     }));
   }
 
