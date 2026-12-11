@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture</title>
+  <title>IKIO | Fashion and independent stores</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/storefront.css">
@@ -19,7 +19,7 @@
         <span>Fashion &amp; textiles</span>
       </div>
       <div class="utility-right">
-        <a href="/brands" class="utility-link">Artisan Guilds (<span class="guilds-live-count">3</span>)</a>
+        <a href="/brands" class="utility-link">Shop by store</a>
         <span class="utility-dot">•</span>
         <a href="/account/orders" class="utility-link">Track Order</a>
         <span class="utility-dot">•</span>
@@ -44,7 +44,7 @@
 
       <!-- Brand Logo Wordmark -->
       <a href="/" class="brand-link" aria-label="ICM Madhubani Marketplace Homepage">
-        <span class="brand-main">JIKIO</span>
+        <span class="brand-main">IKIO</span>
         <span class="brand-sub desktop-only">by ICM Madhubani</span>
       </a>
 
@@ -266,7 +266,7 @@
   <aside class="mobile-drawer" id="mobile-drawer" role="dialog" aria-modal="true" aria-label="Mobile Navigation Menu">
     <div class="mobile-drawer-header">
       <div class="drawer-brand">
-        <span class="brand-main">JIKIO</span>
+        <span class="brand-main">IKIO</span>
         <span class="brand-sub">by ICM Madhubani</span>
       </div>
       <button type="button" class="btn-close-drawer" id="btn-close-drawer" onclick="toggleMobileNav(false)" aria-label="Close Navigation Menu (Escape)">✕</button>
@@ -398,7 +398,7 @@
 
     <!-- Large Automatically Sliding Fashion Campaign Hero Carousel (Phase 1.2 Editorial Hero) -->
     <section class="lookbook" aria-labelledby="look-title">
-      <div class="look-copy"><small>JIKIO / Collections</small><h1 id="look-title">The saree edit</h1>
+      <div class="look-copy"><small>IKIO / Collections</small><h1 id="look-title">The saree edit</h1>
         <p id="look-description">Explore tussar and Katan silk sarees.</p>
         <a id="look-link" href="/category/cat_ethnic">Shop sarees ↗</a>
         <div class="look-controls" aria-label="Choose a collection"><button data-look="0" aria-pressed="true">Sarees</button>
@@ -426,6 +426,27 @@
       <div class="text-center mobile-only" style="margin-top: 24px;">
         <a href="/shop" class="btn btn-outline-gold w-100" id="mobile-view-all-link">View All Collections →</a>
       </div>
+    </section>
+
+    <section class="section-wrapper ikio-editorial" id="ikio-watch" aria-labelledby="ikio-watch-title" hidden>
+      <div class="ikio-watch-media" id="ikio-watch-media">
+        <img src="/assets/campaigns/campaign-craft-storytelling.jpg" alt="" loading="lazy">
+        <button class="btn btn-outline-dark" id="ikio-watch-play" type="button">Play video</button>
+      </div>
+      <div class="ikio-watch-copy">
+        <p>Watch &amp; Shop</p>
+        <h2 id="ikio-watch-title"></h2>
+        <a id="ikio-watch-collection" href="/shop">Browse collection</a>
+        <a id="ikio-watch-youtube" rel="noopener" target="_blank">Watch on YouTube</a>
+      </div>
+    </section>
+
+    <section class="section-wrapper ikio-stores-home" id="ikio-stores-home" aria-labelledby="ikio-stores-title" hidden>
+      <div class="store-catalog-heading">
+        <h2 id="ikio-stores-title">Shop by store</h2>
+        <a href="/brands">View all stores</a>
+      </div>
+      <div class="guild-directory-grid" id="homepage-guilds-grid"></div>
     </section>
 
     <section class="section-wrapper recently-viewed-section reveal-on-scroll" id="recently-viewed-section" style="display: none;">
@@ -745,11 +766,8 @@
 
       <div class="shop-header-banner">
         <div class="shop-header-info">
-          <span class="badge-pill">Double-Entry Settlement Ledger</span>
-          <h1 class="page-main-title">Curated Master Artisan Guilds</h1>
-          <p class="page-main-desc">
-            We partner directly with regional weaving collectives and bespoke ateliers across India. Every guild is an independent master artisan collective with transparent artisan compensation.
-          </p>
+          <h1 class="page-main-title">Shop by store</h1>
+          <p class="page-main-desc">Browse independent sellers on IKIO.</p>
         </div>
       </div>
 
@@ -766,26 +784,21 @@
   <main id="view-seller-store" class="page-view">
     <div class="section-wrapper page-container">
       <nav class="atelier-breadcrumbs" id="seller-breadcrumbs">
-        <a href="/">Home</a> <span>/</span> <a href="/brands">Guilds</a> <span>/</span> <span class="current" id="seller-crumb-name">Artisan Store</span>
+        <a href="/">Home</a> <span>/</span> <a href="/brands">Stores</a> <span>/</span> <span class="current" id="seller-crumb-name">Artisan Store</span>
       </nav>
 
       <div class="seller-profile-banner" id="seller-banner-content">
-        <div class="seller-avatar-circle">
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--color-zari-gold)" stroke-width="1.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>
-        </div>
         <div class="seller-banner-details">
-          <div class="seller-tag-row">
-            <span class="badge-pill">Platform Verified Atelier</span>
-            <span class="seller-verified-status">✓ 88% Net Collective Payout</span>
-          </div>
-          <h1 class="seller-name-heading" id="seller-profile-name">Store Name</h1>
-          <p class="seller-bio-text" id="seller-profile-bio">Preserving generational craft heritage with contemporary bespoke apparel.</p>
+          <p class="store-eyebrow" id="seller-store-badge" hidden>Independent store on IKIO</p>
+          <h1 class="seller-name-heading" id="seller-profile-name">Loading store…</h1>
+          <p class="seller-bio-text" id="seller-profile-bio" role="status"></p>
+          <a id="seller-store-bag" class="store-bag-link" href="/cart" hidden>View store bag</a>
         </div>
       </div>
 
-      <div class="section-header" style="margin-top: 40px;">
-        <span class="section-badge">Atelier Catalogue</span>
-        <h2 class="section-title">Creations From This Workshop</h2>
+      <div class="store-catalog-heading">
+        <h2>Shop this store</h2>
+        <a href="/">Browse IKIO marketplace</a>
       </div>
 
       <div class="product-cards-grid" id="seller-products-grid">
@@ -1241,7 +1254,8 @@
       <div id="seller-tab-catalogue" class="seller-sub-tab" style="display: none;">
         <div class="flex-between" style="margin-bottom: 20px;">
           <div>
-            <h3>Your Workshop Catalogue</h3>
+            <h3>Your catalogue</h3>
+            <a id="seller-visit-store" href="/brands" hidden>View my storefront</a>
             <p style="font-size: 0.8rem; color: var(--color-ink-muted);">Manage your submitted, approved, and active garments.</p>
           </div>
           <button class="btn btn-gold btn-sm" onclick="openAddProductModal()">+ Add New Garment</button>
@@ -1255,11 +1269,12 @@
                 <th>Fabric</th>
                 <th>Moderation Status</th>
                 <th>Active</th>
+                <th>Sales channel</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="seller-catalog-table-body">
-              <tr><td colspan="6" class="text-center">Loading catalogue...</td></tr>
+              <tr><td colspan="7" class="text-center">Loading catalogue...</td></tr>
             </tbody>
           </table>
         </div>
@@ -1350,7 +1365,7 @@
       </div>
 
       <section id="admin-tab-orders" class="admin-sub-tab" style="display:none"><h2>Recent orders</h2>
-        <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
+        <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Channel</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
       </section>
       <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
         <div class="review-queue-head">

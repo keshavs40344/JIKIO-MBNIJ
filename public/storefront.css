@@ -31,3 +31,52 @@
 @media(prefers-reduced-motion:reduce){
 *,*::before,*::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* Independent seller store */
+#view-seller-store .seller-profile-banner {
+  color: #fffaf5;
+  background: #401d2b;
+  border: 0;
+  border-radius: 4px;
+  padding: clamp(24px, 6vw, 64px);
+  margin-block: 14px 26px;
+}
+#view-seller-store .seller-name-heading {
+  color: inherit;
+  font-size: clamp(2rem, 6vw, 4.25rem);
+  line-height: 1.04;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+#view-seller-store .seller-bio-text { color: #fbe6e8; margin: 0 0 16px; }
+.store-eyebrow { color: #f4cdd4; margin: 0 0 12px; }
+.store-bag-link { display: inline-flex; align-items: center; min-height: 44px; color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+.store-bag-link[hidden] { display: none; }
+.store-catalog-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin-bottom: 16px; }
+.store-catalog-heading h2 { margin: 0; font-size: clamp(1.5rem, 4vw, 2.15rem); }
+.store-catalog-heading a, .store-directory-card a { text-decoration: underline; text-underline-offset: 4px; }
+.store-empty { grid-column: 1 / -1; padding: 20px 0; }
+.store-directory-card { padding: 20px; border: 1px solid #ded3ca; background: #fbf7f2; }
+.store-directory-card h3 { margin: 0 0 10px; overflow-wrap: anywhere; }
+.store-directory-card a { display: inline-flex; min-height: 44px; align-items: center; }
+.listing-channel { display: grid; grid-template-columns: minmax(128px, 1fr) auto; gap: 5px; align-items: center; }
+.listing-channel select { min-height: 40px; width: 100%; }
+.listing-channel [role="status"] { grid-column: 1 / -1; margin: 0; min-width: 0; }
+@media (prefers-reduced-motion: reduce) {
+  #view-seller-store *, .store-directory-card { animation: none !important; transition: none !important; }
+}
+
+.ikio-editorial:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(18px, 5vw, 48px);
+  margin-block: clamp(24px, 7vw, 72px);
+}
+.ikio-watch-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #381e29; }
+.ikio-watch-media img, .ikio-watch-media iframe { width: 100%; height: 100%; object-fit: cover; border: 0; display: block; }
+.ikio-watch-media button { position: absolute; inset: auto auto 14px 14px; min-height: 44px; background: #fffaf5; }
+.ikio-watch-copy h2 { margin: 6px 0 12px; font-size: clamp(1.7rem, 4vw, 3rem); overflow-wrap: anywhere; }
+.ikio-watch-copy a { display: inline-flex; min-height: 44px; align-items: center; margin-inline-end: 12px; text-decoration: underline; }
+.ikio-stores-home { margin-block: clamp(22px, 6vw, 64px); }
+@media (max-width: 640px) { .ikio-editorial:not([hidden]) { grid-template-columns: 1fr; } }

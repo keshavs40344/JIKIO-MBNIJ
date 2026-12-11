@@ -156,7 +156,11 @@ export type KidsAgeGroup = (typeof STANDARDIZED_KIDS_AGE_GROUPS)[number];
 
 export type ProductAudience = "WOMEN" | "MEN" | "KIDS" | "UNISEX";
 
+export const listingVisibilities = ["BOTH", "MARKETPLACE", "STORE"] as const;
+export type ListingVisibility = typeof listingVisibilities[number];
+
 export interface ProductRecord {
+  visibility?: ListingVisibility;
   id: string;
   sellerId: string;
   categoryId: string;
@@ -300,6 +304,7 @@ export interface FulfilmentSubOrderRecord {
 }
 
 export interface CustomerOrderRecord {
+  storeSellerId?: string | null;
   id: string;
   customerId: string;
   customerEmail: string;

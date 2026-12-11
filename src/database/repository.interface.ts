@@ -19,6 +19,7 @@ import {
   PaymentTransactionRecord,
   ProductModerationStatus,
   ProductRecord,
+  ListingVisibility,
   ProductVariantRecord,
   RepricedCart,
   SettlementLedgerRecord,
@@ -35,6 +36,7 @@ export interface MarketplacePolicyConfig {
 }
 
 export interface OrderCreationOptions {
+  storeSellerId?: string;
   idempotencyKey?: string;
   paymentMethod?: string;
 }
@@ -136,7 +138,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   ): Promise<ProductRecord>;
   listTaxProposals(filter?: { status?: TaxVerificationStatus }): Promise<{ product: ProductRecord; seller: SellerProfileRecord }[]>;
   findProductById(id: string): Promise<ProductRecord | null>;
-  findProductBySlug(slug: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null>;
+  findProductBySlug(slug: string, storeSellerId?: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null>;
   findVariantsByProductId(productId: string): Promise<ProductVariantRecord[]>;
   findVariantById(variantId: string): Promise<ProductVariantRecord | null>;
   listApprovedProducts(filter?: {
@@ -150,6 +152,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     maxPrice?: number;
     sortBy?: "price_asc" | "price_desc" | "newest";
     sellerId?: string;
+    storeSellerId?: string;
   }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]>;
   listSellerProducts(sellerId: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }[]>;
   listModerationQueue(): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]>;
@@ -160,10 +163,11 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     reviewerUserId?: string
   ): Promise<void>;
   updateVariantStock(variantId: string, availableStock: number): Promise<void>;
+  updateListingVisibility(productId: string, sellerId: string, visibility: ListingVisibility): Promise<boolean>;
   updateProductActiveStatus(productId: string, isActive: boolean): Promise<void>;
 
   // Cart, Orders, Payments & Fulfilment
-  repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart>;
+  repriceCart(rawItems: { variantId: string; quantity: number }[], storeSellerId?: string): Promise<RepricedCart>;
   createCustomerOrder(
     customerId: string,
     customerEmail: string,
@@ -186,7 +190,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]>;
   findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null>;
   listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & {
-    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string;
+    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null;
   })[]>;
   updateSubOrderStatus(
     subOrderId: string,
@@ -224,6 +228,7 @@ export type MarketplaceRepository = Pick<IMarketplaceRepository, Exclude<keyof I
 };
 
 export type OrderSummary = {
+  storeSellerId: string | null;
   orderNumber: string;
   totalAmount: number;
   packages: { seller: string; status: FulfilmentStatus }[];

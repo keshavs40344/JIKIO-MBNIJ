@@ -62,7 +62,7 @@ async function loadProductReviews(slug) {
   list.replaceChildren();
   message.textContent = 'Loading reviews…';
   try {
-    const response = await fetch(`/api/v1/products/${encodeURIComponent(slug)}/reviews`, {
+    const response = await fetch(storePath(`/api/v1/products/${encodeURIComponent(slug)}/reviews`), {
       headers: state.customerToken ? { Authorization: `Bearer ${state.customerToken}` } : {},
     });
     if (!response.ok) throw new Error('Reviews are unavailable right now.');
@@ -99,7 +99,7 @@ reviewForm.addEventListener('submit', async event => {
   button.disabled = true;
   message.textContent = '';
   try {
-    const response = await fetch(`/api/v1/products/${encodeURIComponent(slug)}/reviews`, {
+    const response = await fetch(storePath(`/api/v1/products/${encodeURIComponent(slug)}/reviews`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.customerToken}` },
       body: JSON.stringify({ rating: Number(fields.get('rating')), title: fields.get('title'), body: fields.get('body') }),

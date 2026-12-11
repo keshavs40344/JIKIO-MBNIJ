@@ -12,6 +12,8 @@ process.env.JIKIO_DEMO_ADMIN_PASSWORD = password;
 process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET = randomBytes(20).toString('hex');
 const repo = new FoundationRepository();
 repo.seedDemoUsers();
+process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
+process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
 const server = createApp({ repo, allowSimulatedCheckout: true }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 let browser;
@@ -47,6 +49,14 @@ try {
     assert.equal(await page.$eval('#catalog-density', select => select.value), 'large');
     await page.select('#catalog-density', 'standard');
   }
+  await visible('#ikio-watch-play');
+  assert.equal(await page.$('#ikio-watch iframe'), null);
+  await page.setRequestInterception(true);
+  page.on('request', request => request.url().startsWith('https://www.youtube-nocookie.com/')
+    ? request.respond({ status: 200, contentType: 'text/html', body: 'Demo video fixture' })
+    : request.continue());
+  await page.click('#ikio-watch-play');
+  assert.equal(await page.$eval('#ikio-watch iframe', frame => new URL(frame.src).hostname), 'www.youtube-nocookie.com');
   await go('/search?q=Katan');
   await visible('#search-products-grid [data-product-id="prod_katan_sari"]');
   await page.click('#search-products-grid .product-card-title a');
@@ -137,13 +147,54 @@ try {
   await go(orderPath);
   await contains('#order-detail-content', 'Track return');
   assert.equal(await page.$('[data-order-return]'), null);
+  await go('/seller/catalogue');
+  await signIn('weaver@banaras.local');
+  await visible('[data-listing="prod_katan_sari"] select');
+  await page.select('[data-listing="prod_katan_sari"] select', 'STORE');
+  await page.click('[data-listing="prod_katan_sari"] button');
+  await contains('[data-listing="prod_katan_sari"] [role=status]', 'Saved');
+  await go(productPath);
+  await visible('#pdp-not-found');
+  await go('/stores/seller_banaras_heritage');
+  await visible('#seller-products-grid [data-product-id="prod_katan_sari"]');
+  await fits();
+  await page.click('#seller-products-grid [data-product-id="prod_katan_sari"] .product-card-title a');
+  await contains('#pdp-title', 'Katan');
+  await page.waitForSelector('#pdp-btn-add-bag:enabled');
+  assert.equal(new URL(page.url()).searchParams.get('store'), 'seller_banaras_heritage');
+  await page.click('#pdp-btn-add-bag');
+  await page.waitForFunction(() => localStorage.getItem('icm_cart:seller_banaras_heritage'));
+  await go(await page.$eval('#header-cart-btn', link => link.pathname + link.search));
+  await contains('#cart-items-container', 'Katan');
+  await go('/cart');
+  assert.equal(await page.$eval('#cart-badge', badge => badge.textContent), '0');
+  await go('/checkout?store=seller_banaras_heritage');
+  await contains('#checkout-availability', 'Demo checkout');
+  for (const [field, value] of Object.entries({name:'Sample Buyer',phone:'1'.repeat(10),address:'Sample Street',city:'Test City',state:'Test State',pincode:'110001'})) {
+    await page.type('#chk-' + field, value);
+  }
+  await page.click('#btn-place-order');
+  await visible('#order-success-screen');
+  const storeOrderPath = await page.$eval('#btn-view-confirmed-order', link => link.pathname);
+  const storedScope = await page.evaluate(async path => {
+    const token = sessionStorage.getItem('icm_patron_token');
+    const response = await fetch('/api/v1/customer/orders/' + path.split('/').at(-1), { headers: { Authorization: 'Bearer ' + token } });
+    return (await response.json()).data.storeSellerId;
+  }, storeOrderPath);
+  assert.equal(storedScope, 'seller_banaras_heritage');
+  await go('/seller/catalogue');
+  await signIn('weaver@banaras.local');
+  await visible('[data-listing="prod_katan_sari"] select');
+  await page.select('[data-listing="prod_katan_sari"] select', 'BOTH');
+  await page.click('[data-listing="prod_katan_sari"] button');
+  await contains('[data-listing="prod_katan_sari"] [role=status]', 'Saved');
   await go(productPath);
   await contains('#pdp-reviews-jump', '4.0 / 5');
   await contains('#pdp-review-list', 'True to the colour');
   await contains('#pdp-review-list', 'Verified demo order');
   await fits();
   assert.deepEqual(errors, []);
-  console.log('Responsive collection controls, search, product detail, wishlist, cart, checkout, seller fulfillment, seller inventory, owner order view, reviews, and return requests passed.');
+  console.log('Responsive collection controls, search, product detail, wishlist, cart, checkout, seller fulfillment, seller inventory, owner order view, reviews, returns, on-demand video and seller-scoped shopping passed.');
 } finally {
   await browser?.close();
   server.close();

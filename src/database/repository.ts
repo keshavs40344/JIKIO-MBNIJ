@@ -28,6 +28,7 @@ import {
   PaymentTransactionRecord,
   ProductModerationStatus,
   ProductRecord,
+  ListingVisibility,
   ProductVariantRecord,
   RepricedCart,
   RepricedCartItem,
@@ -41,6 +42,7 @@ import {
 import { ISessionRepository } from "../auth/session-manager.js";
 import { IAuditRepository } from "../audit/audit-logger.js";
 import crypto from "crypto";
+import type { OrderCreationOptions } from "./repository.interface.js";
 import bcrypt from "bcryptjs";
 
 export interface MarketplacePolicyConfig {
@@ -1077,9 +1079,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return prod ? { ...prod } : null;
   }
 
-  public async findProductBySlug(slug: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
+  public async findProductBySlug(slug: string, storeSellerId?: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
     for (const prod of this.products.values()) {
-      if (prod.slug === slug && this.isProductPublished(prod)) {
+      if (prod.slug === slug && this.isProductPublished(prod, storeSellerId)) {
         const productVariants = this.findVariantsByProductId(prod.id);
         return { product: { ...prod }, variants: productVariants };
       }
@@ -1113,11 +1115,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     maxPrice?: number;
     sortBy?: "price_asc" | "price_desc" | "newest";
     sellerId?: string;
+    storeSellerId?: string;
   }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]> {
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
     for (const prod of this.products.values()) {
-      if (!this.isProductPublished(prod)) continue;
+      if (!this.isProductPublished(prod, filter?.storeSellerId)) continue;
 
       if (filter?.categoryId) {
         let catMatches = prod.categoryId === filter.categoryId;
@@ -1241,17 +1244,28 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   // ------------------- CART REPRICING ENGINE -------------------
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
-    return this.priceCart(rawItems);
+  public async updateListingVisibility(productId: string, sellerId: string, visibility: ListingVisibility) {
+    const product = this.products.get(productId);
+    if (!product || product.sellerId !== sellerId) return false;
+    product.visibility = visibility;
+    product.updatedAt = new Date();
+    return true;
   }
 
-  private isProductPublished(product: ProductRecord): boolean {
-    return product.moderationStatus === ProductModerationStatus.APPROVED && product.isActive &&
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storeSellerId?: string): Promise<RepricedCart> {
+    return this.priceCart(rawItems, storeSellerId);
+  }
+
+  private isProductPublished(product: ProductRecord, storeSellerId?: string): boolean {
+    const inChannel = storeSellerId
+      ? product.sellerId === storeSellerId && product.visibility !== "MARKETPLACE"
+      : product.visibility !== "STORE";
+    return inChannel && product.moderationStatus === ProductModerationStatus.APPROVED && product.isActive &&
       this.sellerProfiles.get(product.sellerId)?.verificationStatus === VerificationStatus.APPROVED &&
       this.categories.get(product.categoryId)?.isActive !== false;
   }
 
-  private priceCart(rawItems: { variantId: string; quantity: number }[]): RepricedCart {
+  private priceCart(rawItems: { variantId: string; quantity: number }[], storeSellerId?: string): RepricedCart {
     const repricedItems: RepricedCartItem[] = [];
     const validationErrors: string[] = [];
     let subtotal = 0;
@@ -1281,7 +1295,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
 
       const product = this.products.get(variant.productId);
-      if (!product || !this.isProductPublished(product)) {
+      if (!product || !this.isProductPublished(product, storeSellerId)) {
         validationErrors.push(`Product '${product?.title || item.variantId}' is currently unavailable.`);
         continue;
       }
@@ -1398,10 +1412,11 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     customerEmail: string,
     rawItems: { variantId: string; quantity: number }[],
     shippingAddress: OrderAddress,
-    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID
+    initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID,
+    options?: OrderCreationOptions
   ): Promise<CustomerOrderRecord> {
     // Reprice against the inventory and approved catalogue.
-    const repriced = this.priceCart(rawItems);
+    const repriced = this.priceCart(rawItems, options?.storeSellerId);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
     }
@@ -1492,6 +1507,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
     const customerOrder: CustomerOrderRecord = {
       id: parentOrderId,
+      storeSellerId: options?.storeSellerId ?? null,
       customerId,
       customerEmail,
       orderNumber,
@@ -1767,6 +1783,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   public listRecentOrderSummaries() {
     return Array.from(this.orders.values()).slice(-100).reverse().map(order => ({
       orderNumber: order.orderNumber,
+      storeSellerId: order.storeSellerId ?? null,
       totalAmount: order.totalAmount,
       packages: order.subOrders.map(sub => ({ seller: sub.sellerStoreName, status: sub.status })),
     }));
@@ -1787,12 +1804,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return sub ? { ...sub } : null;
   }
 
-  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string })[]> {
-    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string })[] = [];
+  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[]> {
+    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[] = [];
     for (const sub of this.subOrders.values()) {
       if (sub.sellerId === sellerId) {
         const order = this.orders.get(sub.parentOrderId);
-        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber });
+        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber, storeSellerId: order?.storeSellerId ?? null });
       }
     }
     return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

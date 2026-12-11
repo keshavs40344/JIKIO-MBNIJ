@@ -393,6 +393,12 @@ model Brand {
   products Product[]
 }
 
+enum ListingVisibility {
+  BOTH
+  MARKETPLACE
+  STORE
+}
+
 model Product {
   id                       String                  @id @default(uuid())
   sellerId                 String
@@ -405,6 +411,7 @@ model Product {
   audience                 String?                 @default("UNISEX")
   title                    String
   slug                     String                  @unique
+  visibility               ListingVisibility       @default(BOTH)
   description              String                  @default("")
   fabricMaterial           String                  @default("Silk")
   occasion                 String                  @default("Festive")
@@ -663,6 +670,7 @@ model CustomerOrder {
   paymentStatus       OrderPaymentStatus @default(PENDING)
   shippingAddressJson Json
   idempotencyKey      String?
+  storeSellerId       String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 

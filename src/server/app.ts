@@ -15,6 +15,7 @@ import { AuditLogger } from "../audit/audit-logger.js";
 import { AuthenticatedUser, DocumentType, UserRole, VerificationStatus } from "../types/auth.js";
 import {
   FulfilmentStatus,
+  listingVisibilities,
   OrderPaymentStatus,
   ProductModerationStatus,
   ProductRecord,
@@ -48,6 +49,17 @@ export interface AppDependencies {
   integrationManager?: IntegrationManager;
   paytmProvider?: PaytmPaymentProvider;
   allowSimulatedCheckout?: boolean;
+}
+
+const storeScope = z.string().regex(/^[a-zA-Z0-9_-]{1,120}$/).optional();
+const listingVisibility = z.strictObject({ visibility: z.enum(listingVisibilities) });
+
+function requestedStore(value: unknown): string | undefined {
+  const scope = storeScope.safeParse(value);
+  if (!scope.success) {
+    throw Object.assign(new Error("Invalid storefront."), { statusCode: 400 });
+  }
+  return scope.data;
 }
 
 const productReview = z.strictObject({
@@ -185,6 +197,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     });
   });
 
+  app.get("/api/v1/editorial/video", (_req, res) => {
+    const id = process.env.IKIO_EDITORIAL_YOUTUBE_ID?.trim();
+    const title = process.env.IKIO_EDITORIAL_VIDEO_TITLE?.trim();
+    const category = process.env.IKIO_EDITORIAL_CATEGORY_ID?.trim();
+    const video = id && /^[A-Za-z0-9_-]{11}$/.test(id) && title && title.length <= 100
+      ? { id, title, category: category && /^[A-Za-z0-9_-]{1,120}$/.test(category) ? category : null }
+      : null;
+    res.json({ success: true, data: video });
+  });
+
   app.get("/api/v1/categories", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const includeInactive = req.query.includeInactive === "true";
@@ -196,7 +218,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   });
 
   function sanitizePublicProduct<T extends { product: any; variants: any[]; sellerStoreName?: string }>(item: T): T {
-    const { costPrice, ...safeProduct } = item.product;
+    const { costPrice, taxSupportingDocKey, brandAuthorizationDocKey, taxClassificationNotes, ...safeProduct } = item.product;
     const safeVariants = (item.variants || []).map((v: any) => {
       const { costPrice: _, ...safeV } = v;
       return safeV;
@@ -260,7 +282,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const products = await repo.listApprovedProducts({ sellerId: seller.id });
+      const products = await repo.listApprovedProducts({ storeSellerId: seller.id });
       res.status(200).json({
         success: true,
         data: {
@@ -282,7 +304,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/products/:slug", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
-      const result = await repo.findProductBySlug(slug);
+      const result = await repo.findProductBySlug(slug, requestedStore(req.query.store));
 
       if (!result) {
         res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
@@ -306,7 +328,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.get("/api/v1/products/:slug/reviews", optionalAuthenticate, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
-    const listing = await repo.findProductBySlug(String(req.params.slug));
+    const listing = await repo.findProductBySlug(String(req.params.slug), requestedStore(req.query.store));
     if (!listing) throw new ResourceNotFoundError("Product not found.");
     const productId = listing.product.id;
     const data = await repo.getPublishedReviews(productId);
@@ -329,7 +351,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       res.status(400).json({ success: false, error: { message: "Choose 1–5 stars, enter a short title, and write 20–800 characters." } });
       return;
     }
-    const listing = await repo.findProductBySlug(String(req.params.slug));
+    const listing = await repo.findProductBySlug(String(req.params.slug), requestedStore(req.query.store));
     if (!listing) throw new ResourceNotFoundError("Product not found.");
     const customerId = req.user!.userId;
     const productId = listing.product.id;
@@ -383,13 +405,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { items } = req.body;
+      const { items, storeSellerId } = req.body ?? {};
       if (!Array.isArray(items)) {
         res.status(400).json({ success: false, error: { message: "Request body must include 'items' array." } });
         return;
       }
 
-      const repriced = await repo.repriceCart(items);
+      const repriced = await repo.repriceCart(items, requestedStore(storeSellerId));
       res.status(200).json({ success: true, data: repriced });
     } catch (err) {
       next(err);
@@ -629,7 +651,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.post("/api/v1/checkout/create-order", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const { items, shippingAddress, paymentMethod } = req.body ?? {};
+      const { items, shippingAddress, paymentMethod, storeSellerId } = req.body ?? {};
       const address = checkoutAddress.safeParse(shippingAddress);
 
       if (!Array.isArray(items) || items.length === 0 || !address.success) {
@@ -659,7 +681,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         items,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO" }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storeSellerId: requestedStore(storeSellerId) }
       );
 
       let paymentDetails: any = null;
@@ -1187,6 +1209,20 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  app.patch("/api/v1/seller/products/:id/visibility", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const input = listingVisibility.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose marketplace, storefront, or both." } });
+      return;
+    }
+    const id = String(req.params.id);
+    if (!await repo.updateListingVisibility(id, req.user!.sellerId!, input.data.visibility)) {
+      throw new ResourceNotFoundError("Listing not found.");
+    }
+    res.json({ success: true, data: input.data });
   });
 
   app.patch("/api/v1/seller/products/:id/status", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {

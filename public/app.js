@@ -16,8 +16,8 @@ const state = {
   activePrice: '',
   activeSort: '',
   searchQuery: '',
-  wishlist: JSON.parse(localStorage.getItem('icm_wishlist') || '[]'),
-  cart: JSON.parse(localStorage.getItem('icm_cart') || '[]'),
+  wishlist: [],
+  cart: [],
   repricedCart: null,
   activePdpProduct: null,
   activePdpVariants: [],
@@ -168,9 +168,44 @@ function navigateTo(url, push = true) {
 // --------------------------------------------------------------------------
 // CLIENT-SIDE ROUTER DISPATCHER
 // --------------------------------------------------------------------------
+function storePath(path, sellerId = state.storeSellerId) {
+  return sellerId ? path + '?store=' + encodeURIComponent(sellerId) : path;
+}
+
+function scopedStorageKey(base, sellerId = state.storeSellerId) {
+  return sellerId ? base + ':' + sellerId : base;
+}
+
+function readShoppingList(base) {
+  try {
+    const value = JSON.parse(localStorage.getItem(scopedStorageKey(base)) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function applyStoreScope(sellerId) {
+  state.storeSellerId = /^[a-zA-Z0-9_-]{1,120}$/.test(sellerId || '') ? sellerId : undefined;
+  state.cart = readShoppingList('icm_cart');
+  state.wishlist = readShoppingList('icm_wishlist');
+  state.repricedCart = null;
+  document.querySelectorAll('a[href="/cart"], a[href="/checkout"], a[href="/wishlist"], a[data-scoped-path]').forEach(link => {
+    link.dataset.scopedPath ||= link.getAttribute('href');
+    link.href = storePath(link.dataset.scopedPath);
+  });
+  updateCartBadge();
+  updateWishlistBadge();
+}
+
 async function handleRoute(pathname, search) {
   state.currentPath = pathname;
   const searchParams = new URLSearchParams(search);
+  const storePage = pathname.match(/^\/stores\/([a-zA-Z0-9_-]+)\/?$/);
+  const oldStorePage = pathname.match(/^\/seller\/([a-zA-Z0-9_-]+)\/?$/);
+  const shoppingPage = ['/cart', '/checkout', '/wishlist'].includes(pathname) || pathname.startsWith('/product/');
+  const sellerId = storePage?.[1] || (oldStorePage && !sellerPortalPages.has(oldStorePage[1]) ? oldStorePage[1] : undefined);
+  applyStoreScope(sellerId || (shoppingPage ? searchParams.get('store') : undefined));
 
   // Hide all page views
   document.querySelectorAll('.page-view, .portal-view').forEach((el) => {
@@ -196,7 +231,9 @@ async function handleRoute(pathname, search) {
   // 1. Homepage: /
   if (pathname === '/' || pathname === '') {
     activateView('view-home');
-    document.title = 'ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture';
+    renderHomepageGuilds();
+    loadEditorialVideo();
+    document.title = 'IKIO — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture';
     await loadCategories();
     await loadAllProducts();
     renderHeaderSubbar();
@@ -210,7 +247,7 @@ async function handleRoute(pathname, search) {
   // 2. Shop Directory: /shop
   if (pathname === '/shop') {
     activateView('view-shop');
-    document.title = 'All Handcrafted Collections — ICM Madhubani';
+    document.title = 'All Handcrafted Collections — IKIO';
     state.activeAudience = searchParams.get('audience') || '';
     state.activeCategory = searchParams.get('category') || '';
     state.activeSubcategory = searchParams.get('subcategory') || '';
@@ -233,7 +270,7 @@ async function handleRoute(pathname, search) {
     state.activeFabric = searchParams.get('fabric') || '';
     state.activePrice = searchParams.get('price') || '';
     state.activeSort = searchParams.get('sort') || '';
-    document.title = "Women's Royal Couture & Handlooms — ICM Madhubani";
+    document.title = "Women's Royal Couture & Handlooms — IKIO";
     renderCatalogPage();
     return;
   }
@@ -248,7 +285,7 @@ async function handleRoute(pathname, search) {
     state.activeFabric = searchParams.get('fabric') || '';
     state.activePrice = searchParams.get('price') || '';
     state.activeSort = searchParams.get('sort') || '';
-    document.title = "Men's Royal Heritage & Tailoring — ICM Madhubani";
+    document.title = "Men's Royal Heritage & Tailoring — IKIO";
     renderCatalogPage();
     return;
   }
@@ -263,7 +300,7 @@ async function handleRoute(pathname, search) {
     state.activeFabric = searchParams.get('fabric') || '';
     state.activePrice = searchParams.get('price') || '';
     state.activeSort = searchParams.get('sort') || '';
-    document.title = "Kids & Heirloom Heritage Wear — ICM Madhubani";
+    document.title = "Kids & Heirloom Heritage Wear — IKIO";
     renderCatalogPage();
     return;
   }
@@ -271,7 +308,7 @@ async function handleRoute(pathname, search) {
   // Virtual Atelier Route: /atelier
   if (pathname === '/atelier') {
     activateView('view-home');
-    document.title = 'Virtual Bespoke Atelier — ICM Madhubani';
+    document.title = 'Virtual Bespoke Atelier — IKIO';
     await loadCategories();
     await loadAllProducts();
     initCampaignCarousel();
@@ -296,7 +333,7 @@ async function handleRoute(pathname, search) {
     state.activeSort = searchParams.get('sort') || '';
     const cat = state.categories.find((c) => c.id === state.activeCategory || c.slug === state.activeCategory);
     const catName = cat ? cat.name : 'Artisanal Category';
-    document.title = `${catName} — ICM Madhubani`;
+    document.title = `${catName} — IKIO`;
     renderCatalogPage();
     return;
   }
@@ -307,7 +344,7 @@ async function handleRoute(pathname, search) {
     activateView('view-shop');
     state.activeCategory = '';
     state.activeOccasion = slug.charAt(0).toUpperCase() + slug.slice(1);
-    document.title = `${state.activeOccasion} Royal Edit — ICM Madhubani`;
+    document.title = `${state.activeOccasion} Royal Edit — IKIO`;
     renderCatalogPage();
     return;
   }
@@ -315,7 +352,7 @@ async function handleRoute(pathname, search) {
   // 5. Brands & Guilds Directory: /brands
   if (pathname === '/brands') {
     activateView('view-brands');
-    document.title = 'Curated Master Artisan Guilds — ICM Madhubani';
+    document.title = 'Curated Master Artisan Guilds — IKIO';
     renderBrandsDirectoryPage();
     return;
   }
@@ -326,7 +363,7 @@ async function handleRoute(pathname, search) {
     // Check if it's a seller internal workspace route
     if (sellerPortalPages.has(slug)) {
       activateView('view-seller');
-      document.title = 'Artisan & Seller Partner Portal — ICM Madhubani';
+      document.title = 'Artisan & Seller Partner Portal — IKIO';
       if (noticeEl) {
         noticeEl.style.display = 'flex';
         document.getElementById('portal-notice-text').textContent = 'Artisan & Seller Partner Workspace Active • Authenticated Portal';
@@ -343,6 +380,12 @@ async function handleRoute(pathname, search) {
     return;
   }
 
+  if (storePage) {
+    activateView('view-seller-store');
+    renderSellerStorefrontPage(storePage[1]);
+    return;
+  }
+
   // 7. Dedicated Product Detail Page: /product/:slug
   if (pathname.startsWith('/product/')) {
     const slug = pathname.replace('/product/', '').replace(/\/$/, '');
@@ -356,7 +399,7 @@ async function handleRoute(pathname, search) {
     activateView('view-search');
     const q = searchParams.get('q') || '';
     state.searchQuery = q;
-    document.title = q ? `Search: "${q}" — ICM Madhubani` : 'Search Handcrafted Archives — ICM Madhubani';
+    document.title = q ? `Search: "${q}" — IKIO` : 'Search Handcrafted Archives — IKIO';
     renderSearchPage(q);
     return;
   }
@@ -364,7 +407,7 @@ async function handleRoute(pathname, search) {
   // 9. Wishlist: /wishlist
   if (pathname === '/wishlist') {
     activateView('view-wishlist');
-    document.title = 'Your Saved Wishlist — ICM Madhubani';
+    document.title = 'Your Saved Wishlist — IKIO';
     renderWishlistPage();
     return;
   }
@@ -372,7 +415,7 @@ async function handleRoute(pathname, search) {
   // 10. Shopping Bag: /cart
   if (pathname === '/cart') {
     activateView('view-cart');
-    document.title = 'Your Shopping Bag — ICM Madhubani';
+    document.title = 'Your Shopping Bag — IKIO';
     renderCartPage();
     return;
   }
@@ -380,7 +423,7 @@ async function handleRoute(pathname, search) {
   // 11. Checkout: /checkout
   if (pathname === '/checkout') {
     activateView('view-checkout');
-    document.title = 'Secure Patron Checkout — ICM Madhubani';
+    document.title = 'Secure Patron Checkout — IKIO';
     renderCheckoutPage();
     return;
   }
@@ -388,7 +431,7 @@ async function handleRoute(pathname, search) {
   // 12. Account Overview: /account
   if (pathname === '/account') {
     activateView('view-account');
-    document.title = 'Patron Atelier Dashboard — ICM Madhubani';
+    document.title = 'Patron Atelier Dashboard — IKIO';
     renderAccountOverview();
     return;
   }
@@ -396,7 +439,7 @@ async function handleRoute(pathname, search) {
   // 13. Account Orders: /account/orders
   if (pathname === '/account/orders') {
     activateView('view-account-orders');
-    document.title = 'Order History & Tracking — ICM Madhubani';
+    document.title = 'Order History & Tracking — IKIO';
     renderAccountOrders();
     return;
   }
@@ -405,7 +448,7 @@ async function handleRoute(pathname, search) {
   if (pathname.startsWith('/account/orders/')) {
     const orderId = pathname.replace('/account/orders/', '').replace(/\/$/, '');
     activateView('view-account-order-detail');
-    document.title = `Order ${orderId} — ICM Madhubani`;
+    document.title = `Order ${orderId} — IKIO`;
     renderAccountOrderDetail(orderId);
     return;
   }
@@ -413,7 +456,7 @@ async function handleRoute(pathname, search) {
   // 15. Account Returns: /account/returns
   if (pathname === '/account/returns') {
     activateView('view-account-returns');
-    document.title = 'Your returns — ICM Madhubani';
+    document.title = 'Your returns — IKIO';
     loadOrderReturns('customer');
     return;
   }
@@ -421,7 +464,7 @@ async function handleRoute(pathname, search) {
   // 16. Admin Console: /admin & /admin/:sub
   if (pathname.startsWith('/admin')) {
     activateView('view-admin');
-    document.title = 'Platform Owner Governance Console — ICM Madhubani';
+    document.title = 'Platform Owner Governance Console — IKIO';
     if (noticeEl) {
       noticeEl.style.display = 'flex';
       document.getElementById('portal-notice-text').textContent = 'Platform Owner Governance Console • Multi-Factor Authenticated';
@@ -433,7 +476,7 @@ async function handleRoute(pathname, search) {
 
   // Fallback 404: Redirect to shop
   activateView('view-shop');
-  document.title = 'All Handcrafted Collections — ICM Madhubani';
+  document.title = 'All Handcrafted Collections — IKIO';
   renderCatalogPage();
 }
 
@@ -486,7 +529,7 @@ function showPortalSignIn(portal) {
   form.reset();
   form.dataset.portal = portal;
   const label = { customer: 'Customer', seller: 'Seller', admin: 'Admin' }[portal];
-  document.title = `${label} sign in — ICM Madhubani`;
+  document.title = `${label} sign in — IKIO`;
   document.getElementById('sign-in-title').textContent = `${label} sign in`;
   document.getElementById('sign-in-status').textContent = '';
   document.getElementById('sign-in-mfa').hidden = portal !== 'admin';
@@ -527,7 +570,12 @@ async function submitPortalSignIn(event) {
       throw new Error('Use the seller workspace to sign in to your seller account.');
     }
     state[`${portal}Token`] = accessToken;
-    if (portal === 'seller') state.sellerRole = user.role;
+    if (portal === 'seller') {
+      state.sellerRole = user.role;
+      const storeLink = document.getElementById('seller-visit-store');
+      storeLink.hidden = user.role !== 'APPROVED_SELLER' || !user.sellerId;
+      if (!storeLink.hidden) storeLink.href = '/stores/' + encodeURIComponent(user.sellerId);
+    }
     if (portal === 'customer') {
       state.customerEmail = user.email;
       sessionStorage.setItem('icm_patron_token', accessToken);
@@ -672,7 +720,7 @@ function renderMobileQuickCategories() {
     html += `<a href="/category/${cat.id}" class="quick-cat-chip ${isCatActive ? 'active' : ''}">${shortName} (${count})</a>`;
   }
 
-  html += `<a href="/brands" class="quick-cat-chip chip-guild">Guilds (3)</a>`;
+  html += `<a href="/brands" class="quick-cat-chip chip-guild">Stores</a>`;
 
   container.innerHTML = html;
 }
@@ -710,29 +758,7 @@ function renderCategoryPillars() {
     .join('');
 }
 
-const guildMetadata = {
-  seller_mithila_guild: {
-    location: 'Jitwarpur, Madhubani, Bihar',
-    specialty: 'Handpainted Tussar Silks & Freehand Kohbar Art',
-    artisanFocus: 'Generational Mithila Women Collective',
-    productsCount: 2,
-    image: '/assets/campaigns/campaign-sarees.jpg',
-  },
-  seller_banaras_heritage: {
-    location: 'Chowk, Varanasi, Uttar Pradesh',
-    specialty: 'Katan Silk Handloom Sarees & Chanderi Zari',
-    artisanFocus: 'Master Pit-Loom Weaver Guild',
-    productsCount: 2,
-    image: '/assets/campaigns/campaign-womens-couture.jpg',
-  },
-  seller_jaipur_royal: {
-    location: 'Johari Bazaar, Jaipur, Rajasthan',
-    specialty: 'Royal Bandhgalas, Bridal Lehengas & Zardozi Mojaris',
-    artisanFocus: 'Imperial Bespoke Atelier',
-    productsCount: 3,
-    image: '/assets/campaigns/campaign-menswear.jpg',
-  },
-};
+
 
 // --------------------------------------------------------------------------
 // EDITORIAL FASHION CAMPAIGN HERO CAROUSEL ENGINE (PHASE 1.2)
@@ -1172,36 +1198,17 @@ async function renderHomepageGuilds() {
     const json = await res.json();
     if (json.success && json.data.length) {
       container.innerHTML = json.data
+        .slice(0, 6)
         .map((seller) => {
-          const meta = guildMetadata[seller.id] || {
-            location: 'India Heritage Cluster',
-            specialty: 'Artisanal Handloom Craft',
-            artisanFocus: 'Master Artisan Collective',
-            productsCount: 2,
-            image: '/assets/campaigns/campaign-craft-storytelling.jpg',
-          };
           return `
-            <div class="guild-card">
-              <div class="guild-card-img-wrap">
-                <img src="${meta.image}" alt="${seller.storeName}" loading="lazy">
-                <span class="guild-location-tag">📍 ${meta.location}</span>
-              </div>
-              <div class="guild-card-body">
-                <div class="guild-header-row">
-                  <h3 class="guild-name">${seller.storeName}</h3>
-                  <span class="guild-status-tag">Curated Guild</span>
-                </div>
-                <p class="guild-specialty"><strong>Specialty:</strong> ${meta.specialty}</p>
-                <div class="guild-meta-stats">
-                  <span class="guild-stat-item">🎨 ${meta.artisanFocus}</span>
-                  <span class="guild-stat-item">📦 ${meta.productsCount} Active Creations</span>
-                </div>
-                <a href="/seller/${seller.id}" class="btn btn-outline-gold btn-sm w-100">Browse Guild Atelier →</a>
-              </div>
-            </div>
+            <article class="store-directory-card">
+              <h3>${escapeHtml(seller.storeName)}</h3>
+              <a href="/stores/${encodeURIComponent(seller.id)}">Visit store</a>
+            </article>
           `;
         })
         .join('');
+      document.getElementById('ikio-stores-home').hidden = false;
     }
   } catch (err) {
     console.error('Error loading guilds:', err);
@@ -1503,6 +1510,7 @@ function clearAllFilters() {
 }
 
 function renderProductCardHtml(item) {
+  const productPath = storePath('/product/' + encodeURIComponent(item.product.slug));
   const prod = item.product;
   const primaryVariant = item.variants[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
@@ -1531,33 +1539,32 @@ function renderProductCardHtml(item) {
   return `
     <div class="product-card" data-product-id="${prod.id}">
       <div class="product-card__image product-card-img-wrap product-card-media">
-        <a href="/product/${prod.slug}" class="product-card-link-overlay" aria-label="${prod.title}">
-          <img src="${mainImage}" alt="${prod.title}" class="product-card-img-primary" loading="lazy">
-          ${secondaryImage ? `<img src="${secondaryImage}" alt="${prod.title} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
+        <a href="${escapeHtml(productPath)}" class="product-card-link-overlay" aria-label="${escapeHtml(prod.title)}">
+          <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" class="product-card-img-primary" loading="lazy">
+          ${secondaryImage ? `<img src="${escapeHtml(secondaryImage)}" alt="${escapeHtml(prod.title)} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
         </a>
-        <span class="card-badge-top-left">${prod.fabricMaterial || 'Handloom'}</span>
+        <span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial || '')}</span>
         <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
-        <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${prod.title}">
+        ${state.storeSellerId ? '' : `<button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${escapeHtml(prod.title)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
-        </button>
+        </button>`}
       </div>
       <div class="product-card-body">
         <div class="product-card-meta-row">
-          <span class="product-card-seller">by ${item.sellerStoreName}</span>
+          <span class="product-card-seller">${escapeHtml(item.sellerStoreName)}</span>
           ${colorSwatchesHtml}
         </div>
-        <h3 class="product-card-title"><a href="/product/${prod.slug}">${prod.title}</a></h3>
+        <h3 class="product-card-title"><a href="${escapeHtml(productPath)}">${escapeHtml(prod.title)}</a></h3>
         <div class="product-card-pricing">
           <span class="card-price">${formatPrice(primaryVariant.price)}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="card-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
           ${discountPct > 0 ? `<span class="card-discount">${discountPct}% OFF</span>` : ''}
         </div>
         <div class="product-card-actions">
-          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${prod.title} to Shopping Bag">
+          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${escapeHtml(prod.title)} to Shopping Bag">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
             <span>Add to Bag</span>
           </button>
@@ -1571,26 +1578,29 @@ function renderProductCardHtml(item) {
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
 async function renderProductDetailPage(slug) {
+  const storeSellerId = state.storeSellerId;
+  const path = state.currentPath;
   resetProductReviews();
   const mainContent = document.getElementById('pdp-main-content');
   const notFoundState = document.getElementById('pdp-not-found');
   const relatedSection = document.getElementById('pdp-related-section');
 
   try {
-    const res = await fetch(`/api/v1/products/${slug}`);
+    const res = await fetch(storePath(`/api/v1/products/${encodeURIComponent(slug)}`));
     const json = await res.json();
+    if (state.currentPath !== path || state.storeSellerId !== storeSellerId) return;
 
     if (!json.success || !json.data) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
       if (notFoundState) notFoundState.style.display = 'block';
-      document.title = 'Garment Not Found — ICM Madhubani';
+      document.title = 'Garment Not Found — IKIO';
       return;
     }
 
     if (notFoundState) notFoundState.style.display = 'none';
     if (mainContent) mainContent.style.display = 'grid';
-    if (relatedSection) relatedSection.style.display = 'block';
+    if (relatedSection) relatedSection.style.display = state.storeSellerId ? 'none' : 'block';
 
     const item = json.data;
     const prod = item.product;
@@ -1603,7 +1613,7 @@ async function renderProductDetailPage(slug) {
     // Track in recently viewed
     trackRecentlyViewed(prod.id);
 
-    document.title = `${prod.title} — ICM Madhubani Handcrafted Luxury`;
+    document.title = prod.title + " | IKIO";
 
     // Hierarchical Breadcrumbs
     const breadcrumbsNav = document.getElementById('pdp-breadcrumbs');
@@ -1617,7 +1627,7 @@ async function renderProductDetailPage(slug) {
           bHtml += ` <span>/</span> <a href="/category/${cat.slug}/${sub.slug}">${sub.name}</a>`;
         }
       }
-      bHtml += ` <span>/</span> <span class="current">${prod.title}</span>`;
+      bHtml += ` <span>/</span> <span class="current">${escapeHtml(prod.title)}</span>`;
       breadcrumbsNav.innerHTML = bHtml;
     }
 
@@ -1633,7 +1643,7 @@ async function renderProductDetailPage(slug) {
         .map(
           (img, idx) => `
         <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" onclick="switchPdpImage('${img}', this)">
-          <img src="${img}" alt="${prod.title} thumbnail">
+          <img src="${img}" alt="${escapeHtml(prod.title)} thumbnail">
         </div>
       `
         )
@@ -1645,8 +1655,8 @@ async function renderProductDetailPage(slug) {
     const sellerLink = document.getElementById('pdp-seller-link');
     if (sellerLink) {
       sellerLink.textContent = item.sellerStoreName || 'Master Guild';
-      sellerLink.href = `/seller/${prod.sellerId}`;
-      sellerLink.title = 'Visit verified artisan workshop';
+      sellerLink.href = `/stores/${encodeURIComponent(prod.sellerId)}`;
+      sellerLink.title = 'Visit seller store';
     }
     document.getElementById('pdp-title').textContent = prod.title;
     document.getElementById('pdp-desc').textContent = prod.description;
@@ -1666,6 +1676,7 @@ async function renderProductDetailPage(slug) {
     renderPdpRelatedProducts(prod.categoryId, prod.id);
     loadProductReviews(slug);
   } catch (err) {
+    if (state.currentPath !== path || state.storeSellerId !== storeSellerId) return;
     console.error('Error loading product detail:', err);
     if (mainContent) mainContent.style.display = 'none';
     if (notFoundState) notFoundState.style.display = 'block';
@@ -1768,14 +1779,14 @@ function renderPdpVariants() {
   const buyBtn = document.getElementById('pdp-btn-buy-now');
 
   if (current.availableStock > 3) {
-    if (stockEl) stockEl.textContent = `In Stock (${current.availableStock} pieces available in atelier)`;
+    if (stockEl) stockEl.textContent = `In stock`;
     if (indicator) {
       indicator.className = 'stock-indicator green';
     }
     if (addBtn) addBtn.disabled = false;
     if (buyBtn) buyBtn.disabled = false;
   } else if (current.availableStock > 0) {
-    if (stockEl) stockEl.textContent = `Artisanal Scarcity — Only ${current.availableStock} pieces remaining`;
+    if (stockEl) stockEl.textContent = `${current.availableStock} in stock`;
     if (indicator) {
       indicator.className = 'stock-indicator orange';
     }
@@ -1833,7 +1844,7 @@ async function handlePdpAddToBag() {
 async function handlePdpBuyNow() {
   if (!state.selectedVariant) return;
   await addVariantToCart(state.selectedVariant.id, state.pdpQuantity);
-  navigateTo('/checkout');
+  navigateTo(storePath('/checkout'));
 }
 
 function updatePdpWishlistState() {
@@ -1883,15 +1894,15 @@ async function renderBrandsDirectoryPage() {
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>
             </div>
             <div>
-              <h3 class="guild-name">${seller.storeName}</h3>
-              <span class="guild-provenance-tag">Curated Master Guild</span>
+              <h3 class="guild-name">${escapeHtml(seller.storeName)}</h3>
+              <span class="guild-provenance-tag">Approved seller</span>
             </div>
           </div>
           <p class="guild-desc">
-            Authentic generational handloom collective. Operating with pure silk yarns, authentic zari filaments, and regional handloom craft heritage.
+            Browse products available from this seller.
           </p>
           <div style="margin-top: auto;">
-            <a href="/seller/${seller.id}" class="btn btn-gold btn-sm w-100">View Workshop Collections →</a>
+            <a href="/stores/${encodeURIComponent(seller.id)}" class="btn btn-gold btn-sm w-100">View Workshop Collections →</a>
           </div>
         </div>
       `
@@ -1911,36 +1922,36 @@ async function renderSellerStorefrontPage(sellerId) {
   const nameEl = document.getElementById('seller-profile-name');
   const crumbEl = document.getElementById('seller-crumb-name');
 
+  const isCurrent = () => state.storeSellerId === sellerId &&
+    (state.currentPath.startsWith('/stores/') || state.currentPath.startsWith('/seller/'));
+  const bioEl = document.getElementById('seller-profile-bio');
+  const bag = document.getElementById('seller-store-bag');
+  const badge = document.getElementById('seller-store-badge');
+  nameEl.textContent = 'Loading store…';
+  crumbEl.textContent = 'Store';
+  bioEl.textContent = '';
+  badge.hidden = true;
+  bag.hidden = true;
+  container.replaceChildren();
+
   try {
-    const res = await fetch(`/api/v1/sellers/${sellerId}`);
-    const json = await res.json();
-
-    if (!json.success || !json.data) {
-      if (nameEl) nameEl.textContent = 'Artisan Guild Not Found';
-      if (container) container.innerHTML = '<p class="text-center">Artisan collective not found.</p>';
-      return;
-    }
-
-    const { seller, products } = json.data;
-    if (nameEl) nameEl.textContent = seller.storeName;
-    if (crumbEl) crumbEl.textContent = seller.storeName;
-    const bioEl = document.getElementById('seller-profile-bio');
-    if (bioEl) {
-      bioEl.textContent = seller.registeredAddress
-        ? `📍 Registered Atelier: ${seller.registeredAddress} • Generational handloom workshop partnering with direct 88% collective compensation.`
-        : 'Preserving generational craft heritage with authentic handloom and bespoke apparel.';
-    }
-    document.title = `${seller.storeName} — Handloom Atelier | ICM Madhubani`;
-
-    if (container) {
-      if (products.length === 0) {
-        container.innerHTML = '<p class="text-center" style="grid-column: 1/-1;">No active garments currently listed for this atelier.</p>';
-      } else {
-        container.innerHTML = products.map((item) => renderProductCardHtml(item)).join('');
-      }
-    }
-  } catch (err) {
-    console.error('Error loading seller storefront:', err);
+    const res = await fetch('/api/v1/sellers/' + encodeURIComponent(sellerId));
+    if (!res.ok) throw Error(res.status === 404 ? 'Store not found' : 'Store unavailable');
+    const { data: { seller, products } } = await res.json();
+    if (!isCurrent()) return;
+    nameEl.textContent = seller.storeName;
+    crumbEl.textContent = seller.storeName;
+    badge.hidden = false;
+    bag.href = storePath('/cart', sellerId);
+    bag.hidden = false;
+    bioEl.textContent = 'This store has its own shopping bag and checkout.';
+    document.title = seller.storeName + ' | IKIO';
+    container.innerHTML = products.map(renderProductCardHtml).join('') ||
+      '<p class="store-empty">No products are available in this store.</p>';
+  } catch (error) {
+    if (!isCurrent()) return;
+    nameEl.textContent = error.message;
+    bioEl.textContent = 'Return to Shop by store to browse another seller.';
   }
 }
 
@@ -2002,12 +2013,27 @@ function handleHeaderSearch(e) {
 // --------------------------------------------------------------------------
 // PAGE 7: WISHLIST PAGE (/wishlist)
 // --------------------------------------------------------------------------
-function renderWishlistPage() {
+async function renderWishlistPage() {
   const container = document.getElementById('wishlist-products-grid');
   const emptyState = document.getElementById('wishlist-empty-state');
   const countBadge = document.getElementById('wishlist-page-count');
 
-  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id));
+  const sellerId = state.storeSellerId;
+  let products = state.products;
+  if (sellerId) {
+    try {
+      const response = await fetch('/api/v1/sellers/' + encodeURIComponent(sellerId));
+      if (!response.ok) throw Error('Store unavailable');
+      products = (await response.json()).data.products;
+    } catch {
+      if (state.currentPath === '/wishlist' && state.storeSellerId === sellerId) {
+        container.textContent = 'This store’s saved items are unavailable. Try again.';
+      }
+      return;
+    }
+  }
+  if (state.currentPath !== '/wishlist' || state.storeSellerId !== sellerId) return;
+  const savedProducts = products.filter((p) => state.wishlist.includes(p.product.id));
 
   if (countBadge) {
     countBadge.textContent = `${savedProducts.length} Saved Creation${savedProducts.length === 1 ? '' : 's'}`;
@@ -2035,7 +2061,7 @@ function toggleWishlistItem(productId) {
     showToast('Saved item to your wishlist');
     isAdded = true;
   }
-  localStorage.setItem('icm_wishlist', JSON.stringify(state.wishlist));
+  localStorage.setItem(scopedStorageKey('icm_wishlist'), JSON.stringify(state.wishlist));
   updateWishlistBadge();
 
   // Instant UI feedback on matching buttons across the page
@@ -2073,6 +2099,8 @@ function updateWishlistBadge() {
 // PAGE 8: SHOPPING BAG / CART (/cart)
 // --------------------------------------------------------------------------
 async function renderCartPage() {
+  const sellerId = state.storeSellerId;
+  const cart = state.cart;
   const container = document.getElementById('cart-items-container');
   const emptyState = document.getElementById('cart-empty-state');
   const contentGrid = document.getElementById('cart-content-grid');
@@ -2088,6 +2116,7 @@ async function renderCartPage() {
 
   // Request Authoritative Repricing from Backend
   const repriceData = await repriceCartOnBackend();
+  if (state.currentPath !== "/cart" || state.storeSellerId !== sellerId || state.cart !== cart) return;
 
   if (!repriceData || !repriceData.items) {
     if (container) container.innerHTML = '<p>Error loading cart details.</p>';
@@ -2101,12 +2130,12 @@ async function renderCartPage() {
         (item) => `
       <div class="cart-item-row">
         <div class="cart-item-thumb">
-          <img src="${item.imageUrl || item.productImage || '/assets/campaigns/campaign-sarees.jpg'}" alt="${item.productTitle}">
+          <img src="${item.imageUrl || item.productImage || '/assets/campaigns/campaign-sarees.jpg'}" alt="${escapeHtml(item.productTitle)}">
         </div>
         <div class="cart-item-info">
-          <h4 class="cart-item-title">${item.productTitle}</h4>
-          <span class="cart-item-meta">Size: ${item.sizeName} • Color: ${item.colorName}</span>
-          <span class="cart-item-meta">SKU: ${item.sku}</span>
+          <h4 class="cart-item-title">${escapeHtml(item.productTitle)}</h4>
+          <span class="cart-item-meta">Size: ${escapeHtml(item.sizeName)} • Color: ${escapeHtml(item.colorName)}</span>
+          <span class="cart-item-meta">SKU: ${escapeHtml(item.sku)}</span>
           <div class="cart-item-actions">
             <div class="pdp-quantity-stepper">
               <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity - 1})">−</button>
@@ -2121,6 +2150,17 @@ async function renderCartPage() {
     `
       )
       .join('');
+    const available = new Set(repriceData.items.map(item => item.variantId));
+    for (const item of cart.filter(row => !available.has(row.variantId))) {
+      const row = document.createElement('p');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-outline-dark btn-sm';
+      remove.textContent = 'Remove item';
+      remove.addEventListener('click', () => removeCartItem(item.variantId));
+      row.append('An item is no longer available in this bag. ', remove);
+      container.append(row);
+    }
   }
 
   // Render Summary
@@ -2156,7 +2196,7 @@ async function repriceCartOnBackend() {
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: state.cart }),
+      body: JSON.stringify({ items: state.cart, storeSellerId: state.storeSellerId }),
     });
     const json = await res.json();
     if (json.success) {
@@ -2176,7 +2216,7 @@ async function addVariantToCart(variantId, qty = 1) {
   } else {
     state.cart.push({ variantId, quantity: qty });
   }
-  localStorage.setItem('icm_cart', JSON.stringify(state.cart));
+  localStorage.setItem(scopedStorageKey('icm_cart'), JSON.stringify(state.cart));
   updateCartBadge();
   await repriceCartOnBackend();
 }
@@ -2194,7 +2234,7 @@ async function updateCartItemQty(variantId, newQty) {
   const item = state.cart.find((i) => i.variantId === variantId);
   if (item) {
     item.quantity = newQty;
-    localStorage.setItem('icm_cart', JSON.stringify(state.cart));
+    localStorage.setItem(scopedStorageKey('icm_cart'), JSON.stringify(state.cart));
     updateCartBadge();
     renderCartPage();
   }
@@ -2202,7 +2242,7 @@ async function updateCartItemQty(variantId, newQty) {
 
 function removeCartItem(variantId) {
   state.cart = state.cart.filter((i) => i.variantId !== variantId);
-  localStorage.setItem('icm_cart', JSON.stringify(state.cart));
+  localStorage.setItem(scopedStorageKey('icm_cart'), JSON.stringify(state.cart));
   updateCartBadge();
   renderCartPage();
 }
@@ -2227,7 +2267,7 @@ async function renderCheckoutPage() {
   if (mainGrid) mainGrid.style.display = 'grid';
 
   if (state.cart.length === 0) {
-    navigateTo('/cart');
+    navigateTo(storePath('/cart'));
     return;
   }
 
@@ -2292,6 +2332,7 @@ async function submitPatronOrder(e) {
   const payload = {
     items: state.cart,
     paymentMethod: 'DEMO',
+    storeSellerId: state.storeSellerId,
     shippingAddress: {
       recipientName: name,
       street: address,
@@ -2303,6 +2344,7 @@ async function submitPatronOrder(e) {
     },
   };
 
+  const submittedStore = state.storeSellerId;
   try {
     const res = await fetch('/api/v1/checkout/create-order', {
       method: 'POST',
@@ -2315,9 +2357,9 @@ async function submitPatronOrder(e) {
 
     const json = await res.json();
     if (json.success && json.data) {
-      // Clear cart
+      localStorage.setItem(scopedStorageKey('icm_cart', submittedStore), '[]');
+      if (state.currentPath !== '/checkout' || state.storeSellerId !== submittedStore) return;
       state.cart = [];
-      localStorage.setItem('icm_cart', '[]');
       updateCartBadge();
 
       // Show success screen
@@ -2443,6 +2485,7 @@ async function renderAccountOrderDetail(orderId) {
         <div>
           <h2 style="font-family: var(--font-heading); margin: 0 0 4px; color: var(--color-warm-white);">Order ${escapeHtml(order.orderNumber)}</h2>
           <span style="font-size: 0.8rem; color: var(--color-stone-muted);">Placed on ${new Date(order.createdAt).toLocaleString()}</span>
+          <p>${order.storeSellerId ? 'Seller storefront' : 'IKIO marketplace'}</p>
         </div>
         <span class="status-pill ${order.paymentStatus === 'PAID' ? 'paid' : 'pending'}">${order.paymentStatus}</span>
       </div>
@@ -2578,7 +2621,7 @@ async function loadSellerOrders() {
         ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
         <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
       </form>` : '—';
-      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}</td>
+      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
         <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
         <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
         ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
@@ -2623,8 +2666,31 @@ async function loadSellerListings() {
     renderSellerCatalog(json.data);
     renderSellerInventory(json.data);
   } catch (error) {
-    document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
+    document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
     document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+async function saveListingVisibility(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('button');
+  const message = form.querySelector('[role="status"]');
+  submit.disabled = true;
+  message.textContent = '';
+  try {
+    const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(form.dataset.listing) + '/visibility', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+      body: JSON.stringify({ visibility: form.elements.visibility.value }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error?.message || 'Could not save visibility.');
+    message.textContent = 'Saved. Approval and publishing status still apply.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    submit.disabled = false;
   }
 }
 
@@ -2644,6 +2710,16 @@ function renderSellerCatalog(products) {
         <td>${escapeHtml(p.product.fabricMaterial)}</td>
         <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
         <td>${p.product.isActive ? 'Active' : 'Unpublished'}</td>
+        <td>
+          <form class="listing-channel" data-listing="${escapeHtml(p.product.id)}" onsubmit="saveListingVisibility(event)">
+            <select name="visibility" aria-label="Visibility for ${escapeHtml(p.product.title)}">
+              ${[['BOTH','Marketplace and store'],['MARKETPLACE','Marketplace only'],['STORE','My store only']]
+                .map(([key,label]) => `<option value="${key}" ${key === (p.product.visibility || 'BOTH') ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+            <button type="submit" class="btn btn-outline-dark btn-sm">Save</button>
+            <p role="status"></p>
+          </form>
+        </td>
         <td>
           <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
             ${p.product.isActive ? 'Unpublish' : 'Publish'}
@@ -4205,14 +4281,14 @@ async function openQuickView(productId) {
     <div class="quick-view-grid">
       <div class="quick-view-media-wrap">
         <div class="quick-view-media" id="quick-view-stage" onclick="toggleQuickViewZoom(this)">
-          <img src="${mainImage}" alt="${prod.title}" id="quick-view-main-img">
+          <img src="${mainImage}" alt="${escapeHtml(prod.title)}" id="quick-view-main-img">
           <span class="quick-view-zoom-hint">Click to Zoom 2×</span>
         </div>
         ${images.length > 1 ? `
           <div class="quick-view-thumbs-strip">
             ${images.map((img, idx) => `
               <div class="quick-view-thumb ${idx === 0 ? 'active' : ''}" onclick="switchQuickViewImg('${img}', this)">
-                <img src="${img}" alt="${prod.title} thumbnail ${idx + 1}">
+                <img src="${img}" alt="${escapeHtml(prod.title)} thumbnail ${idx + 1}">
               </div>
             `).join('')}
           </div>
@@ -4220,7 +4296,7 @@ async function openQuickView(productId) {
       </div>
       <div class="quick-view-details">
         <span class="quick-view-seller">By ${item.sellerStoreName || 'Master Guild'} • Verified Atelier</span>
-        <h2 class="quick-view-title" id="quick-view-title">${prod.title}</h2>
+        <h2 class="quick-view-title" id="quick-view-title">${escapeHtml(prod.title)}</h2>
         <div class="quick-view-price-row">
           <span class="quick-view-price">${formatPrice(primaryVariant.price)}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="quick-view-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
@@ -4236,7 +4312,7 @@ async function openQuickView(productId) {
           <li><strong>Occasion & Fit:</strong> ${prod.occasion || 'Festive'} • ${prod.fit || 'Tailored'}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="/product/${prod.slug}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="${escapeHtml(storePath("/product/" + encodeURIComponent(prod.slug)))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
             View Full Product Details →
           </a>
           <button type="button" class="btn btn-outline-dark btn-block" onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">

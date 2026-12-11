@@ -33,6 +33,7 @@ import {
   ProductAudience,
   ProductModerationStatus,
   ProductRecord,
+  ListingVisibility,
   ProductVariantRecord,
   RepricedCart,
   SettlementLedgerRecord,
@@ -397,6 +398,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       audience: (row.audience as ProductAudience) ?? undefined,
       title: row.title,
       slug: row.slug,
+      visibility: row.visibility ?? "BOTH",
       description: row.description,
       fabricMaterial: row.fabricMaterial,
       occasion: row.occasion,
@@ -494,6 +496,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       customerId: row.customerId,
       customerEmail: row.customerEmail,
       orderNumber: row.orderNumber,
+      storeSellerId: row.storeSellerId ?? null,
       totalAmount: toNum(row.totalAmount),
       taxAmount: toNum(row.taxAmount),
       shippingFee: toNum(row.shippingFee),
@@ -1502,10 +1505,10 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   }
 
   public async findProductBySlug(
-    slug: string
+    slug: string, storeSellerId?: string
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
     const row = await this.prisma.product.findFirst({
-      where: { slug, ...this.publishedProductFilter() },
+      where: { slug, ...this.publishedProductFilter(storeSellerId) },
       include: {
         taxConfigs: { where: { isCurrent: true } },
         variants: { include: { inventory: true } },
@@ -1534,8 +1537,10 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapVariant(row) : null;
   }
 
-  private publishedProductFilter() {
+  private publishedProductFilter(storeSellerId?: string) {
     return {
+      ...(storeSellerId ? { sellerId: storeSellerId } : {}),
+      visibility: { not: storeSellerId ? "MARKETPLACE" : "STORE" },
       moderationStatus: ProductModerationStatus.APPROVED,
       isActive: true,
       isDeleted: false,
@@ -1555,11 +1560,12 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     maxPrice?: number;
     sortBy?: "price_asc" | "price_desc" | "newest";
     sellerId?: string;
+    storeSellerId?: string;
   }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]> {
     const rows = await this.prisma.product.findMany({
       where: {
-        ...this.publishedProductFilter(),
-        ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
+        ...this.publishedProductFilter(filter?.storeSellerId),
+        ...(!filter?.storeSellerId && filter?.sellerId ? { sellerId: filter.sellerId } : {}),
       },
       include: {
         category: { include: { subcategories: true } },
@@ -1752,7 +1758,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   // ------------------- CART REPRICING -------------------
   private async buildVariantLookupMap(
     db: any,
-    rawItems: { variantId: string; quantity: number }[]
+    rawItems: { variantId: string; quantity: number }[],
+    storeSellerId?: string
   ): Promise<{ lookup: Map<string, VariantResolutionLookup>; invIdByVariant: Map<string, string> }> {
     const lookup = new Map<string, VariantResolutionLookup>();
     const invIdByVariant = new Map<string, string>();
@@ -1766,7 +1773,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     if (variantIds.length === 0) return { lookup, invIdByVariant };
 
     const variantRows = await db.productVariant.findMany({
-      where: { id: { in: variantIds }, product: this.publishedProductFilter() },
+      where: { id: { in: variantIds }, product: this.publishedProductFilter(storeSellerId) },
       include: {
         inventory: true,
         product: {
@@ -1794,8 +1801,15 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return { lookup, invIdByVariant };
   }
 
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
-    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems);
+  public async updateListingVisibility(productId: string, sellerId: string, visibility: ListingVisibility) {
+    const result = await this.prisma.product.updateMany({
+      where: { id: productId, sellerId, isDeleted: false }, data: { visibility },
+    });
+    return result.count === 1;
+  }
+
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storeSellerId?: string): Promise<RepricedCart> {
+    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems, storeSellerId);
     return computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
   }
 
@@ -1846,7 +1860,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           if (replayInTx) return replayInTx;
         }
 
-        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems);
+        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems, options?.storeSellerId);
         const repriced = computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
         if (!repriced.isValidForCheckout) {
           throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
@@ -2000,6 +2014,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
               paymentStatus: initialPaymentStatus,
               shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
               idempotencyKey: options?.idempotencyKey ?? null,
+              storeSellerId: options?.storeSellerId ?? null,
               subOrders: {
                 create: subOrderSpecs.map((s) => ({
                   id: s.subOrderId,
@@ -2098,6 +2113,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             paymentStatus: initialPaymentStatus,
             shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
             idempotencyKey: options?.idempotencyKey ?? null,
+              storeSellerId: options?.storeSellerId ?? null,
           },
         });
 
@@ -2673,10 +2689,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const orders = await this.prisma.customerOrder.findMany({
       take: 100,
       orderBy: { createdAt: "desc" },
-      select: { orderNumber: true, totalAmount: true, subOrders: { select: { sellerStoreName: true, status: true } } },
+      select: { orderNumber: true, storeSellerId: true, totalAmount: true, subOrders: { select: { sellerStoreName: true, status: true } } },
     });
     return orders.map((order: any) => ({
       orderNumber: order.orderNumber,
+      storeSellerId: order.storeSellerId ?? null,
       totalAmount: toNum(order.totalAmount),
       packages: order.subOrders.map((sub: any) => ({ seller: sub.sellerStoreName, status: sub.status as FulfilmentStatus })),
     }));
@@ -2685,12 +2702,13 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async listSellerSubOrders(sellerId: string) {
     const rows = await this.prisma.fulfilmentSubOrder.findMany({
       where: { sellerId },
-      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true } } },
+      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true } } },
       orderBy: { createdAt: "desc" },
     });
     return rows.map((row: any) => ({
       ...this.mapSubOrder(row), paymentStatus: row.parentOrder.paymentStatus as OrderPaymentStatus,
       parentOrderNumber: row.parentOrder.orderNumber,
+      storeSellerId: row.parentOrder.storeSellerId ?? null,
     }));
   }
 
