@@ -245,7 +245,7 @@ async function handleRoute(pathname, search) {
   // 1. Homepage: /
   if (pathname === '/' || pathname === '') {
     activateView('view-home');
-    document.title = 'ICM Madhubani — Ishani Collection Mithila | Handcrafted Luxury & Royal Bespoke Couture';
+    document.title = 'IKIO | Indian fashion and independent shops';
     await loadAllProducts();
     renderHeaderSubbar();
     renderMobileQuickCategories();

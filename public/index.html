@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JIKIO | Fashion and independent shops</title>
-  <meta name="description" content="Browse sarees, occasionwear and accessories from independent shops on JIKIO.">
+  <title>IKIO | Fashion and independent shops</title>
+  <meta name="description" content="Browse sarees, occasionwear and accessories from independent shops on IKIO.">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/storefront.css">
@@ -44,8 +44,8 @@
       </button>
 
       <!-- Brand Logo Wordmark -->
-      <a href="/" class="brand-link" aria-label="ICM Madhubani Marketplace Homepage">
-        <span class="brand-main">JIKIO</span>
+      <a href="/" class="brand-link" aria-label="IKIO homepage">
+        <span class="brand-main">IKIO</span>
         <span class="brand-sub desktop-only">by ICM Madhubani</span>
       </a>
 
@@ -267,7 +267,7 @@
   <aside class="mobile-drawer" id="mobile-drawer" inert role="dialog" aria-modal="true" aria-label="Mobile Navigation Menu">
     <div class="mobile-drawer-header">
       <div class="drawer-brand">
-        <span class="brand-main">JIKIO</span>
+        <span class="brand-main">IKIO</span>
         <span class="brand-sub">by ICM Madhubani</span>
       </div>
       <button type="button" class="btn-close-drawer" id="btn-close-drawer" onclick="toggleMobileNav(false)" aria-label="Close Navigation Menu (Escape)">✕</button>
@@ -397,16 +397,41 @@
        ======================================================================== -->
   <main id="view-home" class="page-view active">
 
-    <!-- Manually selected editorial campaigns -->
-    <section class="lookbook" aria-labelledby="look-title">
-      <div class="look-copy"><small>JIKIO / Collections</small><h1 id="look-title">The saree edit</h1>
-        <p id="look-description">Explore tussar and Katan silk sarees.</p>
-        <a id="look-link" href="/category/cat_ethnic">Shop sarees ↗</a>
-        <div class="look-controls" aria-label="Choose a collection"><button data-look="0" aria-pressed="true">Sarees</button>
-          <button data-look="1" aria-pressed="false">Bridal</button><button data-look="2" aria-pressed="false">Menswear</button></div>
+    <section class="lookbook ik-hero" aria-labelledby="look-title">
+      <div class="look-copy ik-hero-copy">
+        <small>IKIO / THE LOOKBOOK</small>
+        <div class="ik-hero-message" id="look-copy-content" aria-live="polite" aria-atomic="true">
+          <h1 id="look-title">The saree edit</h1>
+          <p id="look-description">Tussar textures, rich Katan silk and the drapes you’ll wear again.</p>
+        </div>
+        <div class="ik-hero-actions">
+          <a class="ik-home-cta" id="look-link" href="/category/cat_ethnic">Shop sarees <span aria-hidden="true">↗</span></a>
+          <a class="ik-inline-link" href="#category-discovery">Explore all categories</a>
+        </div>
+        <div class="ik-hero-controls">
+          <div class="look-controls" aria-label="Choose a collection">
+            <button type="button" data-look="0" aria-pressed="true">Sarees</button>
+            <button type="button" data-look="1" aria-pressed="false">Bridal</button>
+            <button type="button" data-look="2" aria-pressed="false">Menswear</button>
+          </div>
+          <div class="ik-hero-steps" aria-label="Lookbook navigation">
+            <button type="button" data-look-step="-1" aria-label="Previous collection">←</button>
+            <span id="ik-look-progress" aria-hidden="true">01 / 03</span>
+            <button type="button" data-look-step="1" aria-label="Next collection">→</button>
+          </div>
+        </div>
       </div>
-      <img id="look-photo" src="/assets/lookbook/sarees-640.webp" srcset="/assets/lookbook/sarees-640.webp 640w, /assets/lookbook/sarees-896.webp 896w" sizes="(max-width:700px) 100vw, (max-width:1440px) 60vw, 864px" alt="Saree collection campaign" fetchpriority="high">
+      <figure class="ik-hero-frame">
+        <img id="look-photo" src="/assets/lookbook/sarees-640.webp" srcset="/assets/lookbook/sarees-640.webp 640w, /assets/lookbook/sarees-896.webp 896w" sizes="(max-width:700px) 100vw, (max-width:1440px) 56vw, 815px" alt="Saree collection campaign" width="896" height="1200" fetchpriority="high">
+        <figcaption id="ik-look-caption">01 / SAREES</figcaption>
+      </figure>
     </section>
+    <nav class="ik-home-index" aria-label="Explore the homepage">
+      <a href="#category-discovery"><span>01</span> Categories <b aria-hidden="true">↓</b></a>
+      <a href="#ik-style-edits"><span>02</span> Style edits <b aria-hidden="true">↓</b></a>
+      <a href="#marketplace-trending-section"><span>03</span> Shop products <b aria-hidden="true">↓</b></a>
+      <a href="#ik-seller-showcase"><span>04</span> Seller shops <b aria-hidden="true">↓</b></a>
+    </nav>
     <section class="category-discovery" id="category-discovery" aria-labelledby="category-discovery-title">
       <header class="category-discovery-head">
         <div><small>IKIO / DIRECTORY</small><h2 id="category-discovery-title">Shop by category</h2></div>
@@ -416,12 +441,34 @@
         <p role="status">Loading categories…</p>
       </div>
     </section>
+    <section class="ik-editorial" id="ik-style-edits" aria-labelledby="ik-style-title">
+      <header class="ik-home-heading">
+        <div><p class="ik-section-kicker">02 / THE STYLE EDITS</p><h2 id="ik-style-title">What are you dressing for?</h2></div>
+        <p>Start with the occasion, then find a piece that feels like you.</p>
+      </header>
+      <div class="ik-editorial-grid">
+        <a class="ik-story-card ik-story-lead" href="/category/cat_wedding">
+          <img src="/assets/lookbook/bridal-640.webp" srcset="/assets/lookbook/bridal-640.webp 640w, /assets/lookbook/bridal-896.webp 896w" sizes="(max-width: 760px) 100vw, 55vw" width="896" height="1200" loading="lazy" decoding="async" alt="">
+          <div class="ik-story-copy"><span class="ik-section-kicker">01 / THE WEDDING EDIT</span><h3>Wedding dressing</h3><span>Shop bridal <b aria-hidden="true">↗</b></span></div>
+        </a>
+        <a class="ik-story-card" href="/category/cat_ethnic">
+          <img src="/assets/lookbook/sarees-640.webp" width="640" height="857" loading="lazy" decoding="async" alt="">
+          <div class="ik-story-copy"><span class="ik-section-kicker">02 / DRAPES</span><h3>Sarees</h3><span>Explore the collection <b aria-hidden="true">↗</b></span></div>
+        </a>
+        <a class="ik-story-card" href="/category/cat_men">
+          <img src="/assets/lookbook/menswear-640.webp" width="640" height="857" loading="lazy" decoding="async" alt="">
+          <div class="ik-story-copy"><span class="ik-section-kicker">03 / TAILORING</span><h3>Men’s occasionwear</h3><span>Shop menswear <b aria-hidden="true">↗</b></span></div>
+        </a>
+      </div>
+    </section>
     <section class="section-wrapper market-selection" id="marketplace-trending-section">
       <div class="section-header-row">
         <div>
+          <p class="ik-section-kicker">03 / THE MARKETPLACE</p>
           <h2 class="section-title">Shop the collection</h2>
+          <p class="ik-market-subtitle">Explore what sellers have available now.</p>
         </div>
-        <label>View <select id="catalog-density"><option value="standard">Standard grid</option><option value="large">Large photos</option></select></label>
+        <label class="ik-density-control">View <select id="catalog-density"><option value="standard">Standard grid</option><option value="large">Large photos</option></select></label>
       </div>
       <!-- Real-time Category Filter Tabs (Populated Dynamically from Taxonomy) -->
       <div class="marketplace-tabs-strip" id="homepage-category-tabs-strip">
@@ -433,9 +480,7 @@
         <!-- Rendered dynamically via JS from /api/v1/products -->
       </div>
 
-      <div class="text-center mobile-only" style="margin-top: 24px;">
-        <a href="/shop" class="btn btn-outline-gold w-100" id="mobile-view-all-link">View All Collections →</a>
-      </div>
+      <div class="ik-market-footer"><a href="/shop" class="ik-home-cta" id="browse-full-catalog-link">Browse all products <span aria-hidden="true">↗</span></a></div>
     </section>
 
     <section class="section-wrapper recently-viewed-section reveal-on-scroll" id="recently-viewed-section" style="display: none;">
@@ -450,6 +495,19 @@
       <div class="product-cards-grid product-grid" id="recently-viewed-grid"></div>
     </section>
 
+    <section class="ik-sellers" id="ik-seller-showcase" aria-labelledby="ik-sellers-title">
+      <header class="ik-home-heading">
+        <div><p class="ik-section-kicker">04 / INDEPENDENT SHOPS</p><h2 id="ik-sellers-title">Shop direct with a seller</h2></div>
+        <a href="/brands" class="ik-inline-link">See all seller shops <span aria-hidden="true">↗</span></a>
+      </header>
+      <div class="ik-store-grid" id="ik-seller-grid" aria-live="polite">
+        <p class="ik-shop-status">Explore each shop’s own collection and shopping bag.</p>
+      </div>
+    </section>
+    <section class="ik-service" aria-label="Shopping and selling help">
+      <div><p class="ik-section-kicker">YOUR IKIO</p><h2>Pick up where you left off.</h2></div>
+      <nav aria-label="Shopping help"><a href="/wishlist">Saved items <span aria-hidden="true">↗</span></a><a href="/account/orders">Track an order <span aria-hidden="true">↗</span></a><a href="/account/returns">Returns <span aria-hidden="true">↗</span></a><a href="/seller/onboarding">Sell on IKIO <span aria-hidden="true">↗</span></a></nav>
+    </section>
   </main>
 
   <!-- ========================================================================
@@ -1219,7 +1277,7 @@
           <div class="form-group">
             <label for="seller-application-slug">Shop address <small>(optional)</small></label>
             <input id="seller-application-slug" name="storeSlug" placeholder="rohitgarments" pattern="[a-z0-9][a-z0-9\-]{1,40}[a-z0-9]" minlength="3" maxlength="42" autocapitalize="none">
-            <small>If you leave it blank, JIKIO creates a shop address for you.</small>
+            <small>If you leave it blank, IKIO creates a shop address for you.</small>
           </div>
           <div class="form-group">
             <label for="seller-application-address">Registered business address</label>
@@ -1808,7 +1866,7 @@
           <div class="form-group">
             <label for="prod-channel">Sell through</label>
             <select id="prod-channel" aria-describedby="prod-channel-hint">
-              <option value="both">My shop and the JIKIO marketplace</option>
+              <option value="both">My shop and the IKIO marketplace</option>
               <option value="store">My shop only</option>
             </select>
             <small id="prod-channel-hint">Both channels share stock. Products appear only after approval.</small>
@@ -2123,7 +2181,7 @@
   <footer class="site-footer" id="master-footer">
     <div class="footer-inner">
       <div class="footer-col">
-        <h4 class="brand-main" style="color: #FAF8F5; font-size: 1.25rem;">JIKIO</h4>
+        <h4 class="brand-main" style="color: #FAF8F5; font-size: 1.25rem;">IKIO</h4>
         <p style="margin-top: 4px; color: var(--color-zari-gold); font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase;">by ICM Madhubani</p>
         <p style="margin-top: 14px; line-height: 1.6; color: #9C988F;">
           Browse sarees, occasionwear and accessories, or shop directly with one of our sellers.
@@ -2154,7 +2212,7 @@
 
     <div class="footer-bottom">
       <div>
-        © 2026 JIKIO by ICM Madhubani.
+        © 2026 IKIO by ICM Madhubani.
       </div>
       <div class="discrete-portal-links">
         <a href="/seller/orders" class="discrete-portal-link">Seller workspace</a>

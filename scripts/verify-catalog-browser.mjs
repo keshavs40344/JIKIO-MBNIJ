@@ -37,6 +37,26 @@ try {
     assert.equal(await page.$eval('#filter-category', input => input.value), 'cat_royal_jewelry');
     await fits('Jewellery at ' + width);
   }
+  await visit('/');
+  await page.waitForSelector('#ik-style-edits .ik-story-card', { visible: true });
+  assert.equal(await page.$$eval('.ik-story-card', links => links.length), 3);
+  await page.click('[data-look-step="1"]');
+  await page.waitForFunction(() => document.querySelector('#look-title')?.textContent === 'The bridal edit');
+  assert.equal(await page.$eval('#look-link', link => link.pathname), '/category/cat_wedding');
+  assert.equal(await page.$eval('[data-look="1"]', button => button.getAttribute('aria-pressed')), 'true');
+  await page.click('[data-look-step="-1"]');
+  await page.waitForFunction(() => document.querySelector('#look-title')?.textContent === 'The saree edit');
+  await page.click('.ik-story-lead');
+  await page.waitForFunction(() => location.pathname === '/category/cat_wedding' && document.querySelector('#view-shop')?.classList.contains('active'));
+  await visit('/');
+  await page.$eval('#ik-seller-showcase', section => section.scrollIntoView());
+  await page.waitForSelector('#ik-seller-grid .ik-store-card', { visible: true });
+  const sellerPaths = await page.$$eval('#ik-seller-grid .ik-store-card', links => links.map(link => link.pathname));
+  assert.equal(sellerPaths.length, 3);
+  assert.ok(sellerPaths.every(path => path.startsWith('/shops/')));
+  await page.click('#ik-seller-grid .ik-store-card');
+  await page.waitForFunction(() => location.pathname.startsWith('/shops/') && document.querySelector('#seller-products-grid .product-card'));
+  await fits('Seller reached from homepage');
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await visit('/');
   await page.waitForSelector(directory, { visible: true });
@@ -50,7 +70,7 @@ try {
   await page.click('#btn-close-drawer');
   assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), true);
   assert.deepEqual(consoleErrors, []);
-  console.log('All ' + paths.length + ' categories, five viewport widths, empty-category route, subcategory deep link, reduced motion and drawer checks passed.');
+  console.log('All ' + paths.length + ' categories, five widths, collection controls, seller storefront links, reduced motion and drawer checks passed.');
 } finally {
   await browser?.close();
   server.close();

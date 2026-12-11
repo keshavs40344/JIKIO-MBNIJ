@@ -50,5 +50,9 @@ describe("storefront delivery budget", () => {
     expect(html).toMatch(/fetchpriority="high"/);
     expect(html).not.toMatch(/256-Bit Encrypted Checkout|7-Day Hassle-Free Returns/);
     expect(html).toContain('<script defer src="/app.js">');
+    expect(html).toContain('id="ik-style-edits"');
+    expect(html).toContain('id="ik-seller-showcase"');
+    expect(html).not.toMatch(/<video[^>]*autoplay/);
+    expect(html.match(/fetchpriority="high"/g)).toHaveLength(1);
   });
 });
