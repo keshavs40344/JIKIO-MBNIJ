@@ -142,14 +142,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   };
 
   // Basic security middleware & body limits
-  app.use(express.json({ limit: "1mb" }));
   app.use((req: Request, res: Response, next: NextFunction) => {
     req.requestId = crypto.randomUUID();
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("X-Request-Id", req.requestId);
+    if (/^\/api(?:\/|$)/i.test(req.path)) res.setHeader("Cache-Control", "no-store");
     next();
   });
+
+  app.use(express.json({ limit: "1mb" }));
 
   // Pre-encode only the public HTML/CSS/JS shell. Account and other API responses are untouched.
   const publicRoot = path.resolve(process.cwd(), "public");
