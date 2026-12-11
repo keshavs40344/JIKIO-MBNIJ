@@ -286,6 +286,11 @@ async function handleRoute(pathname, search) {
 
   const portal = getRoutePortal(pathname);
   const id = routeView(pathname, portal, matchShop);
+  // Stop playback immediately, even while a lazy route is loading or denied.
+  if (id !== 'view-home') {
+    stopCampaignCarousel();
+    stopEditorialVideo();
+  }
   document.getElementById('route-load-error').hidden = true;
   try {
     if (!await ensurePageView(id, id === 'view-sign-in' ? null : portal) || epoch !== routeEpoch) return;
@@ -320,12 +325,6 @@ async function handleRoute(pathname, search) {
   // Hide internal banner notice by default
   const noticeEl = document.getElementById('internal-portal-notice');
   if (noticeEl) noticeEl.style.display = 'none';
-
-  // Pause/stop hero carousel when leaving homepage
-  if (pathname !== '/' && pathname !== '') {
-    stopCampaignCarousel();
-    stopEditorialVideo();
-  }
 
   // 1. Homepage: /
   if (pathname === '/' || pathname === '') {

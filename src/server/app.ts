@@ -94,6 +94,21 @@ const checkoutAddress = z.object({
   phone: z.string().trim().regex(/^[0-9+ ()-]{8,20}$/),
 });
 
+const catalogueQuery = z.object({
+  categoryId: z.string().trim().max(120).optional(),
+  subcategoryId: z.string().trim().max(120).optional(),
+  occasion: z.string().trim().max(100).optional(),
+  fabric: z.string().trim().max(100).optional(),
+  q: z.string().trim().max(200).optional(),
+  minPrice: z.coerce.number().finite().min(0).max(1000000000).optional(),
+  maxPrice: z.coerce.number().finite().min(0).max(1000000000).optional(),
+  sort: z.enum(["price_asc", "price_desc", "newest"]).optional(),
+  sellerId: z.string().trim().max(120).optional(),
+  audience: z.string().trim().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(100000).optional(),
+}).refine(value => (value.minPrice ?? 0) <= (value.maxPrice ?? Infinity));
+
 const fulfillmentUpdate = z.strictObject({
   status: z.enum(FulfilmentStatus),
   carrierName: z.string().trim().min(1).max(100).optional(),
@@ -278,6 +293,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     });
   });
 
+  // Liveness is independent from readiness; no internal driver details are disclosed.
+  app.get("/api/v1/ready", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    let ready = false;
+    try {
+      ready = repo.ping ? await repo.ping() : runtime.mode !== "live";
+    } catch { ready = false; }
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });
+  });
+
   const trendingProviders = verifiedTrendingProviders(process.env.IKIO_TRENDING_LIVE_PROVIDERS);
   const editorialSlugs = [...new Set((process.env.IKIO_EDITORIAL_PICK_SLUGS || "").split(",").map(x => x.trim())
     .filter(x => /^[a-z0-9][a-z0-9-]{0,119}$/.test(x)))].slice(0, discoverySlots);
@@ -346,7 +371,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.get("/api/v1/products", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { categoryId, subcategoryId, occasion, fabric, q, minPrice, maxPrice, sort, sellerId, audience } = req.query;
+      const parsed = catalogueQuery.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CATALOGUE_QUERY", message: "Check your search filters and price range." } });
+        return;
+      }
+      const { categoryId, subcategoryId, occasion, fabric, q, minPrice, maxPrice, sort, sellerId, audience, limit, offset } = parsed.data;
       const scope = await storefrontFor(req);
       const products = await repo.listApprovedProducts({
         storefrontSellerId: scope?.id,
@@ -357,13 +387,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         occasion: occasion as string | undefined,
         fabric: fabric as string | undefined,
         searchQuery: q as string | undefined,
-        minPrice: minPrice ? Number(minPrice) : undefined,
-        maxPrice: maxPrice ? Number(maxPrice) : undefined,
+        minPrice,
+        maxPrice,
         sortBy: sort as "price_asc" | "price_desc" | "newest" | undefined,
       });
 
       const ranked = typeof q === "string" && q.trim() && !sort ? await rankCatalogue(q, products) : products;
-      res.status(200).json({ success: true, count: ranked.length, data: ranked.map(sanitizePublicProduct) });
+      const start = offset ?? 0;
+      const page = limit === undefined && offset === undefined ? ranked : ranked.slice(start, start + (limit ?? 24));
+      res.status(200).json({ success: true, count: page.length, total: ranked.length, hasMore: start + page.length < ranked.length, data: page.map(sanitizePublicProduct) });
     } catch (err) {
       next(err);
     }
