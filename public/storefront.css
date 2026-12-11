@@ -203,3 +203,8 @@
   }
 }
 @media(prefers-reduced-motion:reduce){#view-home :is(.ik-home-cta,.ik-story-card img,.ik-store-card b,.ik-home-index a b,.ik-section-kicker){animation:none;transition:none}}
+
+/* Draw the action arrow rather than depending on a platform font glyph. */
+#view-home :is(.ik-home-cta span[aria-hidden],.ik-story-copy b,.ik-store-card b,.ik-service a span[aria-hidden],.ik-sellers a span[aria-hidden],.category-discovery-head a span[aria-hidden],.category-discovery-arrow){position:relative;display:inline-block;width:.86rem;height:.86rem;flex:none;font-size:0}
+#view-home :is(.ik-home-cta span[aria-hidden],.ik-story-copy b,.ik-store-card b,.ik-service a span[aria-hidden],.ik-sellers a span[aria-hidden],.category-discovery-head a span[aria-hidden],.category-discovery-arrow)::before{content:"";position:absolute;left:8%;top:48%;width:86%;border-top:1.25px solid currentColor;transform:rotate(-45deg)}
+#view-home :is(.ik-home-cta span[aria-hidden],.ik-story-copy b,.ik-store-card b,.ik-service a span[aria-hidden],.ik-sellers a span[aria-hidden],.category-discovery-head a span[aria-hidden],.category-discovery-arrow)::after{content:"";position:absolute;right:9%;top:9%;width:53%;height:53%;border-top:1.25px solid currentColor;border-right:1.25px solid currentColor}
