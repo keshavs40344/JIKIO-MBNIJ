@@ -46,9 +46,21 @@ describe("IKIO deployment mode isolation", () => {
       return "Bearer " + tokens.signAccessToken({ userId: id, email, role, sessionId });
     };
     await api.get("/api/v1/runtime-mode").expect(200).expect({ mode: "demo", simulatedCheckout: true });
+    await api.get("/api/v1/ui/bundles/admin").expect(401);
+    await api.get("/api/v1/ui/bundles/seller").expect(401);
+    const publicApp = await api.get("/app.js").expect(200);
+    expect(publicApp.text).not.toContain("function switchAdminSubRoute(");
+    expect(publicApp.text).not.toContain("function switchSellerSubRoute(");
+    expect((await api.get("/reviews.js").expect(200)).text).not.toContain("function loadReviewQueue(");
+    expect((await api.get("/storefront.js").expect(200)).text).not.toContain("function loadOwnerOrders(");
     await api.get("/api/v1/admin/environments").expect(401);
-    await api.get("/api/v1/admin/environments").set("Authorization", await token(UserRole.CUSTOMER)).expect(403);
-    await api.get("/api/v1/admin/environments").set("Authorization", await token(UserRole.SUPER_ADMIN)).expect(200)
+    const customer = await token(UserRole.CUSTOMER);
+    const owner = await token(UserRole.SUPER_ADMIN);
+    await api.get("/api/v1/ui/bundles/admin").set("Authorization", customer).expect(403);
+    await api.get("/api/v1/ui/bundles/admin").set("Authorization", owner).expect(200).expect("Cache-Control", "private, no-store").expect(res => expect(res.text).toContain("function switchAdminSubRoute("));
+    await api.get("/api/v1/ui/bundles/seller").set("Authorization", customer).expect(200).expect("Cache-Control", "private, no-store").expect(res => expect(res.text).toContain("function switchSellerSubRoute("));
+    await api.get("/api/v1/admin/environments").set("Authorization", customer).expect(403);
+    await api.get("/api/v1/admin/environments").set("Authorization", owner).expect(200)
       .expect({ mode: "demo", links: { demo: "https://demo.example", live: "https://shop.example" }, liveCheckout: false });
   });
 });

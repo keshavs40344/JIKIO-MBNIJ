@@ -3,9 +3,6 @@ let productReviewPanel, reviewJump, reviewForm;
 const reviewDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
 let activeReviewSlug;
 let productReviewRequest = 0;
-let reviewQueueRequest = 0;
-let reviewQueueOffset = 0;
-let reviewQueueStep = 20;
 
 function resetProductReviews() {
   productReviewRequest++;
@@ -125,64 +122,3 @@ reviewForm.addEventListener('submit', async event => {
 });
 }
 
-async function loadReviewQueue(offset = 0, confirmation = '') {
-  const requestId = ++reviewQueueRequest;
-  const filter = reviewById('review-queue-filter');
-  const records = reviewById('owner-review-rows');
-  const status = reviewById('owner-review-status');
-  const pagination = reviewById('review-queue-pagination');
-  const token = state.adminToken;
-  if (!token) return;
-  records.replaceChildren();
-  pagination.hidden = true;
-  status.textContent = 'Loading reviews…';
-  try {
-    const params = new URLSearchParams({ status: filter.value, offset: String(offset) });
-    const response = await fetch('/api/v1/admin/reviews?' + params, { headers: { Authorization: `Bearer ${token}` } });
-    const result = await response.json();
-    if (requestId !== reviewQueueRequest || token !== state.adminToken) return;
-    if (!response.ok) throw new Error(result.error?.message || 'The review queue is unavailable.');
-    reviewQueueOffset = offset;
-    if (result.hasMore) reviewQueueStep = result.data.length;
-    records.innerHTML = result.data.map(review => {
-      const button = (decision, label, style) => `<button type="button" class="btn btn-sm ${style}" data-review-id="${escapeHtml(review.id)}" data-review-decision="${decision}">${label}</button>`;
-      const actions = filter.value === 'PENDING' ? button('APPROVED', 'Publish', 'btn-gold') + button('REJECTED', 'Decline', 'btn-outline-dark')
-        : filter.value === 'APPROVED' ? button('REJECTED', 'Remove from product page', 'btn-outline-dark') : '';
-      return reviewCard(review, actions ? `<div class="review-queue-actions">${actions}</div>` : '');
-    }).join('');
-    status.textContent = confirmation || (result.data.length ? '' : 'No reviews in this queue.');
-    pagination.hidden = !offset && !result.hasMore;
-    reviewById('review-queue-prev').disabled = offset === 0;
-    reviewById('review-queue-next').disabled = !result.hasMore;
-  } catch (error) {
-    if (requestId === reviewQueueRequest) status.textContent = error.message;
-  }
-}
-
-function initOwnerReviewView() {
-  reviewById('review-queue-filter').addEventListener('change', () => loadReviewQueue());
-reviewById('review-queue-prev').addEventListener('click', () => loadReviewQueue(Math.max(0, reviewQueueOffset - reviewQueueStep)));
-reviewById('review-queue-next').addEventListener('click', () => loadReviewQueue(reviewQueueOffset + reviewQueueStep));
-reviewById('owner-review-rows').addEventListener('click', async event => {
-  const button = event.target.closest('[data-review-decision]');
-  if (!button || !state.adminToken) return;
-  const status = reviewById('owner-review-status');
-  const { reviewId, reviewDecision } = button.dataset;
-  const queue = reviewById('review-queue-filter').value;
-  for (const control of button.closest('.review-entry').querySelectorAll('button')) control.disabled = true;
-  try {
-    const response = await fetch(`/api/v1/admin/reviews/${encodeURIComponent(reviewId)}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${state.adminToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision: reviewDecision }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || 'The review could not be updated.');
-    await loadReviewQueue(0, reviewDecision === 'APPROVED' ? 'Review published.' : queue === 'APPROVED' ? 'Review removed.' : 'Review declined.');
-  } catch (error) {
-    status.textContent = error.message;
-    for (const control of button.closest('.review-entry').querySelectorAll('button')) control.disabled = false;
-  }
-});
-
-}

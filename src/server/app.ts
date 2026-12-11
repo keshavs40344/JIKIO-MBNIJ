@@ -1,7 +1,7 @@
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
-import { allPageViews, publicPageViews, customerPageViews, readPageView } from "./page-views.js";
+import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
@@ -220,6 +220,18 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     next();
   };
+
+  // Workspace presentation code is delivered only to a permitted session; APIs remain independently authorized.
+  app.get("/api/v1/ui/bundles/:portal", authenticate, (req, res, next) => {
+    const portal = req.params.portal;
+    try {
+      if (portal === "admin") RbacGuard.assertSuperAdmin(req.user!);
+      else if (portal === "seller") RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
+      else { res.status(404).end(); return; }
+      res.set("Cache-Control", "private, no-store");
+      res.type("application/javascript").send(readPortalBundle(portal));
+    } catch (error) { next(error); }
+  });
 
   // Only the requested page markup is delivered; privileged views require a live session.
   app.get("/api/v1/ui/views/:view", async (req, res, next) => {
