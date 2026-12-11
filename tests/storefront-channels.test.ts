@@ -21,7 +21,8 @@ async function setup() {
     await repo.createUser({ id, email, passwordHash: "unused", role, isActive: true, isMfaEnabled: false, createdAt: new Date(), updatedAt: new Date() });
     const sessionId = "session-" + id;
     await repo.createSession({ id: sessionId, userId: id, tokenHash: sessionId, createdAt: new Date(), expiresAt: new Date(Date.now() + 300000) });
-    return tokens.signAccessToken({ userId: id, email, role, sessionId });
+    const profile = await repo.findSellerProfileByUserId(id);
+    return tokens.signAccessToken({ userId: id, email, role, sessionId, sellerId: profile?.id ?? null });
   };
   const app = request(createApp({ repo, tokenService: tokens, allowSimulatedCheckout: true }));
   const banaras = await repo.findSellerProfileByStoreSlug("banaras-heritage");
