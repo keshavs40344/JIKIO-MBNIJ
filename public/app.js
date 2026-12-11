@@ -240,6 +240,7 @@ async function handleRoute(pathname, search) {
   // Pause/stop hero carousel when leaving homepage
   if (pathname !== '/' && pathname !== '') {
     stopCampaignCarousel();
+    stopEditorialVideo();
   }
 
   // 1. Homepage: /
