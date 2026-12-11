@@ -11,6 +11,8 @@ if (!executablePath) throw new Error('Install Chrome or set PUPPETEER_EXECUTABLE
 const repo = new FoundationRepository(undefined, { seedDemoCatalog: true });
 const categories = await repo.listCategories();
 const paths = categories.map(item => '/category/' + item.id);
+process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
+process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
 const server = createApp({ repo }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 let browser;
@@ -57,6 +59,15 @@ try {
   await page.click('#ik-seller-grid .ik-store-card');
   await page.waitForFunction(() => location.pathname.startsWith('/shops/') && document.querySelector('#seller-products-grid .product-card'));
   await fits('Seller reached from homepage');
+  await visit('/');
+  await page.waitForSelector('#ikio-watch-play', { visible: true });
+  assert.equal(await page.$('#ikio-watch iframe'), null);
+  await page.setRequestInterception(true);
+  page.on('request', request => request.url().startsWith('https://www.youtube-nocookie.com/')
+    ? request.respond({ status: 200, contentType: 'text/html', body: 'Demo video fixture' })
+    : request.continue());
+  await page.click('#ikio-watch-play');
+  assert.equal(await page.$eval('#ikio-watch iframe', frame => new URL(frame.src).hostname), 'www.youtube-nocookie.com');
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await visit('/');
   await page.waitForSelector(directory, { visible: true });

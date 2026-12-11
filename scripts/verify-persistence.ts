@@ -71,8 +71,41 @@ try {
     shippingAddress: { recipientName: "Sample buyer", street: "Sample street", city: "Delhi",
       state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" },
   };
-  const submit = () => api.post("/api/v1/checkout/create-order").set("Authorization", customer).send(checkout);
-  const results = await Promise.all([submit(), submit()]);
+  const storeSellerId = profile.body.data.id as string;
+  const setVisibility = (visibility: string) =>
+    api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", seller).send({ marketplaceListed: visibility !== "STORE", storeListed: visibility !== "MARKETPLACE" });
+  const productPath = `/api/v1/products/${listing.slug}`;
+  const storePath = `/api/v1/sellers/${storeSellerId}`;
+  const submit = (store?: string) => api.post("/api/v1/checkout/create-order").set("Authorization", customer)
+    .send({ ...checkout, storefront: store });
+
+  await api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", customer)
+    .send({ visibility: "STORE" }).expect(403);
+  await api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", seller)
+    .send({ marketplaceListed: false, storeListed: false }).expect(400);
+  await setVisibility("STORE").expect(200);
+  const marketplace = await api.get(`/api/v1/products?q=${encodeURIComponent(listing.title)}`).expect(200);
+  assert.equal(marketplace.body.count, 0);
+  await api.get(productPath).expect(404);
+  await api.get(productPath + "/reviews").expect(404);
+  await api.get(productPath + "?store=other_seller").expect(404);
+  await api.get(productPath + "?store=" + storeSellerId).expect(200);
+  await api.get(productPath + "/reviews?store=" + storeSellerId).expect(200);
+  const store = await api.get(storePath).expect(200);
+  assert.equal(store.body.data.products[0].product.id, listing.id);
+  const scopedCart = await api.post("/api/v1/cart/reprice").send({ items: checkout.items, storefront: storeSellerId }).expect(200);
+  assert.equal(scopedCart.body.data.isValidForCheckout, true);
+  const unscopedCart = await api.post("/api/v1/cart/reprice").send({ items: checkout.items }).expect(200);
+  assert.equal(unscopedCart.body.data.isValidForCheckout, false);
+  await submit().expect(400);
+  await submit("other_seller").expect(404);
+  await setVisibility("MARKETPLACE").expect(200);
+  await api.get(productPath).expect(200);
+  const marketOnly = await api.get(storePath).expect(200);
+  assert.equal(marketOnly.body.data.products.length, 0);
+  await submit(storeSellerId).expect(400);
+  await setVisibility("BOTH").expect(200);
+  const results = await Promise.all([submit(storeSellerId), submit()]);
   const successful = results.find(result => result.status === 201);
   assert.ok(successful, JSON.stringify(results.map(result => result.body)));
   assert.deepEqual(results.map(result => result.status).sort(), [201, 400]);
@@ -84,6 +117,7 @@ try {
   await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
   const reloaded = await api.get(`/api/v1/customer/orders/${order.id}`).set("Authorization", customer).expect(200);
   assert.equal(reloaded.body.data.orderNumber, order.orderNumber);
+  assert.equal(reloaded.body.data.storeSellerId, results[0].status === 201 ? storeSellerId : null);
   assert.equal((await repo.findVariantById(variant.id))?.availableStock, 0);
   const sellerOrders = await api.get("/api/v1/seller/orders").set("Authorization", seller).expect(200);
   const part = sellerOrders.body.data.find((entry: { parentOrderId: string }) => entry.parentOrderId === order.id);
@@ -194,7 +228,7 @@ try {
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);
   await api.get("/api/v1/seller/products").set("Authorization", seller).expect(401);
-  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, stock contention, restart, fulfillment, ledger, verified reviews, return requests and seller suspension.");
+  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, cross-channel isolation and stock contention, restart, fulfillment, ledger, verified reviews, return requests and seller suspension.");
 } finally {
   await repo.disconnect();
 }

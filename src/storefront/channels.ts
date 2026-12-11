@@ -47,6 +47,6 @@ export function storefrontRouting(baseInput: string | undefined, customInput: st
   };
 }
 
-export function listedForChannel(product: { sellerId: string; marketplaceListed?: boolean }, storefrontSellerId?: string) {
-  return storefrontSellerId ? product.sellerId === storefrontSellerId : product.marketplaceListed !== false;
+export function listedForChannel(product: { sellerId: string; marketplaceListed?: boolean; storeListed?: boolean }, storefrontSellerId?: string) {
+  return storefrontSellerId ? product.sellerId === storefrontSellerId && product.storeListed !== false : product.marketplaceListed !== false;
 }

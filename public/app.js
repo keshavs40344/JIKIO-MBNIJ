@@ -245,6 +245,7 @@ async function handleRoute(pathname, search) {
   // 1. Homepage: /
   if (pathname === '/' || pathname === '') {
     activateView('view-home');
+    loadEditorialVideo();
     document.title = 'IKIO | Indian fashion and independent shops';
     await loadAllProducts();
     renderHeaderSubbar();
@@ -319,6 +320,7 @@ async function handleRoute(pathname, search) {
   // Virtual Atelier Route: /atelier
   if (pathname === '/atelier') {
     activateView('view-home');
+    loadEditorialVideo();
     document.title = 'Virtual Bespoke Atelier — ICM Madhubani';
     await loadCategories();
     await loadAllProducts();
@@ -1971,7 +1973,7 @@ async function renderPdpRelatedProducts(categoryId, currentId, sellerId) {
   const container = document.getElementById('pdp-related-grid');
   if (!container) return;
 
-  const matches = state.products.filter((p) => p.product.categoryId === categoryId && p.product.id !== currentId && (activeStore ? p.product.sellerId === sellerId : p.product.marketplaceListed !== false)).slice(0, 3);
+  const matches = state.products.filter((p) => p.product.categoryId === categoryId && p.product.id !== currentId && (activeStore ? p.product.sellerId === sellerId && p.product.storeListed !== false : p.product.marketplaceListed !== false)).slice(0, 3);
   if (matches.length === 0) {
     document.getElementById('pdp-related-section').style.display = 'none';
   } else {
@@ -2733,7 +2735,7 @@ async function loadSellerOrders() {
         ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
         <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
       </form>` : '—';
-      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}</td>
+      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
         <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
         <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
         ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
@@ -2844,7 +2846,7 @@ async function updateListingChannel(select) {
     const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(select.dataset.listingChannel) + '/channel', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
-      body: JSON.stringify({ marketplaceListed: select.value === 'both' }),
+      body: JSON.stringify({ marketplaceListed: select.value !== 'store', storeListed: select.value !== 'marketplace' }),
     });
     if (!response.ok) throw new Error('Channel could not be saved');
     select.dataset.saved = select.value;
@@ -2873,8 +2875,9 @@ function renderSellerCatalog(products) {
         <td>${escapeHtml(catMap[p.product.categoryId] || p.product.categoryId)}</td>
         <td>${escapeHtml(p.product.fabricMaterial)}</td>
         <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
-        <td><select data-listing-channel="${escapeHtml(p.product.id)}" data-saved="${p.product.marketplaceListed === false ? 'store' : 'both'}" aria-label="Sales channel for ${escapeHtml(p.product.title)}">
-          <option value="both" ${p.product.marketplaceListed !== false ? 'selected' : ''}>My shop + marketplace</option>
+        <td><select data-listing-channel="${escapeHtml(p.product.id)}" data-saved="${p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both'}" aria-label="Sales channel for ${escapeHtml(p.product.title)}">
+          <option value="both" ${p.product.marketplaceListed !== false && p.product.storeListed !== false ? 'selected' : ''}>My shop + marketplace</option>
+          <option value="marketplace" ${p.product.storeListed === false ? 'selected' : ''}>Marketplace only</option>
           <option value="store" ${p.product.marketplaceListed === false ? 'selected' : ''}>My shop only</option>
         </select><small>${p.product.isActive ? 'Active' : 'Unpublished'}</small></td>
         <td>
@@ -3015,6 +3018,7 @@ async function submitSellerProduct(event) {
   const payload = {
     title,
     marketplaceListed: document.getElementById('prod-channel')?.value !== 'store',
+    storeListed: document.getElementById('prod-channel')?.value !== 'marketplace',
     categoryId,
     subcategoryId,
     brandClaim,

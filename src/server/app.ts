@@ -243,6 +243,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     });
   });
 
+  app.get("/api/v1/editorial/video", (_req, res) => {
+    const id = process.env.IKIO_EDITORIAL_YOUTUBE_ID?.trim();
+    const title = process.env.IKIO_EDITORIAL_VIDEO_TITLE?.trim();
+    const category = process.env.IKIO_EDITORIAL_CATEGORY_ID?.trim();
+    const video = id && /^[A-Za-z0-9_-]{11}$/.test(id) && title && title.length <= 100
+      ? { id, title, category: category && /^[A-Za-z0-9_-]{1,120}$/.test(category) ? category : null }
+      : null;
+    res.json({ success: true, data: video });
+  });
+
   app.get("/api/v1/categories", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const includeInactive = req.query.includeInactive === "true";
@@ -952,9 +962,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.patch("/api/v1/seller/products/:id/channel", authenticate, async (req, res) => {
     RbacGuard.assertApprovedSeller(req.user!);
-    const { marketplaceListed } = req.body ?? {};
-    if (typeof marketplaceListed !== "boolean") {
-      res.status(400).json({ success: false, error: { message: "Choose Store only or Store and marketplace." } });
+    const { marketplaceListed, storeListed = true } = req.body ?? {};
+    if (typeof marketplaceListed !== "boolean" || typeof storeListed !== "boolean" || (!marketplaceListed && !storeListed)) {
+      res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
       return;
     }
     const profile = await repo.findSellerProfileByUserId(req.user!.userId);
@@ -963,12 +973,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if (profile?.verificationStatus !== VerificationStatus.APPROVED || item?.sellerId !== profile.id) {
       throw new ResourceNotFoundError("Listing not found.");
     }
-    await repo.updateProduct(id, { marketplaceListed });
+    await repo.updateProduct(id, { marketplaceListed, storeListed });
     await auditLogger.logSecurityEvent({
       actorId: req.user!.userId, actorRole: req.user!.role, action: "SELLER_LISTING_CHANNEL_CHANGED",
-      targetType: "Product", targetId: id, clientIp: req.ip, details: { marketplaceListed },
+      targetType: "Product", targetId: id, clientIp: req.ip, details: { marketplaceListed, storeListed },
     });
-    res.json({ success: true, data: { marketplaceListed } });
+    res.json({ success: true, data: { marketplaceListed, storeListed } });
   });
 
   app.post("/api/v1/seller/documents/upload", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -1082,10 +1092,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         serviceableRegions,
         discountConfig,
         marketplaceListed,
+        storeListed,
       } = req.body;
 
-      if (marketplaceListed !== undefined && typeof marketplaceListed !== "boolean") {
-        res.status(400).json({ success: false, error: { message: "Choose Store only or Store and marketplace." } });
+      if ((marketplaceListed !== undefined && typeof marketplaceListed !== "boolean") ||
+          (storeListed !== undefined && typeof storeListed !== "boolean") ||
+          (marketplaceListed === false && storeListed === false)) {
+        res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
         return;
       }
       if (!title || !categoryId || !Array.isArray(variants) || variants.length === 0) {
@@ -1142,6 +1155,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           serviceableRegions: Array.isArray(serviceableRegions) ? serviceableRegions : ["ALL_INDIA"],
           discountConfig: discountConfig || null,
           marketplaceListed: marketplaceListed !== false,
+          storeListed: storeListed !== false,
           createdAt: new Date(),
           updatedAt: new Date(),
         },
