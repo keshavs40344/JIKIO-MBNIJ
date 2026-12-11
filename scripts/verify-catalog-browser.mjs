@@ -38,6 +38,8 @@ try {
     await page.setViewport({ width, height: 880 });
     await visit('/');
     await page.waitForSelector(directory, { visible: true });
+    assert.equal(await page.$('#view-admin'), null);
+    assert.equal(await page.$('#view-shop'), null);
     assert.deepEqual(await page.$$eval(directory, links => links.map(link => link.pathname)), paths);
     await fits('Home at ' + width);
     await page.click(directory + '[href="/category/cat_royal_jewelry"]');

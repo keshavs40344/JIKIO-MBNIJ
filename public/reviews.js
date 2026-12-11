@@ -1,7 +1,5 @@
 const reviewById = id => document.getElementById(id);
-const productReviewPanel = reviewById('pdp-reviews');
-const reviewJump = reviewById('pdp-reviews-jump');
-const reviewForm = reviewById('review-form');
+let productReviewPanel, reviewJump, reviewForm;
 const reviewDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
 let activeReviewSlug;
 let productReviewRequest = 0;
@@ -87,7 +85,11 @@ async function loadProductReviews(slug) {
   }
 }
 
-reviewJump.addEventListener('click', () => reviewById('pdp-reviews-title').focus());
+function initProductReviewView() {
+  productReviewPanel = reviewById('pdp-reviews');
+  reviewJump = reviewById('pdp-reviews-jump');
+  reviewForm = reviewById('review-form');
+  reviewJump.addEventListener('click', () => reviewById('pdp-reviews-title').focus());
 reviewById('review-sign-in').addEventListener('click', () => showPortalSignIn('customer'));
 reviewForm.addEventListener('submit', async event => {
   event.preventDefault();
@@ -121,6 +123,7 @@ reviewForm.addEventListener('submit', async event => {
     button.disabled = false;
   }
 });
+}
 
 async function loadReviewQueue(offset = 0, confirmation = '') {
   const requestId = ++reviewQueueRequest;
@@ -156,7 +159,8 @@ async function loadReviewQueue(offset = 0, confirmation = '') {
   }
 }
 
-reviewById('review-queue-filter').addEventListener('change', () => loadReviewQueue());
+function initOwnerReviewView() {
+  reviewById('review-queue-filter').addEventListener('change', () => loadReviewQueue());
 reviewById('review-queue-prev').addEventListener('click', () => loadReviewQueue(Math.max(0, reviewQueueOffset - reviewQueueStep)));
 reviewById('review-queue-next').addEventListener('click', () => loadReviewQueue(reviewQueueOffset + reviewQueueStep));
 reviewById('owner-review-rows').addEventListener('click', async event => {
@@ -180,3 +184,5 @@ reviewById('owner-review-rows').addEventListener('click', async event => {
     for (const control of button.closest('.review-entry').querySelectorAll('button')) control.disabled = false;
   }
 });
+
+}

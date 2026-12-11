@@ -1,0 +1,21 @@
+<main id="view-account-returns" class="page-view">
+    <div class="section-wrapper page-container">
+      <nav class="atelier-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <a href="/account">Account</a> <span>/</span> <span class="current">Returns</span>
+      </nav>
+
+      <section class="returns-panel" aria-labelledby="customer-returns-title" data-return-list="customer">
+        <div class="return-list-header">
+          <h1 id="customer-returns-title" tabindex="-1">Your returns</h1>
+          <a href="/account/orders" class="btn btn-outline-dark btn-sm">View orders</a>
+        </div>
+        <p class="return-list-message" role="status"></p>
+        <div class="return-list-rows"></div>
+        <div class="return-list-pages" hidden>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="prev">Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="next">Next</button>
+        </div>
+      </section>
+    </div>
+    <div id="footer-returns-container"></div>
+  </main>

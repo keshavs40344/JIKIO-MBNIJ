@@ -1,0 +1,369 @@
+<main id="view-seller" class="portal-view">
+    <div class="section-wrapper page-container">
+      <div class="section-header">
+        <div>
+          <span class="badge-pill">Seller Workspace</span>
+          <button type="button" class="btn btn-outline-gold btn-sm" onclick="signOutPortal('seller')">Sign out</button>
+          <h1 class="page-main-title">Seller workspace</h1>
+        </div>
+        <div class="portal-nav-tabs">
+          <button class="tab-btn active" onclick="switchSellerSubRoute('orders')">Orders</button>
+          <button class="tab-btn" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
+          <button class="tab-btn" onclick="switchSellerSubRoute('inventory')">Inventory</button>
+          <button class="tab-btn" onclick="switchSellerSubRoute('settlements')">Settlements</button>
+        </div>
+      </div>
+
+      <section id="seller-tab-onboarding" class="seller-sub-tab" style="display: none">
+        <h2>Seller application</h2>
+        <form id="seller-application-form" class="account-card" onsubmit="submitSellerApplication(event)" style="max-width: 32rem">
+          <div class="form-group">
+            <label for="seller-application-name">Store name</label>
+            <input id="seller-application-name" name="storeName" required minlength="2" maxlength="100">
+          </div>
+          <div class="form-group">
+            <label for="seller-application-slug">Shop address <small>(optional)</small></label>
+            <input id="seller-application-slug" name="storeSlug" placeholder="rohitgarments" pattern="[a-z0-9][a-z0-9\-]{1,40}[a-z0-9]" minlength="3" maxlength="42" autocapitalize="none">
+            <small>If you leave it blank, IKIO creates a shop address for you.</small>
+          </div>
+          <div class="form-group">
+            <label for="seller-application-address">Registered business address</label>
+            <textarea id="seller-application-address" name="registeredAddress" required minlength="5" maxlength="300"></textarea>
+          </div>
+          <button class="btn btn-gold" type="submit">Submit application</button>
+        </form>
+        <p id="seller-application-status" role="status"></p>
+      </section>
+
+      <!-- Seller Sub-Tab 1: Orders -->
+      <div id="seller-tab-orders" class="seller-sub-tab">
+        <h3>Orders To Fulfill</h3>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Sub-Order ID</th>
+                <th>Parent Order</th>
+                <th>Tracking</th>
+                <th>Status</th>
+                <th>Seller amount</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="seller-orders-table-body">
+              <tr><td colspan="6" class="text-center">Loading orders...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Seller Sub-Tab 2: Catalogue -->
+      <div id="seller-tab-catalogue" class="seller-sub-tab" style="display: none;">
+        <div class="flex-between" style="margin-bottom: 20px;">
+          <div>
+            <h3>Your Workshop Catalogue</h3>
+            <p style="font-size: 0.8rem; color: var(--color-ink-muted);">Manage your submitted, approved, and active garments.</p>
+          </div>
+          <button class="btn btn-gold btn-sm" onclick="openAddProductModal()">+ Add New Garment</button>
+        </div>
+        <div id="seller-store-address" class="seller-store-address" aria-live="polite">Loading shop address…</div>
+          <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Category</th>
+                <th>Fabric</th>
+                <th>Moderation Status</th>
+                <th>Active</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="seller-catalog-table-body">
+              <tr><td colspan="6" class="text-center">Loading catalogue...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Seller Sub-Tab 3: Inventory -->
+      <div id="seller-tab-inventory" class="seller-sub-tab" style="display: none;">
+        <div class="flex-between" style="margin-bottom: 20px;">
+          <div>
+            <h3>Live Inventory Stock Levels</h3>
+            <p style="font-size: 0.8rem; color: var(--color-ink-muted);">Real-time stock controls. Out-of-stock items are automatically removed from active customer shopping.</p>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Color</th>
+                <th>Size</th>
+                <th>Selling Price</th>
+                <th>Available Stock</th>
+                <th>Reserved Stock</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="seller-inventory-table-body">
+              <tr><td colspan="7" class="text-center">Loading inventory...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Seller Sub-Tab 4: Settlements -->
+      <div id="seller-tab-settlements" class="seller-sub-tab" style="display: none;">
+        <div class="settlement-overview-card">
+          <div class="settle-metric">
+            <span class="metric-label">Current seller balance</span>
+            <span class="metric-val" id="seller-current-balance">—</span>
+          </div>
+        </div>
+
+        <h3 style="margin-top: 30px;">Seller ledger</h3>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Entry ID</th>
+                <th>Type</th>
+                <th>Sub-Order</th>
+                <th>Amount</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="seller-ledger-table-body">
+              <tr><td colspan="5" class="text-center">Loading ledger entries...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+<div class="modal-overlay" id="modal-seller-add-product" aria-hidden="true" role="dialog">
+    <div class="modal-container" style="max-width: 780px;">
+      <div class="modal-header">
+        <div>
+          <span class="badge-pill">Seller Workshop Upload</span>
+          <h3 style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.35rem;">Add New Garment to Catalogue</h3>
+        </div>
+        <button class="modal-close-btn" onclick="closeAddProductModal()" aria-label="Close modal">&times;</button>
+      </div>
+
+      <form id="seller-add-product-form" onsubmit="submitSellerProduct(event)" class="modal-content-pad">
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="prod-channel">Sell through</label>
+            <select id="prod-channel" aria-describedby="prod-channel-hint">
+              <option value="both">My shop and the IKIO marketplace</option>
+              <option value="store">My shop only</option>
+              <option value="marketplace">Marketplace only</option>
+            </select>
+            <small id="prod-channel-hint">Both channels share stock. Products appear only after approval.</small>
+            <label for="prod-title">Garment Title *</label>
+            <input type="text" id="prod-title" required placeholder="e.g. Handspun Bhagalpuri Tussar Silk Saree">
+          </div>
+          <div class="form-group">
+            <label for="prod-category">Marketplace Category *</label>
+            <select id="prod-category" required onchange="handleProductCategoryChange()">
+              <option value="">-- Select from taxonomy --</option>
+              <!-- Populated dynamically from state.categories -->
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="prod-subcategory">Subcategory</label>
+            <select id="prod-subcategory">
+              <option value="">-- Select subcategory (optional) --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="prod-brand">Brand / Atelier Label</label>
+            <input type="text" id="prod-brand" placeholder="e.g. Mithila Heritage Weavers Guild">
+          </div>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="prod-fabric">Fabric &amp; Material *</label>
+            <input type="text" id="prod-fabric" required placeholder="e.g. 100% Pure Tussar Silk">
+          </div>
+          <div class="form-group">
+            <label for="prod-occasion">Occasion &amp; Styling *</label>
+            <select id="prod-occasion" required>
+              <option value="Wedding">Wedding</option>
+              <option value="Festive" selected>Festive</option>
+              <option value="Royal Evening">Royal Evening</option>
+              <option value="Formal">Formal</option>
+              <option value="Daily Artisanal">Daily Artisanal</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="prod-description">Artisanal Description &amp; Craft Details *</label>
+          <textarea id="prod-description" rows="3" required placeholder="Detail the weave technique, artisan provenance, motif symbolism, and finish..."></textarea>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="prod-fit">Fit &amp; Silhouette</label>
+            <input type="text" id="prod-fit" placeholder="e.g. Traditional Drape (6.5m with blouse piece)">
+          </div>
+          <div class="form-group">
+            <label for="prod-care">Care Instructions</label>
+            <input type="text" id="prod-care" placeholder="e.g. Dry clean only. Store in muslin cloth.">
+          </div>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="prod-tags">Craft &amp; Style Tags</label>
+            <input type="text" id="prod-tags" placeholder="e.g. handpainted, pit-loom, bridal, tussar">
+          </div>
+          <div class="form-group">
+            <label for="prod-image">Product Photography URL</label>
+            <input type="url" id="prod-image" placeholder="https://... (or leave empty for curated default)">
+          </div>
+        </div>
+
+        <!-- Variant Specification & Commercials -->
+        <div style="background: var(--color-surface-warm); padding: 18px; border-radius: var(--radius-xs); border: 1px solid var(--color-border); margin: 16px 0;">
+          <h4 style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; color: var(--color-zari-gold);">Primary Variant &amp; Inventory Details</h4>
+          <div class="form-row-3col">
+            <div class="form-group">
+              <label for="var-color">Color Name *</label>
+              <input type="text" id="var-color" required placeholder="e.g. Madder Crimson">
+            </div>
+            <div class="form-group">
+              <label for="var-size">Size *</label>
+              <select id="var-size" required>
+                <option value="Free Size">Free Size (Sarees/Stoles)</option>
+                <option value="S">S (36)</option>
+                <option value="M">M (38)</option>
+                <option value="L">L (40)</option>
+                <option value="XL">XL (42)</option>
+                <option value="XXL">XXL (44)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="var-sku">SKU Code *</label>
+              <input type="text" id="var-sku" required placeholder="e.g. ICM-TUSSAR-01">
+            </div>
+          </div>
+          <div class="form-row-3col">
+            <div class="form-group">
+              <label for="var-mrp">MRP (₹) *</label>
+              <input type="number" id="var-mrp" required min="100" placeholder="e.g. 18500" oninput="updateSellerPricingPreview()">
+            </div>
+            <div class="form-group">
+              <label for="var-price">Selling Price (₹) *</label>
+              <input type="number" id="var-price" required min="100" placeholder="e.g. 14800" oninput="updateSellerPricingPreview()">
+            </div>
+            <div class="form-group">
+              <label for="var-cost">Private Cost Price (₹) <span style="font-size: 0.68rem; color: var(--color-ink-muted);">(Strictly Private)</span></label>
+              <input type="number" id="var-cost" min="1" placeholder="e.g. 9500" oninput="updateSellerPricingPreview()">
+            </div>
+          </div>
+          <div class="form-row-2col">
+            <div class="form-group">
+              <label for="var-stock">Initial Stock Quantity *</label>
+              <input type="number" id="var-stock" required min="1" max="1000" value="5">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tax & Statutory Classification (Seller Proposal) -->
+        <div style="background: var(--color-surface-warm); padding: 18px; border-radius: var(--radius-xs); border: 1px solid var(--color-border); margin: 16px 0;">
+          <h4 style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; color: var(--color-zari-gold);">Statutory Tax &amp; HSN Classification (Seller Proposal)</h4>
+          <div class="form-row-2col">
+            <div class="form-group">
+              <label for="prod-hsn">Proposed HSN Code *</label>
+              <input type="text" id="prod-hsn" required pattern="^[0-9]{2,8}$" placeholder="e.g. 5007 (Silk) or 6203 (Menswear)" value="5007">
+            </div>
+            <div class="form-group">
+              <label for="prod-gst-rate">Proposed GST Rate *</label>
+              <select id="prod-gst-rate" required onchange="updateSellerPricingPreview()">
+                <option value="0.05" selected>5% (Handloom / Silk Fabric / Value Concession)</option>
+                <option value="0.12">12% (Apparel / Embroidered Garments)</option>
+                <option value="0.18">18% (Luxury Composite / Bespoke)</option>
+                <option value="0.28">28% (Special High-Value)</option>
+                <option value="0">0% (Nil Rated)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="prod-tax-notes">Tax Classification Justification / Notes</label>
+            <input type="text" id="prod-tax-notes" placeholder="e.g. Pure handwoven Bhagalpuri Tussar silk certified under handloom schedule">
+          </div>
+        </div>
+
+        <!-- Shipping & Delivery Management -->
+        <div style="background: var(--color-surface-warm); padding: 18px; border-radius: var(--radius-xs); border: 1px solid var(--color-border); margin: 16px 0;">
+          <h4 style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; color: var(--color-zari-gold);">Shipping Fulfillment Management</h4>
+          <div class="form-row-3col">
+            <div class="form-group">
+              <label for="prod-shipping-method">Fulfillment Mode</label>
+              <select id="prod-shipping-method" onchange="toggleSellerDeliveryChargeInput()">
+                <option value="PLATFORM_STANDARD" selected>Platform Standard Courier (Free above ₹2,999)</option>
+                <option value="SELLER_MANAGED">Seller-Managed Courier (Direct Workshop Dispatch)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="prod-delivery-charge">Seller Delivery Charge (₹)</label>
+              <input type="number" id="prod-delivery-charge" min="0" value="0" placeholder="0" disabled oninput="updateSellerPricingPreview()">
+            </div>
+            <div class="form-group">
+              <label for="prod-dispatch-days">Dispatch Preparation (Days)</label>
+              <input type="number" id="prod-dispatch-days" min="1" max="30" value="3">
+            </div>
+          </div>
+        </div>
+
+        <!-- Real-Time Seller Net Settlement & Commercials Calculator -->
+        <div class="seller-earnings-card" id="seller-earnings-preview">
+          <h5>
+            <span>Live Commercials &amp; Net Settlement Preview</span>
+            <span style="font-size: 0.72rem; color: #7A766F; font-weight: normal;">Platform Commission: 12%</span>
+          </h5>
+          <div class="earnings-grid-metrics">
+            <div class="earnings-metric-item">
+              <div class="earnings-metric-label">Selling Price</div>
+              <div class="earnings-metric-val" id="prev-selling-price">₹14,800</div>
+            </div>
+            <div class="earnings-metric-item">
+              <div class="earnings-metric-label">Platform Fee (12%)</div>
+              <div class="earnings-metric-val commission" id="prev-commission">₹1,776</div>
+            </div>
+            <div class="earnings-metric-item">
+              <div class="earnings-metric-label">Net Settlement</div>
+              <div class="earnings-metric-val profit" id="prev-net-proceeds">₹13,024</div>
+            </div>
+            <div class="earnings-metric-item">
+              <div class="earnings-metric-label">Private Cost</div>
+              <div class="earnings-metric-val" id="prev-cost-price">₹9,500</div>
+            </div>
+            <div class="earnings-metric-item">
+              <div class="earnings-metric-label">Est. Gross Profit</div>
+              <div class="earnings-metric-val profit" id="prev-gross-margin">₹3,524 (23.8%)</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none;">
+          <button type="button" class="btn btn-outline-dark" onclick="closeAddProductModal()">Cancel</button>
+          <button type="submit" class="btn btn-gold" id="btn-submit-product">Submit for Moderation →</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL: ADMIN CATEGORY MANAGEMENT (Section 4)
+       ======================================================================== -->
+  

@@ -1,6 +1,7 @@
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
+import { allPageViews, publicPageViews, customerPageViews, readPageView } from "./page-views.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
@@ -219,6 +220,23 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     next();
   };
+
+  // Only the requested page markup is delivered; privileged views require a live session.
+  app.get("/api/v1/ui/views/:view", async (req, res, next) => {
+    const view = req.params.view;
+    if (!allPageViews.has(view)) { res.status(404).end(); return; }
+    res.set("Cache-Control", "private, no-store");
+    const deliver = () => res.type("html").send(readPageView(view));
+    if (publicPageViews.has(view)) { deliver(); return; }
+    await authenticate(req, res, () => {
+      try {
+        if (view === "view-admin") RbacGuard.assertSuperAdmin(req.user!);
+        else if (view === "view-seller") RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
+        else if (customerPageViews.has(view)) RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+        deliver();
+      } catch (error) { next(error); }
+    });
+  });
 
   // --------------------------------------------------------------------------
   // HEALTH & DISCOVERY

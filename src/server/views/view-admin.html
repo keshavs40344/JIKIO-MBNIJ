@@ -1,0 +1,559 @@
+<main id="view-admin" class="portal-view">
+    <div class="section-wrapper">
+      <button type="button" class="btn btn-outline-gold btn-sm" onclick="signOutPortal('admin')">Sign out</button>
+    </div>
+    <div class="section-wrapper page-container">
+      <div class="section-header">
+        <div>
+          <span class="badge-pill">Owner Governance Console</span>
+          <h1 class="page-main-title">Platform Administration</h1>
+          <button type="button" class="btn btn-outline-gold btn-sm" id="ikio-mode-open">Demo / Live</button>
+        </div>
+        <div class="portal-nav-tabs">
+          <button class="tab-btn active" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('orders')">Orders</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('returns')">Returns</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('reviews')">Reviews</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('categories')">Taxonomy &amp; Merchandising</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('sellers')">Seller Verification</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('audit')">Audit Logs</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('tax')">Tax Verification &amp; Policy</button>
+          <button class="tab-btn" onclick="switchAdminSubRoute('integrations')">Settings &rarr; API &amp; Integrations</button>
+        </div>
+      </div>
+
+      <section id="admin-tab-orders" class="admin-sub-tab" style="display:none"><h2>Recent orders</h2>
+        <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Channel</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
+      </section>
+      <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
+        <div class="review-queue-head">
+          <h2 id="owner-reviews-title">Review moderation</h2>
+          <label for="review-queue-filter">Status
+            <select id="review-queue-filter">
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Published</option>
+              <option value="REJECTED">Declined</option>
+            </select>
+          </label>
+        </div>
+        <p id="owner-review-status" role="status"></p>
+        <div id="owner-review-rows" class="review-list"></div>
+        <div class="review-queue-actions" id="review-queue-pagination" hidden>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="review-queue-prev">Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="review-queue-next">Next</button>
+        </div>
+      </section>
+      <section id="admin-tab-returns" class="admin-sub-tab returns-panel" style="display:none" aria-labelledby="owner-returns-title" data-return-list="admin">
+        <div class="return-list-header">
+          <h2 id="owner-returns-title">Return requests</h2>
+          <label>Status
+            <select id="return-queue-filter">
+              <option value="REQUESTED">Pending review</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Declined</option>
+              <option value="ALL">All requests</option>
+            </select>
+          </label>
+        </div>
+        <p class="return-list-message" role="status"></p>
+        <div class="return-list-rows"></div>
+        <div class="return-list-pages" hidden>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="prev">Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" data-return-page="next">Next</button>
+        </div>
+      </section>
+      <!-- Admin Tab 1: Product Moderation -->
+      <div id="admin-tab-moderation" class="admin-sub-tab">
+        <h3>Product Authenticity & Moderation Queue</h3>
+        <p style="font-size: 0.8rem; color: var(--color-ink-muted); margin-bottom: 16px;">Review seller-submitted garments. Approved garments automatically appear on homepage and category listings.</p>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product Title</th>
+                <th>Seller</th>
+                <th>Category</th>
+                <th>Fabric Claim</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-moderation-table-body">
+              <tr><td colspan="6" class="text-center">Loading queue...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Admin Tab: Categories & Taxonomy Merchandising (Section 4) -->
+      <div id="admin-tab-categories" class="admin-sub-tab" style="display: none;">
+        <div class="flex-between" style="margin-bottom: 20px;">
+          <div>
+            <h3>Marketplace Category Taxonomy &amp; Merchandising</h3>
+            <p style="font-size: 0.8rem; color: var(--color-ink-muted);">Centrally managed global categories. Sellers must select from this taxonomy.</p>
+          </div>
+          <button class="btn btn-gold btn-sm" onclick="openAdminCategoryModal()">+ Add New Category</button>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Category Name</th>
+                <th>Display Order</th>
+                <th>Live In-Stock Items</th>
+                <th>Homepage</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-categories-table-body">
+              <tr><td colspan="7" class="text-center">Loading taxonomy...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Admin Tab 2: Seller Verification -->
+      <div id="admin-tab-sellers" class="admin-sub-tab" style="display: none;">
+        <h3>Seller Verification Queue</h3>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Store Name</th>
+                <th>User ID</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-sellers-table-body">
+              <tr><td colspan="4" class="text-center">Loading sellers...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Admin Tab 3: Audit Logs -->
+      <div id="admin-tab-audit" class="admin-sub-tab" style="display: none;">
+        <h3>Immutable Audit Event Trail</h3>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Event ID</th>
+                <th>Action</th>
+                <th>Actor</th>
+                <th>Target</th>
+                <th>Timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="admin-audit-table-body">
+              <tr><td colspan="5" class="text-center">Loading audit events...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Admin Tab 5: Tax Verification & Policy -->
+      <div id="admin-tab-tax" class="admin-sub-tab" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px;">
+          <div>
+            <h3>Product Tax &amp; HSN Verification Governance</h3>
+            <p style="font-size: 0.8rem; color: var(--color-ink-muted); margin-top: 4px;">Review seller-proposed HSN classifications and GST rates before garments become checkout-eligible. Material product changes require reverification.</p>
+          </div>
+          <span class="badge-pill" style="background: rgba(196, 151, 82, 0.15); color: #B45309; border: 1px solid rgba(196, 151, 82, 0.3);">Statutory Compliance Queue</span>
+        </div>
+
+        <div class="table-responsive" style="margin-bottom: 32px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Product Title</th>
+                <th>Seller Store</th>
+                <th>Proposed HSN</th>
+                <th>Proposed Rate</th>
+                <th>Classification Notes</th>
+                <th>Verification Status</th>
+                <th>Super Admin Action</th>
+              </tr>
+            </thead>
+            <tbody id="admin-tax-table-body">
+              <tr><td colspan="7" class="text-center">Loading tax proposals queue...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Platform Tax & Shipping Policy Configuration -->
+        <div style="background: var(--color-surface-warm); padding: 24px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h4 style="margin: 0; font-family: var(--font-serif-display); font-size: 1.15rem; color: var(--color-ink-primary);">Marketplace Commercial Policy &amp; Tax Guidelines</h4>
+            <span class="status-pill paid">Central Server Calculation</span>
+          </div>
+          <div class="form-row-3col">
+            <div class="form-group">
+              <label>Standard Marketplace Commission</label>
+              <input type="text" value="12% (Immutable Platform Rate)" disabled style="background: #EFEFEF; color: #555;">
+            </div>
+            <div class="form-group">
+              <label>Standard Free Shipping Threshold</label>
+              <input type="text" value="₹2,999 (Platform Courier)" disabled style="background: #EFEFEF; color: #555;">
+            </div>
+            <div class="form-group">
+              <label>Standard Flat Delivery Charge</label>
+              <input type="text" value="₹150 (Orders below ₹2,999)" disabled style="background: #EFEFEF; color: #555;">
+            </div>
+          </div>
+          <p style="font-size: 0.78rem; color: var(--color-ink-muted); margin-top: 8px;">
+            <strong>Statutory Rule Notice:</strong> Handloom sarees with selling price &le; ₹1,000 qualify for 5% GST under HSN 5007 / 5208. Products priced above ₹1,000 or comprising composite zari / zardozi may fall under 12% or 18% based on state tax notifications. No blanket concession is applied without verified artisan credentials.
+          </p>
+        </div>
+      </div>
+
+      <!-- Admin Tab 6: Settings &rarr; API & Integrations Control Center -->
+      <div id="admin-tab-integrations" class="admin-sub-tab" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; flex-wrap: wrap; gap: 16px;">
+          <div>
+            <span class="badge-pill" style="background: rgba(196, 151, 82, 0.15); color: #B45309; border: 1px solid rgba(196, 151, 82, 0.3);">Platform Operations &bull; Settings &rarr; API &amp; Integrations</span>
+            <h3 style="margin-top: 6px; font-family: var(--font-serif-display); font-size: 1.5rem; color: var(--color-ink-primary);">API &amp; Integrations Control Center</h3>
+            <p style="font-size: 0.85rem; color: var(--color-ink-muted); max-width: 680px; margin-top: 4px;">
+              Centrally manage payment gateway, logistics, and notification configurations. All credentials are encrypted at rest with AES-256-GCM and never exposed to client-side code.
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-outline-dark btn-sm" onclick="loadAdminIntegrations()">&#x21bb; Refresh Status</button>
+            <button class="btn btn-gold btn-sm" onclick="runPaytmConnectionTest()">&#x2713; Test Paytm Connection</button>
+          </div>
+        </div>
+
+        <!-- 1. System Integration Health & Summary Overview -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px;">
+          <div style="background: var(--color-surface-warm); padding: 16px 20px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+            <span style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-ink-muted); font-weight: 600;">Active Gateway</span>
+            <div style="font-family: var(--font-serif-display); font-size: 1.35rem; color: var(--color-ink-primary); margin-top: 4px;" id="stat-active-gateway">Paytm Gateway</div>
+            <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #047857; margin-top: 6px; display: inline-block;">Primary Active Provider</span>
+          </div>
+          <div style="background: var(--color-surface-warm); padding: 16px 20px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+            <span style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-ink-muted); font-weight: 600;">Environment Mode</span>
+            <div style="font-family: var(--font-serif-display); font-size: 1.35rem; color: var(--color-ink-primary); margin-top: 4px;" id="stat-env-mode">Staging / Sandbox</div>
+            <span class="badge" style="background: rgba(196, 151, 82, 0.15); color: #B45309; margin-top: 6px; display: inline-block;" id="stat-env-badge">Testing Environment</span>
+          </div>
+          <div style="background: var(--color-surface-warm); padding: 16px 20px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+            <span style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-ink-muted); font-weight: 600;">Secret Security</span>
+            <div style="font-family: var(--font-serif-display); font-size: 1.35rem; color: var(--color-ink-primary); margin-top: 4px;">AES-256-GCM</div>
+            <span class="badge" style="background: rgba(59, 130, 246, 0.15); color: #1D4ED8; margin-top: 6px; display: inline-block;">Encrypted at Rest</span>
+          </div>
+          <div style="background: var(--color-surface-warm); padding: 16px 20px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+            <span style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-ink-muted); font-weight: 600;">Webhook Protection</span>
+            <div style="font-family: var(--font-serif-display); font-size: 1.35rem; color: var(--color-ink-primary); margin-top: 4px;">HMAC-SHA256</div>
+            <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #047857; margin-top: 6px; display: inline-block;">Replay Protected</span>
+          </div>
+        </div>
+
+        <!-- 2. Payment Gateway Configuration (Paytm Active + Extensible Stubs) -->
+        <div style="margin-bottom: 32px;">
+          <h4 style="font-family: var(--font-serif-display); font-size: 1.2rem; color: var(--color-ink-primary); margin-bottom: 12px;">Payment Gateways</h4>
+          
+          <!-- Paytm Card (Official Integrated Gateway) -->
+          <div style="background: #FFFFFF; border: 1.5px solid var(--color-gold); border-radius: var(--radius-sm); padding: 24px; margin-bottom: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; flex-wrap: wrap; gap: 8px;">
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <h4 style="margin: 0; font-size: 1.15rem; color: var(--color-ink-primary);">Paytm Payment Gateway</h4>
+                  <span class="status-pill paid" id="paytm-status-pill">Active Provider</span>
+                  <span class="badge" style="background: rgba(0, 186, 242, 0.1); color: #00BAF2; font-weight: 600;">Owner API Configured</span>
+                </div>
+                <p style="font-size: 0.8rem; color: var(--color-ink-muted); margin-top: 4px;">
+                  Official Indian Payment Gateway supporting UPI, Credit/Debit Cards, Net Banking &amp; Paytm Wallet.
+                </p>
+              </div>
+              <div style="display: flex; gap: 8px;">
+                <button class="btn btn-outline-dark btn-sm" onclick="openCredentialModal('paytm', 'Paytm Merchant Key')">&#128272; Replace Key</button>
+                <button class="btn btn-gold btn-sm" onclick="runPaytmConnectionTest()">Test Diagnostics</button>
+              </div>
+            </div>
+
+            <form id="form-paytm-config" onsubmit="savePaytmConfig(event)" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+              <div class="form-group">
+                <label for="cfg-paytm-mid">Merchant ID (MID) *</label>
+                <input type="text" id="cfg-paytm-mid" required placeholder="e.g. VESPERA_MID_2026">
+              </div>
+              <div class="form-group">
+                <label for="cfg-paytm-key-masked">Merchant Key (Encrypted Secret)</label>
+                <div style="display: flex; gap: 8px;">
+                  <input type="password" id="cfg-paytm-key-masked" value="••••••••" disabled style="background: #F4F4F4; color: #888;">
+                  <button type="button" class="btn btn-outline-dark btn-sm" onclick="openCredentialModal('paytm', 'Paytm Merchant Key')">Change</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="cfg-paytm-env">Environment Gateway</label>
+                <select id="cfg-paytm-env">
+                  <option value="staging">Staging / Sandbox (securegw-stage.paytm.in)</option>
+                  <option value="production">Production Live (securegw.paytm.in)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfg-paytm-website">Website Parameter</label>
+                <input type="text" id="cfg-paytm-website" placeholder="WEBSTAGING or DEFAULT">
+              </div>
+              <div class="form-group">
+                <label for="cfg-paytm-channel">Channel ID</label>
+                <input type="text" id="cfg-paytm-channel" placeholder="WEB">
+              </div>
+              <div class="form-group">
+                <label for="cfg-paytm-callback">Authoritative Callback URL</label>
+                <input type="text" id="cfg-paytm-callback" readonly style="background: #F4F4F4; color: #666;" value="/api/v1/payments/paytm/callback">
+              </div>
+              <div style="grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-top: 8px;">
+                <button type="submit" class="btn btn-dark btn-sm">Save Paytm Settings</button>
+              </div>
+            </form>
+
+            <!-- Live Diagnostic Output Box -->
+            <div id="paytm-diagnostic-box" style="margin-top: 16px; background: #FAF9F6; border: 1px dashed var(--color-border); border-radius: var(--radius-sm); padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; font-size: 0.8rem;">
+              <div>
+                <strong>Connection Diagnostic:</strong>
+                <span id="paytm-diag-status" style="margin-left: 8px; color: var(--color-ink-muted);">Click "Test Diagnostics" to execute backend verification.</span>
+              </div>
+              <span id="paytm-diag-time" style="color: var(--color-ink-muted); font-size: 0.75rem;"></span>
+            </div>
+          </div>
+
+          <!-- Other Gateways (Clear 'Not Integrated' Stubs with Safe Switching) -->
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
+            <div style="background: var(--color-surface-warm); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 16px 20px; opacity: 0.85;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h5 style="margin: 0; font-size: 0.95rem;">Razorpay Payment Gateway</h5>
+                <span class="status-pill cancelled">Not Integrated</span>
+              </div>
+              <p style="font-size: 0.78rem; color: var(--color-ink-muted); margin: 8px 0 12px;">Adapter planned for multi-gateway failover in future architecture releases.</p>
+              <button class="btn btn-outline-dark btn-sm" disabled style="cursor: not-allowed; opacity: 0.6;">Switch to Razorpay (Blocked)</button>
+            </div>
+
+            <div style="background: var(--color-surface-warm); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 16px 20px; opacity: 0.85;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h5 style="margin: 0; font-size: 0.95rem;">Stripe International Payments</h5>
+                <span class="status-pill cancelled">Not Integrated</span>
+              </div>
+              <p style="font-size: 0.78rem; color: var(--color-ink-muted); margin: 8px 0 12px;">Planned for cross-border diaspora and international currency checkout.</p>
+              <button class="btn btn-outline-dark btn-sm" disabled style="cursor: not-allowed; opacity: 0.6;">Switch to Stripe (Blocked)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Shipping, Logistics & Notifications Categories -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 32px;">
+          <!-- Logistics -->
+          <div style="background: #FFFFFF; border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <h5 style="margin: 0; font-family: var(--font-serif-display); font-size: 1.05rem;">Shipping &amp; Logistics Partners</h5>
+              <span class="badge" style="background: #F4F4F4; color: #666;">2 Providers</span>
+            </div>
+            <div style="padding: 12px; background: var(--color-surface-warm); border-radius: var(--radius-sm); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <strong>Shiprocket Domestic</strong><br>
+                <small style="color: var(--color-ink-muted);">API Tracking &amp; Label Creation</small>
+              </div>
+              <span class="status-pill under_review">Planned</span>
+            </div>
+            <div style="padding: 12px; background: var(--color-surface-warm); border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <strong>Delhivery Express</strong><br>
+                <small style="color: var(--color-ink-muted);">Surface &amp; Express Cargo</small>
+              </div>
+              <span class="status-pill under_review">Planned</span>
+            </div>
+          </div>
+
+          <!-- Notifications & Email -->
+          <div style="background: #FFFFFF; border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <h5 style="margin: 0; font-family: var(--font-serif-display); font-size: 1.05rem;">Notifications &amp; Transactional Email</h5>
+              <span class="badge" style="background: #F4F4F4; color: #666;">Transactional</span>
+            </div>
+            <div style="padding: 12px; background: var(--color-surface-warm); border-radius: var(--radius-sm); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <strong>Resend Transactional API</strong><br>
+                <small style="color: var(--color-ink-muted);">Order confirmation &amp; OTP</small>
+              </div>
+              <span class="status-pill under_review">Planned</span>
+            </div>
+            <div style="padding: 12px; background: var(--color-surface-warm); border-radius: var(--radius-sm); display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <strong>WhatsApp Business Cloud API</strong><br>
+                <small style="color: var(--color-ink-muted);">Direct artisan shipment alerts</small>
+              </div>
+              <span class="status-pill under_review">Planned</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Webhook Monitoring Panel -->
+        <div style="background: #FFFFFF; border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 20px; margin-bottom: 32px;">
+          <h4 style="font-family: var(--font-serif-display); font-size: 1.15rem; margin-bottom: 12px;">Live Webhook Endpoints &amp; Replay Safeguards</h4>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Integration</th>
+                  <th>Webhook Endpoint URL</th>
+                  <th>Signature Protocol</th>
+                  <th>Replay Protection</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Paytm Payment Gateway</strong></td>
+                  <td><code>/api/v1/payments/paytm/webhook</code></td>
+                  <td>HMAC-SHA256 (x-paytm-signature)</td>
+                  <td><span class="badge" style="background: rgba(16,185,129,0.1); color: #047857;">Idempotent Dedup</span></td>
+                  <td><span class="status-pill paid">Listening &bull; Verified</span></td>
+                </tr>
+                <tr>
+                  <td><strong>Shiprocket Status Sync</strong></td>
+                  <td><code>/api/v1/logistics/shiprocket/webhook</code></td>
+                  <td>Bearer Token</td>
+                  <td>Tracking State Guard</td>
+                  <td><span class="status-pill under_review">Unconfigured</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 5. Configuration History & Audit Logs -->
+        <div>
+          <h4 style="font-family: var(--font-serif-display); font-size: 1.15rem; margin-bottom: 12px;">Integration Audit History &amp; Configuration Log</h4>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Action</th>
+                  <th>Integration</th>
+                  <th>Authorized Administrator</th>
+                  <th>Changed Properties (Secrets Excluded)</th>
+                  <th>Status / Notes</th>
+                </tr>
+              </thead>
+              <tbody id="admin-integrations-history-tbody">
+                <tr><td colspan="6" class="text-center">Loading integration audit records...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+<dialog id="ikio-mode-dialog" class="ikio-mode-dialog" aria-labelledby="ikio-mode-title">
+    <form method="dialog"><button aria-label="Close environment choices" type="submit">×</button></form>
+    <h2 id="ikio-mode-title">Choose an environment</h2>
+    <p>Demo and Live use separate accounts, inventory and orders. Opening another environment does not change anyone else’s session.</p>
+    <div id="ikio-mode-options" aria-live="polite"></div>
+  </dialog>
+<div class="modal-overlay" id="modal-admin-category" aria-hidden="true" role="dialog">
+    <div class="modal-container" style="max-width: 650px;">
+      <div class="modal-header">
+        <div>
+          <span class="badge-pill">Marketplace Governance</span>
+          <h3 style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.35rem;" id="modal-category-title">Add Global Category</h3>
+        </div>
+        <button class="modal-close-btn" onclick="closeAdminCategoryModal()" aria-label="Close modal">&times;</button>
+      </div>
+
+      <form id="admin-category-form" onsubmit="submitAdminCategory(event)" class="modal-content-pad">
+        <input type="hidden" id="cat-form-id" value="">
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="cat-name">Category Display Name *</label>
+            <input type="text" id="cat-name" required placeholder="e.g. Royal Jewelry & Heirlooms">
+          </div>
+          <div class="form-group">
+            <label for="cat-slug">URL Slug *</label>
+            <input type="text" id="cat-slug" required placeholder="e.g. royal-jewelry">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="cat-desc">Description</label>
+          <textarea id="cat-desc" rows="2" placeholder="Brief description of this artisanal department..."></textarea>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="cat-subtitle">Homepage Subtitle / Kicker</label>
+            <input type="text" id="cat-subtitle" placeholder="e.g. Kundan & Polki Heirlooms">
+          </div>
+          <div class="form-group">
+            <label for="cat-tag">Merchandising Badge</label>
+            <input type="text" id="cat-tag" placeholder="e.g. Imperial Heirlooms">
+          </div>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label for="cat-order">Display Order</label>
+            <input type="number" id="cat-order" value="8" min="1">
+          </div>
+          <div class="form-group">
+            <label for="cat-image">Department Image URL</label>
+            <input type="text" id="cat-image" placeholder="/assets/campaigns/campaign-accessories.jpg">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="cat-subcategories">Subcategories (comma-separated)</label>
+          <input type="text" id="cat-subcategories" placeholder="e.g. Polki Necklaces, Jadau Bangles, Maang Tikka">
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 10px; margin: 14px 0;">
+          <input type="checkbox" id="cat-show-home" checked style="width: 18px; height: 18px;">
+          <label for="cat-show-home" style="font-size: 0.85rem; font-weight: 500; cursor: pointer;">Show in Homepage Department Discovery &amp; Merchandising</label>
+        </div>
+
+        <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none;">
+          <button type="button" class="btn btn-outline-dark" onclick="closeAdminCategoryModal()">Cancel</button>
+          <button type="submit" class="btn btn-gold">Save Category &rarr;</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Replace Integration Credential Secret -->
+  <div class="modal-overlay" id="modal-admin-credential-replace" aria-hidden="true" role="dialog" style="display: none;">
+    <div class="modal-container" style="max-width: 520px;">
+      <div class="modal-header">
+        <div>
+          <span class="badge-pill" style="background: rgba(196,151,82,0.15); color: #B45309;">Secret Vault Encryption</span>
+          <h3 id="modal-credential-title" style="margin-top: 4px; font-family: var(--font-serif-display); font-size: 1.25rem;">Replace Merchant Secret</h3>
+        </div>
+        <button class="modal-close-btn" onclick="closeCredentialModal()" aria-label="Close modal">&times;</button>
+      </div>
+
+      <form id="admin-credential-form" onsubmit="submitCredentialReplacement(event)" class="modal-content-pad">
+        <input type="hidden" id="cred-integration-id">
+        <p style="font-size: 0.82rem; color: var(--color-ink-muted); margin-bottom: 16px;">
+          The new signing secret will be encrypted immediately using AES-256-GCM. Stored values are never transmitted back to client browsers or printed in server logs.
+        </p>
+
+        <div class="form-group">
+          <label for="cred-new-secret" id="lbl-new-secret">New Merchant Secret / Signing Key *</label>
+          <input type="password" id="cred-new-secret" required placeholder="Enter new secret key" autocomplete="new-password">
+          <small style="font-size: 0.72rem; color: var(--color-ink-muted); margin-top: 4px; display: block;">Minimum 8 characters. Case sensitive.</small>
+        </div>
+
+        <div class="form-group" style="margin-top: 12px;">
+          <label for="cred-confirm-secret">Confirm New Secret *</label>
+          <input type="password" id="cred-confirm-secret" required placeholder="Re-enter secret to confirm" autocomplete="new-password">
+        </div>
+
+        <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-outline-dark btn-sm" onclick="closeCredentialModal()">Cancel</button>
+          <button type="submit" class="btn btn-gold btn-sm">Encrypt &amp; Store Secret &rarr;</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  

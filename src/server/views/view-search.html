@@ -1,0 +1,37 @@
+<main id="view-search" class="page-view">
+    <div class="section-wrapper page-container">
+      <nav class="atelier-breadcrumbs">
+        <a href="/">Home</a> <span>/</span> <span class="current">Search Results</span>
+      </nav>
+
+      <div class="shop-header-banner">
+        <div class="shop-header-info">
+          <span class="badge-pill">Search Discovery</span>
+          <h1 class="page-main-title" id="search-title">Search Results</h1>
+          <p class="page-main-desc" id="search-desc">Querying handcrafted inventory across all regional guild collections.</p>
+        </div>
+        <div class="shop-header-stats">
+          <span class="count-badge" id="search-results-count">0 Results</span>
+        </div>
+      </div>
+
+      <div class="search-box-large">
+        <input type="search" id="search-page-input" placeholder="Search by craft, silk, occasion, or motif..." onkeydown="if(event.key==='Enter') executeSearchPage()">
+        <button class="btn btn-gold" onclick="executeSearchPage()">Search Archives</button>
+      </div>
+
+      <div class="product-cards-grid" id="search-products-grid" style="margin-top: 32px;"></div>
+
+      <div class="empty-state-card" id="search-empty-state" style="display: none;">
+        <h3>No Exact Matches Found</h3>
+        <p>No artisanal garments match your search term. Explore popular handcrafted categories:</p>
+        <div class="popular-search-tags" style="margin-top: 14px;">
+          <a href="/category/cat_ethnic" class="btn btn-outline-white btn-sm">Tussar Silk Sarees</a>
+          <a href="/category/cat_wedding" class="btn btn-outline-white btn-sm">Bridal Lehengas</a>
+          <a href="/category/cat_men" class="btn btn-outline-white btn-sm">Royal Bandhgalas</a>
+          <a href="/category/cat_footwear" class="btn btn-outline-white btn-sm">Zardozi Mojaris</a>
+        </div>
+      </div>
+    </div>
+    <div id="footer-search-container"></div>
+  </main>

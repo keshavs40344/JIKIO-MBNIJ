@@ -130,7 +130,8 @@ fetch('/api/v1/runtime-mode').then(response => response.ok ? response.json() : n
   if (runtime?.mode === 'demo') document.getElementById('ikio-demo-banner').hidden = false;
 }).catch(() => { /* This banner is supplemental, not a checkout control. */ });
 
-document.getElementById('ikio-mode-open')?.addEventListener('click', async () => {
+function initOwnerModeView() {
+  document.getElementById('ikio-mode-open')?.addEventListener('click', async () => {
   const dialog = document.getElementById('ikio-mode-dialog');
   const options = document.getElementById('ikio-mode-options');
   options.textContent = 'Checking environment connections…';
@@ -176,6 +177,7 @@ document.getElementById('ikio-mode-open')?.addEventListener('click', async () =>
     options.textContent = error.message || 'Unable to load environment choices.';
   }
 });
+}
 
 let editorialRequest;
 function loadEditorialVideo() {
