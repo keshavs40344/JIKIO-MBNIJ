@@ -700,21 +700,23 @@ async function submitPortalSignIn(event) {
 
 async function signOutPortal(portal) {
   const token = state[`${portal}Token`];
-  await fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   state[`${portal}Token`] = null;
   if (portal === 'customer') {
     saveCustomerSession(null);
     state.customerEmail = '';
-    for (const id of ['account-orders-list', 'order-detail-content']) {
-      const container = document.getElementById(id);
-      if (container) container.replaceChildren();
-    }
-  } else {
-    // Clear rendered portal data along with the in-memory session.
-    window.location.reload();
-    return;
   }
-  handleRoute(window.location.pathname, window.location.search);
+  // Hide private views immediately; discard the mounted DOM and any in-flight work on reload.
+  for (const id of ['view-account','view-account-orders','view-account-order-detail','view-account-returns','view-admin','view-seller']) {
+    const view = document.getElementById(id);
+    if (view) view.remove();
+  }
+  try {
+    const response = await fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+    if (!response.ok && response.status !== 401) throw new Error('Revocation not confirmed');
+  } catch {
+    window.alert('Signed out on this device. Server session revocation could not be confirmed; the token will expire.');
+  }
+  window.location.reload();
 }
 
 // --------------------------------------------------------------------------

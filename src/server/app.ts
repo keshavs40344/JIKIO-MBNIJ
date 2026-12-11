@@ -3,6 +3,7 @@ import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
 import { browsePage, renderBrowse, renderBrowseProduct } from "./browse-renderer.js";
 import { rankCatalogue } from "../storefront/search-ranking.js";
+import { createAuthAttemptGuard } from "../middleware/auth-attempt-guard.js";
 import { createCorsAndOriginGuard } from "../middleware/origin-guard.js";
 import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
@@ -187,7 +188,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   } }));
 
+  const authAttemptGuard = createAuthAttemptGuard();
+  const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
+  const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
   // Authentication Middleware
+  const currentIdentity = async (decoded: AuthenticatedUser): Promise<AuthenticatedUser | null> => {
+    const user = await repo.findUserById(decoded.userId);
+    if (!user?.isActive || user.role !== decoded.role) return null;
+    const seller = decoded.role === UserRole.SELLER_APPLICANT || decoded.role === UserRole.APPROVED_SELLER ? await repo.findSellerProfileByUserId(user.id) : null;
+    if ((seller?.id ?? null) !== (decoded.sellerId ?? null)) return null;
+    return {...decoded,email:user.email,role:user.role,sellerId:seller?.id ?? null};
+  };
   const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -203,7 +214,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       const decoded = tokenService.verifyAccessToken(token);
 
-      const sessionCheck = await sessionManager.validateSession(decoded.sessionId);
+      const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
       if (!sessionCheck.valid) {
         res.status(401).json({
           success: false,
@@ -213,7 +224,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      req.user = decoded;
+      const identity = await currentIdentity(decoded);
+      if (!identity) {
+        res.status(401).json({success:false,error:{code:"SESSION_INVALID",message:"Account access changed. Sign in again."}});
+        return;
+      }
+      req.user = identity;
       next();
     } catch {
       res.status(401).json({
@@ -230,9 +246,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
         const decoded = tokenService.verifyAccessToken(authHeader.substring(7));
-        const sessionCheck = await sessionManager.validateSession(decoded.sessionId);
+        const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
         if (sessionCheck.valid) {
-          req.user = decoded;
+          req.user = (await currentIdentity(decoded)) ?? undefined;
         }
       } catch {
         // Guest mode continues
@@ -620,14 +636,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // AUTHENTICATION
   // --------------------------------------------------------------------------
-  app.post("/api/v1/auth/customer/register", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/auth/customer/register", authAttemptGuard("register"), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password, phone } = req.body;
-      if (!email || !password) {
+      const parsed = registrationInput.safeParse(req.body);
+      if (!parsed.success) {
         res.status(400).json({ success: false, error: { message: "Email and password are required." } });
         return;
       }
 
+      const {email,password,phone} = parsed.data;
       const existing = await repo.findUserByEmail(email);
       if (existing) {
         res.status(409).json({ success: false, error: { message: "Account with this email already exists." } });
@@ -663,10 +680,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  app.post("/api/v1/auth/customer/login", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/auth/customer/login", authAttemptGuard("customer"), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password } = req.body;
-      const user = await repo.findUserByEmail(email || "");
+      const parsed = loginInput.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({success:false,error:{message:"Invalid sign-in fields."}}); return; }
+      const {email,password} = parsed.data;
+      const user = await repo.findUserByEmail(email);
 
       if (
         !user?.isActive ||
@@ -724,10 +743,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  app.post("/api/v1/auth/admin/login", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/auth/admin/login", authAttemptGuard("admin"), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email, password, totpCode } = req.body;
-      const user = await repo.findUserByEmail(email || "");
+      const parsed = loginInput.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({success:false,error:{message:"Invalid sign-in fields."}}); return; }
+      const {email,password,totpCode} = parsed.data;
+      const user = await repo.findUserByEmail(email);
 
       if (!user?.isActive || user.role !== UserRole.SUPER_ADMIN || !(await PasswordService.verify(password || "", user.passwordHash))) {
         await auditLogger.logSecurityEvent({
@@ -808,6 +829,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  app.post("/api/v1/auth/logout-all", authenticate, async (req, res) => {
+    await sessionManager.revokeAllUserSessions(req.user!.userId);
+    res.json({success:true,message:"All sessions revoked."});
   });
 
   // --------------------------------------------------------------------------
