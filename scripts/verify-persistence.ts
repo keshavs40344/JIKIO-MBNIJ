@@ -224,11 +224,44 @@ try {
   assert.deepEqual(returnAudit.find(event => event.targetId === originalReturn.id)?.detailsSanitized, { decision: "REJECTED" });
   assert.equal(returnAudit.filter(event => event.targetId === originalReturn.id).length, 1);
 
+  await repo.updateVariantStock(variant.id, 5);
+  const since = new Date(Date.now() - 7 * 86_400_000);
+  const providers = ["FIXTURE_VERIFIED"];
+  const ordersForTrending: string[] = [];
+  for (const mode of ["DEMO", "CARD", "CARD", "CARD"]) {
+    const email = `trend-${ordersForTrending.length}-${id}@example.test`;
+    await login(`trend-${ordersForTrending.length}`, true);
+    const buyer = await repo.findUserByEmail(email);
+    assert.ok(buyer);
+    const sale = await repo.createCustomerOrder(
+      buyer.id, buyer.email, [{ variantId: variant.id, quantity: 1 }], checkout.shippingAddress, undefined,
+      { paymentMethod: mode }
+    );
+    ordersForTrending.push(sale.id);
+    await repo.prisma.fulfilmentSubOrder.update({
+      where: { id: sale.subOrders[0].id }, data: { status: "DELIVERED", deliveredAt: new Date() },
+    });
+    await repo.prisma.paymentTransaction.create({
+      data: {
+        orderId: sale.id, paymentProvider: providers[0], transactionReference: randomUUID(),
+        amount: sale.totalAmount, status: "PAID", isReconciled: true,
+      },
+    });
+    if (ordersForTrending.length < 4) assert.deepEqual(await repo.listTrendingProductIds(since, providers), []);
+  }
+  assert.deepEqual(await repo.listTrendingProductIds(since, providers), [listing.id]);
+  assert.deepEqual(await repo.listTrendingProductIds(since, ["OTHER_PROVIDER"]), []);
+  const demoHighlights = await api.get("/api/v1/discovery/highlights").expect(200);
+  assert.equal(demoHighlights.body.data.kind, "arrivals");
+  await repo.prisma.paymentTransaction.updateMany({
+    where: { orderId: ordersForTrending[3], paymentProvider: providers[0] }, data: { isReconciled: false },
+  });
+  assert.deepEqual(await repo.listTrendingProductIds(since, providers), []);
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);
   await api.get("/api/v1/seller/products").set("Authorization", seller).expect(401);
-  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, cross-channel isolation and stock contention, restart, fulfillment, ledger, verified reviews, return requests and seller suspension.");
+  console.log("PostgreSQL workflow passed: owner sign-in, seller approval, cross-channel isolation and stock contention, restart, fulfillment, ledger, verified reviews, return requests, organic Trending eligibility and seller suspension.");
 } finally {
   await repo.disconnect();
 }

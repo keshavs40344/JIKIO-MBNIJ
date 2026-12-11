@@ -1163,6 +1163,48 @@ async function renderHomepageCategoryGrids() {
   }
 }
 
+let homeHighlights;
+let highlightsRequest = 0;
+
+async function loadHomeHighlights() {
+  const request = ++highlightsRequest;
+  try {
+    const response = await fetch('/api/v1/discovery/highlights');
+    if (!response.ok) return;
+    const { data } = await response.json();
+    if (request !== highlightsRequest || location.pathname !== '/' || activeStore) return;
+    homeHighlights = data;
+    renderHomeDiscovery();
+  } catch {
+    // The catalogue already displays arrivals while highlights are unavailable.
+  }
+}
+
+function renderHomeDiscovery() {
+  const container = document.getElementById('homepage-new-arrivals-grid');
+  const title = document.getElementById('ik-discovery-title');
+  const subtitle = document.getElementById('ik-discovery-description');
+  const category = state.homepageFilter || 'all';
+  const all = state.products || [];
+  let products = category === 'all' ? all.slice(0, 8) : all.filter(item => item.product.categoryId === category);
+  title.textContent = category === 'all' ? 'New arrivals' : 'Shop the collection';
+  subtitle.textContent = 'Explore what sellers have available now.';
+  if (category === 'all' && homeHighlights &&
+      (homeHighlights.kind === 'trending' || homeHighlights.kind === 'editorial')) {
+    const trending = homeHighlights.kind === 'trending';
+    const selected = (trending ? homeHighlights.ids : homeHighlights.slugs).map(key => all.find(item =>
+      (trending ? item.product.id : item.product.slug) === key &&
+      item.variants.some(variant => variant.availableStock > 0))).filter(Boolean);
+    if (selected.length) {
+      products = selected;
+      title.textContent = trending ? 'Trending this week' : 'Editor’s picks';
+      subtitle.textContent = trending ? 'Based on verified, delivered purchases over the past 7 days.' : 'A selection from the IKIO edit.';
+    }
+  }
+  container.innerHTML = products.map(item => renderProductCardHtml(item)).join('') ||
+    '<p class="text-center">No products available in this collection.</p>';
+}
+
 async function renderHomepageNewArrivals() {
   const container = document.getElementById('homepage-new-arrivals-grid');
   if (!container) return;
@@ -1199,17 +1241,9 @@ async function renderHomepageNewArrivals() {
       }));
     }
 
-    // Filter products if a tab is selected
-    let displayed = arrivals;
-    if (state.homepageFilter && state.homepageFilter !== 'all') {
-      displayed = arrivals.filter((p) => p.product.categoryId === state.homepageFilter);
-    }
-
-    if (!displayed.length) {
-      container.innerHTML = '<p class="text-center" style="grid-column: 1/-1; padding: 24px; color: var(--color-ink-muted);">No products found in this category currently.</p>';
-      return;
-    }
-    container.innerHTML = displayed.map((item) => renderProductCardHtml(item)).join('');
+    homeHighlights = undefined;
+    renderHomeDiscovery();
+    if (location.pathname === '/' && !activeStore) loadHomeHighlights();
   } catch (err) {
     console.error('Error rendering homepage new arrivals:', err);
   }
@@ -1223,21 +1257,7 @@ function filterHomepageCatalog(category, btnEl) {
     button.setAttribute('aria-pressed', String(button === btnEl));
   });
 
-  const container = document.getElementById('homepage-new-arrivals-grid');
-  if (!container) return;
-
-  const allProducts = state.products || [];
-  let filtered = allProducts;
-  if (category !== 'all') {
-    filtered = allProducts.filter((item) => item.product.categoryId === category);
-  }
-
-  if (!filtered.length) {
-    container.innerHTML = `<p class="text-center" style="grid-column: 1/-1; padding: 32px; color: var(--color-ink-muted);">No products found in this category currently.</p>`;
-    return;
-  }
-
-  container.innerHTML = filtered.map((item) => renderProductCardHtml(item)).join('');
+  renderHomeDiscovery();
 }
 
 function handleMobileSearch(e) {

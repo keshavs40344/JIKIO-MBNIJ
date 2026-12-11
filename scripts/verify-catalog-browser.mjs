@@ -13,6 +13,7 @@ const categories = await repo.listCategories();
 const paths = categories.map(item => '/category/' + item.id);
 process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
 process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
+process.env.IKIO_EDITORIAL_PICK_SLUGS = 'katan-silk-handloom-sari';
 const server = createApp({ repo }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 let browser;
@@ -40,6 +41,11 @@ try {
     await fits('Jewellery at ' + width);
   }
   await visit('/');
+  await page.waitForFunction(() => document.getElementById('ik-discovery-title')?.textContent === 'Editor’s picks');
+  assert.equal(await page.$$eval('#homepage-new-arrivals-grid .product-card', cards => cards.length), 1);
+  assert.equal(await page.$eval('#homepage-new-arrivals-grid .product-card', card => card.dataset.productId), 'prod_katan_sari');
+  await page.click('#homepage-category-tabs-strip button:nth-child(2)');
+  assert.equal(await page.$eval('#ik-discovery-title', heading => heading.textContent), 'Shop the collection');
   await page.waitForSelector('#ik-style-edits .ik-story-card', { visible: true });
   assert.equal(await page.$$eval('.ik-story-card', links => links.length), 3);
   await page.click('[data-look-step="1"]');
