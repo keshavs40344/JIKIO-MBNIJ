@@ -1,3 +1,4 @@
+import { publicShell } from "./public-shell.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
@@ -147,8 +148,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     next();
   });
 
-  // Serve static assets from public/
-  app.use(express.static(path.resolve(process.cwd(), "public")));
+  // Pre-encode only the public HTML/CSS/JS shell. Account and other API responses are untouched.
+  const publicRoot = path.resolve(process.cwd(), "public");
+  const sendPublicShell = publicShell(publicRoot);
+  app.use((req, res, next) => {
+    if (!sendPublicShell(req, res, req.path)) next();
+  });
+  app.use(express.static(publicRoot, { maxAge: 0, setHeaders(res, file) {
+    if (file.includes(path.sep + "lookbook" + path.sep) && file.endsWith(".webp")) {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+    }
+  } }));
 
   // Authentication Middleware
   const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -2177,7 +2187,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
 
     // Serve public/index.html for all page views
-    const indexPath = path.resolve(process.cwd(), "public", "index.html");
+    if (sendPublicShell(req, res, "/index.html")) return;
+    const indexPath = path.join(publicRoot, "index.html");
     res.sendFile(indexPath, (err) => {
       if (err) next(err);
     });

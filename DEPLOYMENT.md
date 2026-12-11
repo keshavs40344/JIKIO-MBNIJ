@@ -103,3 +103,8 @@
 - Optional hosted platform subdomains: configure a wildcard DNS record and TLS for the actual marketplace domain. Set `JIKIO_STOREFRONT_BASE_DOMAIN` to the bare domain only after the ingress has been tested. Preserve the original public `Host` at the ingress; never override it with a user-controlled forwarding header.
 - Optional seller-owned domains: sellers can submit a hostname in the dashboard. The request does **not** activate it. As operator, verify ownership using the hosting provider's DNS record challenge, attach the hostname and issue HTTPS, then set `JIKIO_VERIFIED_STOREFRONT_HOSTS` to a JSON object such as `{"rohitgarments.example":"rohitgarments"}` and redeploy. Confirm the HTTPS hostname resolves to that approved storefront and a different shop is not reachable on that host. Remove the mapping at deprovisioning. Do not map arbitrary or unverified domains; owners retain their own registrar and DNS accounts.
 - These settings do not buy a domain, enable payments, or change existing checkout activation rules.
+
+### Storefront release quality
+
+- Keep the initial HTML, CSS and JavaScript below **100 KB Brotli**. Keep the small campaign hero below **100 KB**. The HTTP regression test verifies those budgets, cache validation, uncompressed fallback, and that no API payload is compressed by the storefront handler. Report transfer bytes separately from timings or Core Web Vitals.
+- Use owned seller photos or licensed editorial photography for live campaigns. Confirm permission and asset provenance before publishing. Illustrative imagery must not be presented as a photograph of the actual item or as proof of its origin. Do not add review, security, delivery or return promises that the product does not enforce.
