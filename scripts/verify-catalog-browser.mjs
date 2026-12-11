@@ -68,6 +68,14 @@ try {
     : request.continue());
   await page.click('#ikio-watch-play');
   assert.equal(await page.$eval('#ikio-watch iframe', frame => new URL(frame.src).hostname), 'www.youtube-nocookie.com');
+  await page.click('#ikio-watch-collection');
+  await page.waitForFunction(() => location.pathname === '/shop');
+  assert.equal(await page.$('#ikio-watch iframe'), null);
+  await page.evaluate(() => navigateTo('/'));
+  await page.waitForSelector('#ikio-watch-play', { visible: true });
+  await page.click('#ikio-watch-play');
+  await page.waitForSelector('#ikio-watch iframe');
+
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await visit('/');
   await page.waitForSelector(directory, { visible: true });

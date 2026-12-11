@@ -201,7 +201,16 @@ async function configureEditorialVideo() {
     frame.allow = 'autoplay; encrypted-media; picture-in-picture';
     frame.src = 'https://www.youtube-nocookie.com/embed/' + video.id + '?autoplay=1';
     const media = document.getElementById('ikio-watch-media');
-    media.replaceChildren(frame);
+    for (const item of media.children) item.hidden = true;
+    media.append(frame);
     frame.focus();
-  }, { once: true });
+  });
+}
+
+function stopEditorialVideo() {
+  const media = document.getElementById('ikio-watch-media');
+  const frame = media?.querySelector('iframe');
+  if (!frame) return;
+  frame.remove();
+  for (const item of media.children) item.hidden = false;
 }
