@@ -1506,22 +1506,25 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/seller/pricing-preview", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertApprovedSeller(req.user!);
-      const sellingPrice = Number(req.query.sellingPrice) || 0;
-      const costPrice = req.query.costPrice ? Number(req.query.costPrice) : undefined;
-      const proposedGstRate = req.query.gstRate !== undefined ? Number(req.query.gstRate) : 0.05;
-      const shippingMethod = (req.query.shippingMethod as ShippingMethod) || ShippingMethod.PLATFORM_STANDARD;
-      const sellerDeliveryCharge = Number(req.query.sellerDeliveryCharge) || 0;
-
-      if (sellingPrice <= 0) {
-        res.status(400).json({ success: false, error: { message: "sellingPrice must be greater than 0." } });
+      const priceInput = z.object({
+        sellingPrice: z.coerce.number().finite().gt(0).max(1000000000),
+        costPrice: z.coerce.number().finite().min(0).max(1000000000).optional(),
+        gstRate: z.coerce.number().refine(value => PERMITTED_GST_RATES.some(rate => rate === value)).default(0.05),
+        shippingMethod: z.nativeEnum(ShippingMethod).default(ShippingMethod.PLATFORM_STANDARD),
+        sellerDeliveryCharge: z.coerce.number().finite().min(0).max(1000000000).default(0),
+      });
+      const parsed = priceInput.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({success:false,error:{message:"Enter valid prices, shipping method and a permitted GST rate."}});
         return;
       }
+      const { sellingPrice, costPrice, gstRate: proposedGstRate, shippingMethod, sellerDeliveryCharge } = parsed.data;
 
       const commissionRate = repo.policyConfig.standardCommissionRate;
       const estimatedCommission = Math.round(sellingPrice * commissionRate);
       const estimatedTax = Math.round(sellingPrice * proposedGstRate);
       const estimatedNetProceeds = sellingPrice - estimatedCommission;
-      const estimatedGrossMargin = costPrice ? estimatedNetProceeds - costPrice : undefined;
+      const estimatedGrossMargin = costPrice !== undefined ? estimatedNetProceeds - costPrice : undefined;
 
       res.status(200).json({
         success: true,
