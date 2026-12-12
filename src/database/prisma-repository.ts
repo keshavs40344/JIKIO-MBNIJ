@@ -1,3 +1,4 @@
+import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
 import { discoveryScanLimit, rankDeliveredSales, simulatedPaymentMethods } from "../storefront/trending.js";
@@ -589,21 +590,21 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapUser(row) : null;
   }
 
-  public async updateCustomerProfile(
-    userId: string,
-    updates: { phone?: string | null }
-  ): Promise<UserRecord> {
-    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!existing) throw new Error("User not found.");
+  public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
+    const row=await this.prisma.user.findUnique({where:{id:userId},select:{phone:true,customerProfile:{select:{displayName:true,preferencesJson:true}}}});
+    if(!row)throw new Error("User not found.");
+    return {phone:row.phone??null,displayName:row.customerProfile?.displayName??null,preferences:safePreferences(row.customerProfile?.preferencesJson)};
+  }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
-        updatedAt: new Date(),
-      },
+  public async updateCustomerProfile(userId:string,updates:CustomerProfilePatch):Promise<CustomerProfileDetails>{
+    return this.runSerializableTransaction(async(tx:any)=>{
+      const user=await tx.user.update({where:{id:userId},data:{...(updates.phone!==undefined?{phone:updates.phone}:{}),updatedAt:new Date()},select:{phone:true}});
+      const previous=await tx.customerProfile.findUnique({where:{userId}});
+      const displayName=updates.displayName!==undefined?updates.displayName:previous?.displayName??null;
+      const preferences={...safePreferences(previous?.preferencesJson),...updates.preferences};
+      await tx.customerProfile.upsert({where:{userId},create:{userId,displayName,preferencesJson:preferences},update:{displayName,preferencesJson:preferences}});
+      return {phone:user.phone??null,displayName,preferences};
     });
-    return this.mapUser(updated);
   }
 
   public async updateUserRole(userId: string, role: UserRole): Promise<void> {
@@ -2534,11 +2535,12 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapOrder(row) : null;
   }
 
-  public async listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]> {
+  public async listCustomerOrders(customerId:string,paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]> {
     const rows = await this.prisma.customerOrder.findMany({
       where: { customerId },
       include: { subOrders: { include: { items: true } } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{createdAt:"desc"},{id:"asc"}],
+      ...(paging?{skip:paging.offset,take:paging.limit}:{}),
     });
     return rows.map((r: any) => this.mapOrder(r));
   }
