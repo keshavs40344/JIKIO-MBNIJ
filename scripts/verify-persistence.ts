@@ -74,6 +74,7 @@ try {
 
 
   const customer = await login("buyer", true);
+  await api.put("/api/v1/customer/profile").set("Authorization",customer).send({displayName:"Sample Buyer",phone:"+919876543210",preferences:{receiveEmailAlerts:false}}).expect(200);
   const checkout = {
     paymentMethod: "DEMO", items: [{ variantId: variant.id, quantity: 2 }],
     shippingAddress: { recipientName: "Sample buyer", street: "Sample street", city: "Delhi",
@@ -122,7 +123,13 @@ try {
   await repo.disconnect();
   ({ repo, api } = connect());
   await repo.initialize();
-  await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
+  const restoredProfile=await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
+  assert.equal(restoredProfile.body.data.displayName,"Sample Buyer");
+  assert.equal(restoredProfile.body.data.phone,"+919876543210");
+  assert.equal(restoredProfile.body.data.preferences.receiveEmailAlerts,false);
+  const orderPage=await api.get("/api/v1/customer/orders?limit=1&offset=0").set("Authorization",customer).expect(200);
+  assert.equal(orderPage.body.data.length,1);
+  assert.equal(orderPage.body.data[0].subOrders[0].commissionAmount,undefined);
   const reloaded = await api.get(`/api/v1/customer/orders/${order.id}`).set("Authorization", customer).expect(200);
   assert.equal(reloaded.body.data.orderNumber, order.orderNumber);
   assert.equal(reloaded.body.data.storeSellerId, results[0].status === 201 ? storeSellerId : null);
