@@ -16,14 +16,16 @@
       </div>
 
       <div class="search-box-large">
-        <input type="search" id="search-page-input" placeholder="Search by craft, silk, occasion, or motif..." onkeydown="if(event.key==='Enter') executeSearchPage()">
-        <button class="btn btn-gold" onclick="executeSearchPage()">Search Archives</button>
+        <input type="search" id="search-page-input" maxlength="200" placeholder="Search by craft, silk, occasion, or motif..." onkeydown="if(event.key==='Enter') executeSearchPage()">
+        <button class="btn btn-gold" onclick="executeSearchPage()">Search</button>
       </div>
 
+      <p id="search-status" role="status" aria-live="polite"></p>
       <div class="product-cards-grid" id="search-products-grid" style="margin-top: 32px;"></div>
 
+      <nav id="search-pages" aria-label="Search pages" class="flex-between" style="margin:24px 0"></nav>
       <div class="empty-state-card" id="search-empty-state" style="display: none;">
-        <h3>No Exact Matches Found</h3>
+        <h3>No matching products on this page</h3>
         <p>No artisanal garments match your search term. Explore popular handcrafted categories:</p>
         <div class="popular-search-tags" style="margin-top: 14px;">
           <a href="/category/cat_ethnic" class="btn btn-outline-white btn-sm">Tussar Silk Sarees</a>
