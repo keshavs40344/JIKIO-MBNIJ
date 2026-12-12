@@ -1528,7 +1528,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       where: { slug, ...this.publishedProductFilter() },
       include: {
         taxConfigs: { where: { isCurrent: true } },
-        variants: { include: { inventory: true } },
+        variants: { where: { isActive: true }, include: { inventory: true } },
       },
     });
     if (!row) return null;

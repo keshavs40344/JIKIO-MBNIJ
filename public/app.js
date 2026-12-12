@@ -1751,12 +1751,13 @@ function renderProductCardHtml(item, store = activeStore) {
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
       : 0;
   const mainImage = productImage(prod.images?.[0]);
-  const secondaryImage = (prod.images && prod.images[1]) || null;
+  const secondaryImage = prod.images?.[1] ? productImage(prod.images[1]) : null;
+  const requiresSelection = item.variants.length > 1;
   const productURL = scopedURL('/product/' + encodeURIComponent(prod.slug), store);
 
   // Extract unique colors for swatches
   const colorMap = new Map();
-  (item.variants || []).forEach((v) => {
+  (item.variants || []).filter(v => v.availableStock > 0).forEach((v) => {
     if (/^#[0-9a-f]{3,8}$/i.test(v.colorHex || '') && !colorMap.has(v.colorHex)) {
       colorMap.set(v.colorHex, v.colorName || 'Color');
     }
@@ -1781,7 +1782,7 @@ function renderProductCardHtml(item, store = activeStore) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${escapeHtml(prod.title)}">
+        <button type="button" class="card-quick-view-btn desktop-only" data-preview-slug="${escapeHtml(prod.slug)}" data-preview-store="${escapeHtml(store || '')}" onclick="openQuickView(this.dataset.previewSlug, this.dataset.previewStore)" aria-label="Quick preview ${escapeHtml(prod.title)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
@@ -1798,9 +1799,9 @@ function renderProductCardHtml(item, store = activeStore) {
           ${discountPct > 0 ? `<span class="card-discount">${discountPct}% OFF</span>` : ''}
         </div>
         <div class="product-card-actions">
-          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${escapeHtml(prod.title)} to Shopping Bag" ${primaryVariant.availableStock > 0 ? '' : 'disabled'}>
+          <button type="button" class="btn btn-card-quick-add" data-product-url="${escapeHtml(productURL)}" data-variant-id="${escapeHtml(primaryVariant.id)}" data-choose-variant="${requiresSelection}" onclick="this.dataset.chooseVariant === 'true' ? navigateTo(this.dataset.productUrl) : quickAddProductToCart(this.dataset.variantId)" aria-label="Add ${escapeHtml(prod.title)} to Shopping Bag" ${primaryVariant.availableStock > 0 ? '' : 'disabled'}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
-            <span>${primaryVariant.availableStock > 0 ? 'Add to Bag' : 'Out of stock'}</span>
+            <span>${primaryVariant.availableStock > 0 ? (requiresSelection ? 'Choose options' : 'Add to Bag') : 'Out of stock'}</span>
           </button>
         </div>
       </div>
@@ -1811,16 +1812,28 @@ function renderProductCardHtml(item, store = activeStore) {
 // --------------------------------------------------------------------------
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
+let pdpRequest;
 async function renderProductDetailPage(slug) {
+  pdpRequest?.abort();
+  const controller = new AbortController(); pdpRequest = controller;
+  const epoch = routeEpoch, store = activeStore;
+  const current = () => !controller.signal.aborted && epoch === routeEpoch && store === activeStore;
+  state.activePdpProduct = null; state.activePdpVariants = []; state.selectedVariant = null;
   resetProductReviews();
   const mainContent = document.getElementById('pdp-main-content');
   const notFoundState = document.getElementById('pdp-not-found');
   const relatedSection = document.getElementById('pdp-related-section');
-
+  const status = document.getElementById('pdp-load-status');
+  if(mainContent) mainContent.style.display='none';
+  if(relatedSection) relatedSection.style.display='none';
+  if(notFoundState) notFoundState.style.display='none';
+  if(status) status.textContent='Loading product…';
   try {
-    const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(slug)));
+    const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(slug), store),{signal:controller.signal});
     const json = await res.json();
-
+    if(!current()) return;
+    if(res.status !== 404 && (!res.ok || !json.success)) throw new Error('Product temporarily unavailable');
+    if(status) status.textContent='';
     if (!json.success || !json.data) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
@@ -1838,7 +1851,7 @@ async function renderProductDetailPage(slug) {
     const variants = item.variants;
     state.activePdpProduct = prod;
     state.activePdpVariants = variants;
-    state.selectedVariant = variants[0] || null;
+    state.selectedVariant = variants.find(v=>v.availableStock>0) || variants[0] || null;
     state.pdpQuantity = 1;
 
     // Track in recently viewed
@@ -1863,19 +1876,22 @@ async function renderProductDetailPage(slug) {
     }
 
     // Gallery & Weave Inspection Zoom
+    const badge = document.getElementById('pdp-badge');
+    if(badge){badge.textContent=prod.fabricMaterial || '';badge.hidden=!prod.fabricMaterial;}
     const mainImg = document.getElementById('pdp-main-img');
     const thumbStrip = document.getElementById('pdp-thumbnails');
     if (mainImg) {
       mainImg.src = productImage(prod.images?.[0]);
       mainImg.alt = prod.title;
+      mainImg.style.transform='';mainImg.style.transformOrigin='';
     }
     if (thumbStrip) {
-      thumbStrip.innerHTML = (prod.images || [])
+      thumbStrip.innerHTML = [...new Set((prod.images || []).map(productImage))]
         .map(
           (img, idx) => `
-        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-image="${escapeHtml(productImage(img))}" onclick="switchPdpImage(this.dataset.image, this)">
-          <img src="${escapeHtml(productImage(img))}" alt="${escapeHtml(prod.title)} thumbnail">
-        </div>
+        <button type="button" class="pdp-thumb ${idx === 0 ? 'active' : ''}" aria-pressed="${idx === 0}" aria-label="Product image ${idx+1}" data-image="${escapeHtml(productImage(img))}" onclick="switchPdpImage(this.dataset.image, this)">
+          <img src="${escapeHtml(productImage(img))}" alt="" loading="lazy" decoding="async">
+        </button>
       `
         )
         .join('');
@@ -1886,16 +1902,17 @@ async function renderProductDetailPage(slug) {
     const sellerLink = document.getElementById('pdp-seller-link');
     if (sellerLink) {
       sellerLink.textContent = item.sellerStoreName || 'Seller';
-      sellerLink.href = `/seller/${prod.sellerId}`;
+      sellerLink.href = item.sellerStorefrontPath || '/seller/' + encodeURIComponent(prod.sellerId);
       sellerLink.title = 'Visit seller shop';
     }
     document.getElementById('pdp-title').textContent = prod.title;
     document.getElementById('pdp-desc').textContent = prod.description;
 
     // Accordions
-    document.getElementById('pdp-spec-fabric').textContent = `Material: ${prod.fabricMaterial} • Craft Tradition: ${prod.brandClaim}`;
-    document.getElementById('pdp-spec-fit').textContent = `Fit: ${prod.fit} • Occasion: ${prod.occasion}`;
-    document.getElementById('pdp-spec-care').textContent = prod.careInstructions;
+    document.getElementById('pdp-spec-fabric').textContent = [prod.fabricMaterial && 'Material: '+prod.fabricMaterial,prod.brandClaim && 'Brand: '+prod.brandClaim].filter(Boolean).join(' · ') || 'Not specified';
+    document.getElementById('pdp-spec-fit').textContent = [prod.fit && 'Fit: '+prod.fit,prod.occasion && 'Occasion: '+prod.occasion].filter(Boolean).join(' · ') || 'Not specified';
+    document.getElementById('pdp-spec-care').textContent = prod.careInstructions || 'Not specified';
+    document.getElementById('pdp-shipping-info').textContent = Number.isFinite(prod.dispatchLeadDays) ? 'Seller-listed dispatch estimate: '+prod.dispatchLeadDays+' day(s). Delivery charges and availability depend on the order.' : 'Delivery charges and availability depend on the order.';
 
     // Wishlist Button
     updatePdpWishlistState();
@@ -1907,17 +1924,16 @@ async function renderProductDetailPage(slug) {
     renderPdpRelatedProducts(prod.categoryId, prod.id, prod.sellerId);
     loadProductReviews(slug);
   } catch (err) {
-    console.error('Error loading product detail:', err);
+    if(!current())return;
     if (mainContent) mainContent.style.display = 'none';
-    if (notFoundState) notFoundState.style.display = 'block';
+    if (status) status.textContent='Product temporarily unavailable. Reload to try again.';
   }
 }
 
 function switchPdpImage(src, thumbEl) {
   const mainImg = document.getElementById('pdp-main-img');
   if (mainImg) mainImg.src = src;
-  document.querySelectorAll('.pdp-thumb').forEach((el) => el.classList.remove('active'));
-  if (thumbEl) thumbEl.classList.add('active');
+  document.querySelectorAll('.pdp-thumb').forEach(el=>{el.classList.toggle('active',el===thumbEl);el.setAttribute('aria-pressed',String(el===thumbEl));});
 }
 
 function initPdpZoom() {
@@ -1926,6 +1942,7 @@ function initPdpZoom() {
   if (!stage || !img) return;
 
   stage.style.cursor = 'crosshair';
+  if(!matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)').matches){stage.onmousemove=null;stage.onmouseleave=null;stage.style.cursor='default';return;}
   stage.onmousemove = (e) => {
     const rect = stage.getBoundingClientRect();
     const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
@@ -1942,7 +1959,17 @@ function initPdpZoom() {
 function renderPdpVariants() {
   const variants = state.activePdpVariants;
   const current = state.selectedVariant;
-  if (!variants.length || !current) return;
+  if (!variants.length || !current) {
+    for(const id of ['pdp-color-swatches','pdp-size-pills'])document.getElementById(id)?.replaceChildren();
+    for(const id of ['pdp-btn-add-bag','pdp-btn-buy-now','pdp-qty-plus','pdp-qty-minus']){const btn=document.getElementById(id);if(btn)btn.disabled=true;}
+    document.getElementById('pdp-price').textContent='Unavailable';
+    document.getElementById('pdp-mrp').hidden=true;document.getElementById('pdp-discount').hidden=true;
+    document.getElementById('pdp-stock-text').textContent='No purchasable variants';return;
+  }
+  state.pdpQuantity=Math.min(Math.max(1,state.pdpQuantity),Math.max(1,current.availableStock));
+  document.getElementById('pdp-qty-val').textContent=state.pdpQuantity;
+  document.getElementById('pdp-qty-plus').disabled=state.pdpQuantity>=current.availableStock;
+  document.getElementById('pdp-qty-minus').disabled=state.pdpQuantity<=1;
 
   // Colors
   const colorsContainer = document.getElementById('pdp-color-swatches');
@@ -1959,9 +1986,10 @@ function renderPdpVariants() {
       .map(
         (v) => `
       <button class="color-swatch-btn ${v.colorHex === current.colorHex ? 'active' : ''}" 
-        style="background: ${v.colorHex};" 
-        title="${v.colorName}"
-        onclick="selectPdpColor('${v.colorHex}')">
+        style="background: ${/^#[0-9a-f]{3,8}$/i.test(v.colorHex || "") ? v.colorHex : "#d8d8d8"};"
+        type="button" aria-label="${escapeHtml(v.colorName)}" aria-pressed="${v.colorHex === current.colorHex}"
+        data-color="${escapeHtml(v.colorHex)}" title="${escapeHtml(v.colorName)}"
+        onclick="selectPdpColor(this.dataset.color)">
       </button>
     `
       )
@@ -1982,8 +2010,8 @@ function renderPdpVariants() {
         return `
         <button class="size-pill-btn ${isSelected ? 'active' : ''} ${isOutOfStock ? 'disabled' : ''}"
           ${isOutOfStock ? 'disabled' : ''}
-          onclick="selectPdpVariant('${v.id}')">
-          ${v.sizeName}
+          type="button" aria-pressed="${isSelected}" data-variant-id="${escapeHtml(v.id)}" onclick="selectPdpVariant(this.dataset.variantId)">
+          ${escapeHtml(v.sizeName)}
         </button>
       `;
       })
@@ -1996,11 +2024,9 @@ function renderPdpVariants() {
   const discountEl = document.getElementById('pdp-discount');
 
   if (priceEl) priceEl.textContent = `₹${current.price.toLocaleString('en-IN')}`;
-  if (mrpEl) mrpEl.textContent = `₹${current.mrp.toLocaleString('en-IN')}`;
-  if (discountEl) {
-    const pct = Math.round(((current.mrp - current.price) / current.mrp) * 100);
-    discountEl.textContent = `${pct}% OFF`;
-  }
+  const discounted = current.mrp > current.price && current.mrp > 0;
+  if (mrpEl) {mrpEl.hidden=!discounted;mrpEl.textContent=formatPrice(current.mrp);}
+  if (discountEl) {discountEl.hidden=!discounted;discountEl.textContent=discounted?Math.round((current.mrp-current.price)/current.mrp*100)+'% OFF':'';}
 
   // Stock Status Indicator
   const stockEl = document.getElementById('pdp-stock-text');
@@ -2010,21 +2036,21 @@ function renderPdpVariants() {
   const buyBtn = document.getElementById('pdp-btn-buy-now');
 
   if (current.availableStock > 3) {
-    if (stockEl) stockEl.textContent = `In Stock (${current.availableStock} pieces available in atelier)`;
+    if (stockEl) stockEl.textContent = 'In stock · '+current.availableStock+' available';
     if (indicator) {
       indicator.className = 'stock-indicator green';
     }
     if (addBtn) addBtn.disabled = false;
     if (buyBtn) buyBtn.disabled = false;
   } else if (current.availableStock > 0) {
-    if (stockEl) stockEl.textContent = `Artisanal Scarcity — Only ${current.availableStock} pieces remaining`;
+    if (stockEl) stockEl.textContent = 'In stock · '+current.availableStock+' available';
     if (indicator) {
       indicator.className = 'stock-indicator orange';
     }
     if (addBtn) addBtn.disabled = false;
     if (buyBtn) buyBtn.disabled = false;
   } else {
-    if (stockEl) stockEl.textContent = 'Sold Out in Atelier Archives';
+    if (stockEl) stockEl.textContent = 'Out of stock';
     if (indicator) {
       indicator.className = 'stock-indicator red';
     }
@@ -2034,7 +2060,8 @@ function renderPdpVariants() {
 }
 
 function selectPdpColor(hex) {
-  const match = state.activePdpVariants.find((v) => v.colorHex === hex);
+  const matches=state.activePdpVariants.filter(v=>v.colorHex===hex);
+  const match=matches.find(v=>v.availableStock>0 && v.sizeName===state.selectedVariant?.sizeName)||matches.find(v=>v.availableStock>0)||matches[0];
   if (match) {
     state.selectedVariant = match;
     renderPdpVariants();
@@ -2042,7 +2069,7 @@ function selectPdpColor(hex) {
 }
 
 function selectPdpVariant(variantId) {
-  const match = state.activePdpVariants.find((v) => v.id === variantId);
+  const match = state.activePdpVariants.find((v) => v.id === variantId && v.availableStock>0);
   if (match) {
     state.selectedVariant = match;
     renderPdpVariants();
@@ -2053,7 +2080,7 @@ function incrementPdpQty() {
   const max = state.selectedVariant?.availableStock || 1;
   if (state.pdpQuantity < max) {
     state.pdpQuantity++;
-    document.getElementById('pdp-qty-val').textContent = state.pdpQuantity;
+    renderPdpVariants();
   } else {
     showToast(`Maximum atelier availability reached (${max} units)`);
   }
@@ -2062,18 +2089,19 @@ function incrementPdpQty() {
 function decrementPdpQty() {
   if (state.pdpQuantity > 1) {
     state.pdpQuantity--;
-    document.getElementById('pdp-qty-val').textContent = state.pdpQuantity;
+    renderPdpVariants();
   }
 }
 
 async function handlePdpAddToBag() {
-  if (!state.selectedVariant) return;
-  if (!await addVariantToCart(state.selectedVariant.id, state.pdpQuantity)) return;
-  showToast(`Added ${state.activePdpProduct?.title} (${state.selectedVariant.sizeName}) to your shopping bag.`);
+  const variant=state.selectedVariant,product=state.activePdpProduct,quantity=state.pdpQuantity;
+  if(!variant || quantity>variant.availableStock || quantity<1)return;
+  if(!await addVariantToCart(variant.id,quantity))return;
+  showToast('Added '+product.title+' ('+variant.sizeName+') to your shopping bag.');
 }
 
 async function handlePdpBuyNow() {
-  if (!state.selectedVariant) return;
+  if (!state.selectedVariant || state.pdpQuantity>state.selectedVariant.availableStock) return;
   if (!await addVariantToCart(state.selectedVariant.id, state.pdpQuantity)) return;
   navigateTo('/checkout');
 }
@@ -3292,25 +3320,23 @@ function clearRecentlyViewed() {
 // ==========================================================================
 // PRODUCT QUICK VIEW MODAL (Lightweight Visual Inspection)
 // ==========================================================================
-async function openQuickView(productId) {
+let quickViewEpoch=0;
+async function openQuickView(slug, store=activeStore) {
+  const epoch=++quickViewEpoch, route=routeEpoch;
   const backdrop = document.getElementById('quick-view-backdrop');
   const modal = document.getElementById('quick-view-modal');
   const content = document.getElementById('quick-view-content');
   if (!backdrop || !modal || !content) return;
 
-  let item = (state.products || []).find((p) => p.product.id === productId);
-  if (!item) {
-    try {
-      const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(productId)));
-      const json = await res.json();
-      if (json.success && json.data) {
-        item = json.data;
-      }
-    } catch (e) {}
-  }
-  if (!item) return;
-
-  trackRecentlyViewed(productId);
+  let item;
+  try {
+    const res=await fetch(scopedURL('/api/v1/products/'+encodeURIComponent(slug),store));
+    const json=await res.json();
+    if(epoch!==quickViewEpoch||route!==routeEpoch)return;
+    if(!res.ok||!json.success)throw new Error('Preview unavailable');
+    item=json.data;
+  }catch{if(epoch===quickViewEpoch&&route===routeEpoch)showToast('Product preview unavailable. Open the product page to retry.');return;}
+  trackRecentlyViewed(item.product.id);
 
   const prod = item.product;
   const primaryVariant = item.variants?.find(v => v.availableStock > 0) || item.variants?.[0] || {};
@@ -3356,12 +3382,10 @@ async function openQuickView(productId) {
           <li><strong>Occasion & Fit:</strong> ${escapeHtml(prod.occasion || 'Not specified')} • ${escapeHtml(prod.fit || 'Not specified')}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(prod.slug)))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(prod.slug),store))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
             View Full Product Details →
           </a>
-          <button type="button" class="btn btn-outline-dark btn-block" ${primaryVariant.availableStock > 0 ? '' : 'disabled'} onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
-            ${primaryVariant.availableStock > 0 ? 'Quick Add to Bag (' + formatPrice(primaryVariant.price) + ')' : 'Out of stock'}
-          </button>
+          ${item.variants.length===1 ? `<button type="button" class="btn btn-outline-dark btn-block" data-variant-id="${escapeHtml(primaryVariant.id)}" ${primaryVariant.availableStock > 0 ? '' : 'disabled'} onclick="quickAddProductToCart(this.dataset.variantId); closeQuickView();">${primaryVariant.availableStock>0?'Add to bag':'Out of stock'}</button>` : '<p>Choose your colour and size on the product page.</p>'}
         </div>
       </div>
     </div>
@@ -3406,6 +3430,7 @@ function switchQuickViewImg(src, thumbEl) {
 }
 
 function closeQuickView() {
+  ++quickViewEpoch;
   const backdrop = document.getElementById('quick-view-backdrop');
   const modal = document.getElementById('quick-view-modal');
   if (backdrop) backdrop.style.display = 'none';

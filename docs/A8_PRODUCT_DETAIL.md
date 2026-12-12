@@ -1,0 +1,5 @@
+# A8 Product detail and catalogue reliability
+
+- Server detail returns active variants only in PostgreSQL and an authoritative seller storefront path. Card/quick preview require explicit option selection when multiple variants exist. Quick preview fetches the current slug and store instead of trusting a stale full catalogue or product ID.
+- Product-detail fetch has cancellation and route/scope guards; loading, missing and network error states are distinct. Available initial variant, quantity clamping, stock-aware controls, accessible image buttons and colour/size labels, safe colour markup, reduced-motion zoom guard, valid discount display, removal of unverified delivery/return/brand claims, truthful dispatch estimate.
+- Browser tests exercise actual product detail, colour stock change, gallery selection, and quick preview. No live checkout or hosted verification. Cart concurrency and authoritative mutation validation are separate remaining work. No size measurement charts available; removed dead size-guide action rather than invent measurements. No image CDN/processing pipeline or full visual redesign yet.
