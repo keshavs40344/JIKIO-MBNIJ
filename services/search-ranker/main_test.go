@@ -2,6 +2,7 @@ package main
 import (
  "encoding/json"
  "net/http/httptest"
+ "os"
  "reflect"
  "strings"
  "testing"
@@ -24,3 +25,10 @@ func TestHTTP(t *testing.T) {
   if w.Code==200 { var result output; if err:=json.Unmarshal(w.Body.Bytes(),&result);err!=nil || !reflect.DeepEqual(result.IDs,[]string{"a"}) { t.Fatal(w.Body.String()) } }
  }
 }
+
+func TestSharedFixture(t *testing.T){
+ data,err:=os.ReadFile("testdata/relevance.json");if err!=nil{t.Fatal(err)}
+ var fixture struct{Query string;Candidates []candidate;Expected []string};if err=json.Unmarshal(data,&fixture);err!=nil{t.Fatal(err)}
+ if got:=rank(input{Query:fixture.Query,Candidates:fixture.Candidates});!reflect.DeepEqual(got,fixture.Expected){t.Fatalf("got %v want %v",got,fixture.Expected)}
+}
+func BenchmarkRank500(b *testing.B){in:=input{Query:"wedding silk saree",Candidates:make([]candidate,500)};for i:=range in.Candidates{in.Candidates[i]=candidate{Title:"Silk Sari",Occasion:"Wedding",Description:"Handwoven silk"}};b.ResetTimer();for i:=0;i<b.N;i++{rank(in)}}

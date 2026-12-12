@@ -1,0 +1,40 @@
+{
+  "query": "wedding SILK sarees",
+  "candidates": [
+    {
+      "id": "description",
+      "title": "Collection",
+      "description": "Wedding silk sari",
+      "fabric": "",
+      "seller": ""
+    },
+    {
+      "id": "exact",
+      "title": "Wedding Silk Sari",
+      "description": "",
+      "fabric": "",
+      "seller": ""
+    },
+    {
+      "id": "split",
+      "title": "Silk Saree",
+      "description": "",
+      "fabric": "Silk",
+      "seller": "",
+      "occasion": "Wedding"
+    },
+    {
+      "id": "missing",
+      "title": "Cotton sari",
+      "description": "",
+      "fabric": "Cotton",
+      "seller": ""
+    }
+  ],
+  "expected": [
+    "exact",
+    "split",
+    "description",
+    "missing"
+  ]
+}
