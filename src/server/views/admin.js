@@ -1,29 +1,29 @@
+const adminSectionLoaders = {
+  moderation: () => loadAdminModeration(),
+  orders: () => loadOwnerOrders(),
+  returns: () => loadOrderReturns('admin'),
+  reviews: () => loadReviewQueue(0),
+  categories: () => loadAdminCategories(),
+  sellers: () => loadAdminSellers(),
+  audit: () => loadAdminAuditLogs(),
+  tax: () => loadAdminTaxProposals(),
+  integrations: () => Promise.all([loadAdminIntegrations(), loadAdminIntegrationsHistory()]),
+};
+let adminCategoryRecords = [];
 function switchAdminSubRoute(sub) {
-  document.querySelectorAll('.admin-sub-tab').forEach((el) => (el.style.display = 'none'));
-  const target = document.getElementById(`admin-tab-${sub}`);
-  if (target) target.style.display = 'block';
-
-  document.querySelectorAll('#view-admin .tab-btn').forEach((btn) => btn.classList.remove('active'));
-  const activeBtn = Array.from(document.querySelectorAll('#view-admin .tab-btn')).find((b) =>
-    b.getAttribute('onclick')?.includes(sub)
-  );
-  if (activeBtn) activeBtn.classList.add('active');
-
-  if (sub === 'orders') loadOwnerOrders();
-  else if (sub === 'returns') loadOrderReturns('admin');
-  else if (sub === 'reviews') loadReviewQueue(0);
-  else initAdminConsole();
+  if (!Object.hasOwn(adminSectionLoaders,sub)) sub='moderation';
+  document.querySelectorAll('.admin-sub-tab').forEach(el=>{el.style.display='none'});
+  const target=document.getElementById('admin-tab-'+sub);
+  if(target) target.style.display='block';
+  document.querySelectorAll('#view-admin .tab-btn').forEach(btn=>{
+    const active=btn.dataset.adminTab===sub;
+    btn.classList.toggle('active',active);
+    btn.setAttribute('aria-pressed',String(active));
+  });
+  if(state.adminToken) adminSectionLoaders[sub]();
 }
-
 function initAdminConsole() {
-  if (!state.adminToken) return;
-  loadAdminModeration();
-  loadAdminCategories();
-  loadAdminSellers();
-  loadAdminAuditLogs();
-  loadAdminTaxProposals();
-  loadAdminIntegrations();
-  loadAdminIntegrationsHistory();
+  if(state.adminToken) switchAdminSubRoute('moderation');
 }
 
 async function loadAdminModeration() {
@@ -42,14 +42,14 @@ async function loadAdminModeration() {
           .map(
             (p) => `
           <tr>
-            <td><strong>${p.product.title}</strong></td>
-            <td>${p.sellerStoreName || p.product.sellerId}</td>
-            <td>${p.product.categoryId}</td>
-            <td>${p.product.fabricMaterial}</td>
-            <td><span class="status-pill under_review">${p.product.moderationStatus}</span></td>
+            <td><strong>${escapeHtml(p.product.title)}</strong></td>
+            <td>${escapeHtml(p.sellerStoreName || p.product.sellerId)}</td>
+            <td>${escapeHtml(p.product.categoryId)}</td>
+            <td>${escapeHtml(p.product.fabricMaterial)}</td>
+            <td><span class="status-pill under_review">${escapeHtml(p.product.moderationStatus)}</span></td>
             <td>
-              <button class="btn btn-gold btn-sm" onclick="adminApproveProduct('${p.product.id}')">Approve</button>
-              <button class="btn btn-outline-dark btn-sm" onclick="adminRejectProduct('${p.product.id}')">Reject</button>
+              <button class="btn btn-gold btn-sm" data-admin-action="approve-product" data-record-id="${escapeHtml(p.product.id)}">Approve</button>
+              <button class="btn btn-outline-dark btn-sm" data-admin-action="reject-product" data-record-id="${escapeHtml(p.product.id)}">Reject</button>
             </td>
           </tr>
         `
@@ -123,12 +123,13 @@ async function loadAdminCategories() {
     const res = await fetch('/api/v1/categories?includeInactive=true');
     const json = await res.json();
     if (json.success) {
+      adminCategoryRecords = json.data;
       tbody.innerHTML = json.data
         .map(
           (c) => `
         <tr>
-          <td><code>${c.id}</code></td>
-          <td><strong>${c.name}</strong><br><small style="color: var(--color-ink-muted);">${c.subtitle || ''}</small></td>
+          <td><code>${escapeHtml(c.id)}</code></td>
+          <td><strong>${escapeHtml(c.name)}</strong><br><small style="color: var(--color-ink-muted);">${escapeHtml(c.subtitle || '')}</small></td>
           <td>${c.displayOrder}</td>
           <td><span class="badge" style="background: var(--color-surface-warm);">${c.productCount || 0} items</span></td>
           <td>${c.showOnHomepage ? '✓ Yes' : 'No'}</td>
@@ -138,8 +139,8 @@ async function loadAdminCategories() {
             </span>
           </td>
           <td>
-            <button class="btn btn-outline-dark btn-sm" onclick="openAdminCategoryModal('${c.id}')">Edit</button>
-            <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" onclick="toggleAdminCategoryStatus('${c.id}', ${!c.isActive})">
+            <button class="btn btn-outline-dark btn-sm" data-admin-action="edit-category" data-record-id="${escapeHtml(c.id)}">Edit</button>
+            <button class="btn ${c.isActive ? 'btn-outline-danger' : 'btn-gold'} btn-sm" data-admin-action="category-status" data-record-id="${escapeHtml(c.id)}" data-active="${!c.isActive}">
               ${c.isActive ? 'Deactivate' : 'Activate'}
             </button>
           </td>
@@ -164,7 +165,7 @@ function openAdminCategoryModal(catId) {
   const idInput = document.getElementById('cat-form-id');
 
   if (catId) {
-    const category = (state.categories || []).find((c) => c.id === catId);
+    const category = adminCategoryRecords.find((c) => c.id === catId);
     if (category) {
       if (titleEl) titleEl.textContent = 'Edit Marketplace Category';
       if (idInput) idInput.value = category.id;
@@ -182,7 +183,7 @@ function openAdminCategoryModal(catId) {
   } else {
     if (titleEl) titleEl.textContent = 'Add Global Category';
     if (idInput) idInput.value = '';
-    document.getElementById('cat-order').value = ((state.categories || []).length + 1).toString();
+    document.getElementById('cat-order').value = (adminCategoryRecords.length + 1).toString();
   }
 
   modal.classList.add('active');
@@ -320,8 +321,8 @@ async function loadAdminSellers() {
         <tr>
           <td><strong>${escapeHtml(s.storeName)}</strong></td>
           <td><code>${escapeHtml(s.userId.substring(0, 8))}</code></td>
-          <td><span class="status-pill paid">${s.verificationStatus}</span></td>
-          <td>${s.requestedStoreDomain ? `<small>DNS request: ${escapeHtml(s.requestedStoreDomain)}</small>` : ''}
+          <td><span class="status-pill paid">${escapeHtml(s.verificationStatus)}</span></td>
+          <td><button type="button" class="btn btn-outline-dark btn-sm" data-admin-action="seller-documents" data-record-id="${escapeHtml(s.id)}">Documents</button> ${s.requestedStoreDomain ? `<small>DNS request: ${escapeHtml(s.requestedStoreDomain)}</small>` : ''}
             ${s.verificationStatus === 'SUBMITTED' ? `<form class="seller-verification-form" data-review-seller="${escapeHtml(s.id)}">
               <label><span class="sr-only">Decision for ${escapeHtml(s.storeName)}</span>
                 <select name="status" required><option value="">Decision</option><option>APPROVED</option><option>REJECTED</option></select></label>
@@ -361,22 +362,25 @@ document.addEventListener('submit', async event => {
 async function loadAdminAuditLogs() {
   if (!state.adminToken) return;
   try {
-    const res = await fetch('/api/v1/admin/audit-logs', {
+    const params = new URLSearchParams({limit:'50'});
+    const actor = document.getElementById('admin-audit-actor')?.value.trim();
+    const action = document.getElementById('admin-audit-action')?.value.trim();
+    if(actor) params.set('actorId',actor); if(action) params.set('action',action);
+    const res = await fetch('/api/v1/admin/audit-logs?' + params, {
       headers: { Authorization: `Bearer ${state.adminToken}` },
     });
     const json = await res.json();
     const tbody = document.getElementById('admin-audit-table-body');
     if (json.success && tbody) {
       tbody.innerHTML = json.data
-        .slice(0, 10)
         .map(
           (log) => `
         <tr>
-          <td><code>${log.id.substring(0, 8)}</code></td>
-          <td>${log.action}</td>
-          <td>${log.actorRole}</td>
-          <td>${log.targetType || '-'}</td>
-          <td>${new Date(log.timestamp).toLocaleTimeString()}</td>
+          <td><code>${escapeHtml(log.id.substring(0, 8))}</code></td>
+          <td>${escapeHtml(log.action)}</td>
+          <td>${escapeHtml(log.actorRole)}</td>
+          <td>${escapeHtml(log.targetType || '-')}</td>
+          <td>${escapeHtml(new Date(log.createdAt).toLocaleString())}</td>
         </tr>
       `
         )
@@ -403,17 +407,17 @@ async function loadAdminTaxProposals() {
           .map(
             (item) => `
           <tr>
-            <td><strong>${item.product.title}</strong></td>
-            <td>${item.seller?.storeName || item.product.sellerId}</td>
-            <td><code>${item.product.proposedHsn || item.product.approvedTaxConfig?.hsnCode || 'N/A'}</code></td>
+            <td><strong>${escapeHtml(item.product.title)}</strong></td>
+            <td>${escapeHtml(item.seller?.storeName || item.product.sellerId)}</td>
+            <td><code>${escapeHtml(item.product.proposedHsn || item.product.approvedTaxConfig?.hsnCode || 'Not specified')}</code></td>
             <td><strong>${typeof item.product.proposedGstRate === 'number' ? (item.product.proposedGstRate * 100) + '%' : (item.product.approvedTaxConfig ? (item.product.approvedTaxConfig.approvedGstRate * 100) + '%' : '5%')}</strong></td>
-            <td><span style="font-size: 0.8rem; color: #555;">${item.product.taxClassificationNotes || 'Artisanal handloom garment'}</span></td>
-            <td><span class="status-pill ${item.product.taxVerificationStatus === 'APPROVED' ? 'paid' : item.product.taxVerificationStatus === 'REJECTED' ? 'cancelled' : 'under_review'}">${item.product.taxVerificationStatus || 'PENDING_REVIEW'}</span></td>
+            <td><span style="font-size: 0.8rem; color: #555;">${escapeHtml(item.product.taxClassificationNotes || 'Not specified')}</span></td>
+            <td><span class="status-pill ${item.product.taxVerificationStatus === 'APPROVED' ? 'paid' : item.product.taxVerificationStatus === 'REJECTED' ? 'cancelled' : 'under_review'}">${escapeHtml(item.product.taxVerificationStatus || 'Not specified')}</span></td>
             <td>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button class="btn btn-gold btn-sm" onclick="adminDecideTax('${item.product.id}', 'APPROVED', ${item.product.proposedGstRate ?? 0.05})">Approve</button>
-                <button class="btn btn-outline-dark btn-sm" onclick="adminDecideTax('${item.product.id}', 'CHANGES_REQUESTED')">Req. Changes</button>
-                <button class="btn btn-outline-dark btn-sm" onclick="adminDecideTax('${item.product.id}', 'REJECTED')">Reject</button>
+                <button class="btn btn-gold btn-sm" data-admin-action="tax-approved" data-record-id="${escapeHtml(item.product.id)}" data-rate="${Number(item.product.proposedGstRate ?? 0.05)}">Approve</button>
+                <button class="btn btn-outline-dark btn-sm" data-admin-action="tax-changes" data-record-id="${escapeHtml(item.product.id)}">Req. Changes</button>
+                <button class="btn btn-outline-dark btn-sm" data-admin-action="tax-rejected" data-record-id="${escapeHtml(item.product.id)}">Reject</button>
               </div>
             </td>
           </tr>
@@ -566,7 +570,7 @@ async function runPaytmConnectionTest() {
     if (json.success && json.data) {
       const data = json.data;
       if (diagStatus) {
-        diagStatus.innerHTML = `<strong>${data.status}</strong>: ${data.diagnosticMessage}`;
+        diagStatus.innerHTML = `<strong>${escapeHtml(data.status)}</strong>: ${escapeHtml(data.diagnosticMessage)}`;
         diagStatus.style.color = data.success ? '#047857' : '#B45309';
       }
       if (diagTime) {
@@ -681,11 +685,11 @@ async function loadAdminIntegrationsHistory() {
             (log) => `
           <tr>
             <td><code>${new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</code></td>
-            <td><span class="badge" style="background: var(--color-surface-warm);">${log.action}</span></td>
-            <td><strong>${log.integrationId.toUpperCase()}</strong></td>
-            <td><code>${log.adminUserId}</code></td>
-            <td><span style="font-size: 0.78rem; color: #555;">${(log.changedFields || []).join(', ') || 'N/A'}</span></td>
-            <td><span style="font-size: 0.78rem;">${log.notes || log.testStatus || 'Success'}</span></td>
+            <td><span class="badge" style="background: var(--color-surface-warm);">${escapeHtml(log.action)}</span></td>
+            <td><strong>${escapeHtml(log.integrationId.toUpperCase())}</strong></td>
+            <td><code>${escapeHtml(log.adminUserId)}</code></td>
+            <td><span style="font-size: 0.78rem; color: #555;">${escapeHtml((log.changedFields || []).join(', ') || 'N/A')}</span></td>
+            <td><span style="font-size: 0.78rem;">${escapeHtml(log.notes || log.testStatus || 'Not specified')}</span></td>
           </tr>
         `
           )
@@ -834,3 +838,51 @@ function initOwnerModeView() {
 });
 }
 
+
+let ownerDocumentsEpoch=0;
+async function inspectSellerDocuments(sellerId) {
+  const panel=document.getElementById('owner-seller-documents');
+  const epoch=++ownerDocumentsEpoch, token=state.adminToken;
+  if(!panel||!token)return;
+  panel.hidden=false; panel.textContent='Loading verification documents…';
+  try{
+    const res=await fetch('/api/v1/admin/sellers/'+encodeURIComponent(sellerId)+'/documents',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const result=await res.json();
+    if(epoch!==ownerDocumentsEpoch||token!==state.adminToken)return;
+    if(!res.ok||!result.success)throw new Error(result.error?.message||'Documents unavailable.');
+    panel.replaceChildren();
+    const title=document.createElement('h3'); title.textContent='Submitted verification documents'; panel.append(title);
+    if(!result.data.length){const p=document.createElement('p');p.textContent='No documents submitted.';panel.append(p);return;}
+    const list=document.createElement('ul');
+    for(const doc of result.data){
+      const row=document.createElement('li'),label=document.createElement('span'),btn=document.createElement('button');
+      label.textContent=doc.documentType+' — '+doc.originalFileName+' · '+doc.verificationStatus+' ';
+      btn.type='button';btn.className='btn btn-outline-dark btn-sm';btn.textContent='Download';
+      btn.addEventListener('click',async()=>{
+        btn.disabled=true;
+        try{
+          const response=await fetch('/api/v1/seller/documents/'+encodeURIComponent(doc.documentId)+'/download',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+          if(!response.ok)throw new Error('Download unavailable.');
+          const blob=await response.blob();if(token!==state.adminToken)return;
+          const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=doc.originalFileName;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(err){showToast(err.message)}finally{btn.disabled=false}
+      });
+      row.append(label,btn);list.append(row);
+    }
+    panel.append(list);
+  }catch(err){if(epoch===ownerDocumentsEpoch&&token===state.adminToken)panel.textContent=err.message;}
+}
+document.addEventListener('click',async event=>{
+  const btn=event.target.closest?.('[data-admin-action]');
+  if(!btn||!state.adminToken)return;
+  const id=btn.dataset.recordId;
+  const actions={
+    'approve-product':()=>adminApproveProduct(id),'reject-product':()=>adminRejectProduct(id),
+    'edit-category':()=>openAdminCategoryModal(id),'category-status':()=>toggleAdminCategoryStatus(id,btn.dataset.active==='true'),
+    'tax-approved':()=>adminDecideTax(id,'APPROVED',Number(btn.dataset.rate)),
+    'tax-changes':()=>adminDecideTax(id,'CHANGES_REQUESTED'),'tax-rejected':()=>adminDecideTax(id,'REJECTED'),
+    'seller-documents':()=>inspectSellerDocuments(id),
+  };
+  if(!Object.hasOwn(actions,btn.dataset.adminAction))return;
+  btn.disabled=true;try{await actions[btn.dataset.adminAction]();}finally{btn.disabled=false}
+});

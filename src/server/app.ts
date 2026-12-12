@@ -1728,17 +1728,33 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.get("/api/v1/admin/sellers/:id/documents", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    const seller = await repo.findSellerProfileById(String(req.params.id));
+    if (!seller) throw new ResourceNotFoundError("Seller not found.");
+    const docs = await repo.listSellerDocuments(seller.id);
+    await auditLogger.logSecurityEvent({actorId:req.user!.userId, actorRole:req.user!.role,
+      action:"KYC_DOCUMENT_LIST_VIEWED",targetType:"SellerProfile",targetId:seller.id,clientIp:req.ip,
+      details:{documentCount:docs.length}});
+    res.set("Cache-Control","private, no-store").json({success:true,data:docs.map(d=>({
+      documentId:d.id, documentType:d.documentType, originalFileName:d.originalFileName,
+      mimeType:d.mimeType, fileSizeBytes:d.fileSizeBytes, verificationStatus:d.verificationStatus, createdAt:d.createdAt,
+      authenticatedDownloadUrl:"/api/v1/seller/documents/"+encodeURIComponent(d.id)+"/download",
+    }))});
+  });
+
   app.post("/api/v1/admin/sellers/:id/decision", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
-      const { status, reason } = req.body;
       const sellerId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-
-      if (!status || !Object.values(VerificationStatus).includes(status)) {
+      const parsed = z.object({status:z.nativeEnum(VerificationStatus),reason:z.string().trim().max(300).optional()}).safeParse(req.body);
+      if (!parsed.success) {
         res.status(400).json({ success: false, error: { message: "Invalid verification status." } });
         return;
       }
 
+      const {status,reason} = parsed.data;
+      if (!await repo.findSellerProfileById(sellerId)) throw new ResourceNotFoundError("Seller not found.");
       await repo.updateSellerStatus(sellerId, status, req.user!.userId, reason);
 
       await auditLogger.logSecurityEvent({
@@ -1811,12 +1827,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/admin/audit-logs", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
-      const { actorId, action, limit } = req.query;
-      const logs = await repo.queryEvents({
-        actorId: actorId as string | undefined,
-        action: action as string | undefined,
-        limit: limit ? Number(limit) : 50,
-      });
+      const parsed = z.object({actorId:z.string().trim().max(128).optional(), action:z.string().trim().max(128).optional(),
+        limit:z.coerce.number().int().min(1).max(100).default(50)}).safeParse(req.query);
+      if (!parsed.success) { res.status(400).json({success:false,error:{message:"Invalid audit filters."}}); return; }
+      const logs = await repo.queryEvents(parsed.data);
 
       res.status(200).json({ success: true, count: logs.length, data: logs });
     } catch (err) {

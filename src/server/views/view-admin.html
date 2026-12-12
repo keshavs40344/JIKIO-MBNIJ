@@ -10,15 +10,15 @@
           <button type="button" class="btn btn-outline-gold btn-sm" id="ikio-mode-open">Demo / Live</button>
         </div>
         <div class="portal-nav-tabs">
-          <button class="tab-btn active" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('orders')">Orders</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('returns')">Returns</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('reviews')">Reviews</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('categories')">Taxonomy &amp; Merchandising</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('sellers')">Seller Verification</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('audit')">Audit Logs</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('tax')">Tax Verification &amp; Policy</button>
-          <button class="tab-btn" onclick="switchAdminSubRoute('integrations')">Settings &rarr; API &amp; Integrations</button>
+          <button class="tab-btn active" data-admin-tab="moderation" aria-pressed="true" onclick="switchAdminSubRoute('moderation')">Product Moderation</button>
+          <button class="tab-btn" data-admin-tab="orders" aria-pressed="false" onclick="switchAdminSubRoute('orders')">Orders</button>
+          <button class="tab-btn" data-admin-tab="returns" aria-pressed="false" onclick="switchAdminSubRoute('returns')">Returns</button>
+          <button class="tab-btn" data-admin-tab="reviews" aria-pressed="false" onclick="switchAdminSubRoute('reviews')">Reviews</button>
+          <button class="tab-btn" data-admin-tab="categories" aria-pressed="false" onclick="switchAdminSubRoute('categories')">Taxonomy &amp; Merchandising</button>
+          <button class="tab-btn" data-admin-tab="sellers" aria-pressed="false" onclick="switchAdminSubRoute('sellers')">Seller Verification</button>
+          <button class="tab-btn" data-admin-tab="audit" aria-pressed="false" onclick="switchAdminSubRoute('audit')">Audit Logs</button>
+          <button class="tab-btn" data-admin-tab="tax" aria-pressed="false" onclick="switchAdminSubRoute('tax')">Tax Verification &amp; Policy</button>
+          <button class="tab-btn" data-admin-tab="integrations" aria-pressed="false" onclick="switchAdminSubRoute('integrations')">Settings &rarr; API &amp; Integrations</button>
         </div>
       </div>
 
@@ -117,6 +117,7 @@
       <!-- Admin Tab 2: Seller Verification -->
       <div id="admin-tab-sellers" class="admin-sub-tab" style="display: none;">
         <h3>Seller Verification Queue</h3>
+        <section id="owner-seller-documents" class="account-card" aria-live="polite" hidden></section>
         <div class="table-responsive">
           <table class="data-table">
             <thead>
@@ -136,7 +137,8 @@
 
       <!-- Admin Tab 3: Audit Logs -->
       <div id="admin-tab-audit" class="admin-sub-tab" style="display: none;">
-        <h3>Immutable Audit Event Trail</h3>
+        <h3>Security audit events</h3>
+        <form class="form-row-2col" onsubmit="event.preventDefault();loadAdminAuditLogs()"><label>Actor ID<input id="admin-audit-actor" maxlength="128"></label><label>Action<input id="admin-audit-action" maxlength="128"></label><button class="btn btn-outline-dark btn-sm" type="submit">Filter events</button></form>
         <div class="table-responsive">
           <table class="data-table">
             <thead>
