@@ -492,7 +492,7 @@ async function handleRoute(pathname, search) {
     const q = searchParams.get('q') || '';
     state.searchQuery = q;
     document.title = q ? `Search: "${q}" — ICM Madhubani` : 'Search Handcrafted Archives — ICM Madhubani';
-    renderSearchPage(q);
+    renderSearchPage(q, Number(searchParams.get("offset") || 0));
     return;
   }
 
@@ -2194,41 +2194,44 @@ async function renderSellerStorefrontPage(sellerId) {
 // --------------------------------------------------------------------------
 // PAGE 6: SEARCH RESULTS PAGE (/search)
 // --------------------------------------------------------------------------
-async function renderSearchPage(query) {
-  const container = document.getElementById('search-products-grid');
-  const emptyState = document.getElementById('search-empty-state');
-  const countBadge = document.getElementById('search-results-count');
-  const searchInput = document.getElementById('search-page-input');
-  const title = document.getElementById('search-title');
-
-  if (searchInput) searchInput.value = query;
-  if (title) title.textContent = query ? `Search Results for "${query}"` : 'Search Handcrafted Archives';
-
-  if (!query) {
-    if (container) container.innerHTML = '';
-    if (emptyState) emptyState.style.display = 'block';
-    if (countBadge) countBadge.textContent = '0 Results';
-    return;
-  }
-
+let searchPageController;
+async function renderSearchPage(query, offset = 0) {
+  searchPageController?.abort();
+  const controller = new AbortController(); searchPageController=controller;
+  const epoch=routeEpoch,store=activeStore;
+  const container=document.getElementById('search-products-grid');
+  const emptyState=document.getElementById('search-empty-state');
+  const count=document.getElementById('search-results-count');
+  const message=document.getElementById('search-status');
+  const pager=document.getElementById('search-pages');
+  const searchInput=document.getElementById('search-page-input');
+  const title=document.getElementById('search-title');
+  offset=Number.isSafeInteger(offset)&&offset>=0&&offset<=100000?offset:0;
+  if(searchInput)searchInput.value=query;
+  if(title)title.textContent=query?'Search results for "'+query+'"':'Search collections';
+  container?.replaceChildren();pager?.replaceChildren();if(emptyState)emptyState.style.display='none';
+  if(count)count.textContent='—';
+  if(!query){if(message)message.textContent='Enter a product, material or occasion.';return;}
+  if(message)message.textContent='Searching collections…';
   try {
-    const res = await fetch(scopedURL('/api/v1/products?q=' + encodeURIComponent(query)));
-    const json = await res.json();
-    const products = json.success ? json.data : [];
-
-    if (countBadge) countBadge.textContent = `${products.length} Result${products.length === 1 ? '' : 's'}`;
-
-    if (products.length === 0) {
-      if (container) container.innerHTML = '';
-      if (emptyState) emptyState.style.display = 'block';
-    } else {
-      if (emptyState) emptyState.style.display = 'none';
-      if (container) {
-        container.innerHTML = products.map((item) => renderProductCardHtml(item)).join('');
-      }
+    const params=new URLSearchParams({q:query,limit:'24',offset:String(offset)});
+    const res=await fetch(scopedURL('/api/v1/products?'+params,store),{signal:controller.signal});
+    const json=await res.json();
+    if(controller.signal.aborted||epoch!==routeEpoch||store!==activeStore)return;
+    if(!res.ok||!json.success)throw new Error('Search is temporarily unavailable.');
+    const products=json.data;
+    if(count)count.textContent=json.total+' result'+(json.total===1?'':'s');
+    if(message)message.textContent=products.length?'Showing '+(offset+1)+'–'+(offset+products.length)+' of '+json.total:'No matching products on this page.';
+    if(!products.length&&emptyState)emptyState.style.display='block';
+    if(container)container.innerHTML=products.map(item=>renderProductCardHtml(item,store)).join('');
+    for(const [label,target,enabled] of [['Previous',Math.max(0,offset-24),offset>0],['Next',offset+24,json.hasMore]]){
+      if(!enabled||!pager)continue;
+      const link=document.createElement('a');link.className='btn btn-outline-dark btn-sm';link.textContent=label;
+      link.href=scopedURL('/search?'+new URLSearchParams({q:query,offset:String(target)}),store);pager.append(link);
     }
-  } catch (err) {
-    console.error('Error executing search:', err);
+  }catch(err){
+    if(controller.signal.aborted||epoch!==routeEpoch||store!==activeStore)return;
+    if(message)message.textContent='Search is temporarily unavailable. Please try again.';
   }
 }
 
@@ -3114,13 +3117,14 @@ function handleSearchOverlayInput(e) {
           (item) => {
             const p = item.product || item;
             const img = productImage(Array.isArray(p.images) ? p.images[0] : undefined);
-            const price = item.variants && item.variants[0] ? item.variants[0].price : (p.variants && p.variants[0] ? p.variants[0].price : 0);
+            const available = (item.variants || []).filter(v=>v.availableStock>0);
+            const price = available.length ? Math.min(...available.map(v=>v.price)) : null;
             return `
         <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(p.slug), store))}" class="search-live-item" onclick="closeSearchOverlay()" style="display: flex; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-border, #eee); text-decoration: none; color: inherit; transition: background 0.15s ease;">
           <img src="${escapeHtml(img)}" alt="${escapeHtml(p.title)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 2px;" />
           <div style="flex: 1; min-width: 0;">
             <div style="font-family: var(--font-serif-display, serif); font-size: 0.92rem; font-weight: 500; color: #171513; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(p.title)}</div>
-            <div style="font-size: 0.76rem; color: #7E7B73;">${p.fabricMaterial ? escapeHtml(p.fabricMaterial) + ' • ' : ''}${formatPrice(price)}</div>
+            <div style="font-size: 0.76rem; color: #7E7B73;">${p.fabricMaterial ? escapeHtml(p.fabricMaterial) + ' • ' : ''}${price===null?'Unavailable':formatPrice(price)}</div>
           </div>
         </a>
       `;

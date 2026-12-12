@@ -11,6 +11,7 @@ import (
  "sort"
  "strings"
  "time"
+ "unicode"
 )
 
 type candidate struct {
@@ -19,31 +20,46 @@ type candidate struct {
  Description string `json:"description"`
  Fabric string `json:"fabric"`
  Seller string `json:"seller"`
+ Occasion string `json:"occasion"`
+ Tags string `json:"tags"`
 }
 type input struct {
  Query string `json:"query"`
  Candidates []candidate `json:"candidates"`
 }
-type output struct { IDs []string `json:"ids"` }
-func normalize(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
-func score(q string, c candidate) int {
- t := normalize(c.Title)
- result := 0
- if t == q { result += 100 }
- if strings.HasPrefix(t,q) { result += 30 }
- if strings.Contains(t,q) { result += 20 }
- if strings.Contains(normalize(c.Fabric),q) { result += 10 }
- if strings.Contains(normalize(c.Seller),q) { result += 5 }
- if strings.Contains(normalize(c.Description),q) { result += 2 }
- return result
+type output struct { IDs []string `json:"ids"`; Version int `json:"version"` }
+var aliases=map[string]string{"saree":"sari","sarees":"sari","saris":"sari","lehengas":"lehenga","kurtas":"kurta","mojaris":"mojari","bandhgalas":"bandhgala","dupattas":"dupatta"}
+func words(s string) []string {
+ out:=strings.FieldsFunc(strings.ToLower(s),func(r rune)bool{return !unicode.IsLetter(r)&&!unicode.IsNumber(r)&&!unicode.IsMark(r)})
+ for i,w:=range out {if a,ok:=aliases[w];ok{out[i]=a}}
+ return out
+}
+func terms(s string) []string {seen:=map[string]bool{};out:=[]string{};for _,w:=range words(s){if !seen[w]{seen[w]=true;out=append(out,w)}};return out}
+func normalize(s string)string{return strings.Join(terms(s)," ")}
+func score(q []string,c candidate)int{
+ if len(q)==0{return -1}
+ fields:=[][]string{words(c.Title),words(c.Fabric),words(c.Seller),words(c.Occasion),words(c.Tags),words(c.Description)}
+ weights:=[]int{24,12,10,8,6,2}; total:=0
+ for _,term:=range q{
+  best:=0
+  for i,field:=range fields{for _,w:=range field{
+   weight:=0
+   if w==term{weight=weights[i]*2}else if len([]rune(term))>=3&&strings.HasPrefix(w,term){weight=weights[i]}
+   if weight>best{best=weight}
+  }}
+  if best==0{return -1};total+=best
+ }
+ phrase,t:=strings.Join(q," "),strings.Join(fields[0]," ")
+ if t==phrase{total+=100}else if strings.HasPrefix(t,phrase+" "){total+=40}else if strings.Contains(" "+t+" "," "+phrase+" "){total+=20}
+ return total
 }
 func rank(in input) []string {
- q := normalize(in.Query)
- rows := append([]candidate(nil),in.Candidates...)
- sort.SliceStable(rows,func(i,j int) bool { return score(q,rows[i]) > score(q,rows[j]) })
- ids := make([]string,0,len(rows))
- for _, row := range rows { ids = append(ids,row.ID) }
- return ids
+ q:=terms(in.Query)
+ type scored struct{id string;score int}
+ rows:=make([]scored,0,len(in.Candidates))
+ for _,c:=range in.Candidates{rows=append(rows,scored{c.ID,score(q,c)})}
+ sort.SliceStable(rows,func(i,j int)bool{return rows[i].score>rows[j].score})
+ ids:=make([]string,0,len(rows));for _,row:=range rows{ids=append(ids,row.id)};return ids
 }
 func handler(w http.ResponseWriter,r *http.Request) {
  w.Header().Set("Cache-Control","no-store")
@@ -60,7 +76,7 @@ func handler(w http.ResponseWriter,r *http.Request) {
   seen[c.ID]=true
  }
  w.Header().Set("Content-Type","application/json")
- _ = json.NewEncoder(w).Encode(output{IDs:rank(in)})
+ _ = json.NewEncoder(w).Encode(output{IDs:rank(in),Version:2})
 }
 func main() {
  port := os.Getenv("IKIO_SEARCH_WORKER_PORT")

@@ -64,6 +64,14 @@ try {
   await api.post(`/api/v1/admin/products/${listing.id}/moderation`).set("Authorization", admin)
     .send({ status: "APPROVED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(200);
+  // Search parity against actual disposable PostgreSQL, not only the memory repository.
+  const matching = await api.get("/api/v1/products").query({q:"silk SAMPLE "+id,limit:24,minPrice:1100,maxPrice:1300}).expect(200);
+  assert.ok(matching.body.data.some((row: {product:{id:string}})=>row.product.id===listing.id));
+  const excluded = await api.get("/api/v1/products").query({q:"silk SAMPLE "+id,maxPrice:1000}).expect(200);
+  assert.equal(excluded.body.total,0);
+  const wrongTerms = await api.get("/api/v1/products").query({q:"silk SAMPLE "+id+" nonexistentxyz"}).expect(200);
+  assert.equal(wrongTerms.body.total,0);
+
 
   const customer = await login("buyer", true);
   const checkout = {
