@@ -529,7 +529,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const sanitized = sanitizePublicProduct({
         product: result.product,
         variants: result.variants,
-        sellerStoreName: seller?.storeName || "ICM Verified Artisan Guild",
+        sellerStoreName: seller?.storeName || "Unknown seller",
+        sellerStorefrontPath: seller ? linkInfo(seller).storefrontPath : null,
       });
       res.status(200).json({
         success: true,

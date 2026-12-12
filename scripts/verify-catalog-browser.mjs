@@ -75,6 +75,24 @@ try {
   await page.waitForFunction(() => document.querySelector('#search-live-results .search-live-item'));
   const searchPath = await page.$eval('#search-live-results .search-live-item', link => link.pathname);
   assert.equal(searchPath, '/product/katan-silk-handloom-sari');
+  // Dedicated browser coverage for actual seeded product variants and gallery controls.
+  const productPage=await browser.newPage();
+  productPage.on('pageerror',error=>consoleErrors.push(error.message));
+  await productPage.goto(origin+searchPath,{waitUntil:'domcontentloaded'});
+  await productPage.waitForFunction(()=>document.querySelector('#pdp-title')?.textContent==='Katan Silk Handloom Sari');
+  assert.equal(await productPage.$eval('#pdp-seller-link',a=>a.pathname),'/shops/banaras-heritage');
+  await productPage.evaluate(()=>{state.pdpQuantity=6;renderPdpVariants();});
+  await productPage.click('#pdp-color-swatches button:nth-child(2)');
+  assert.equal(await productPage.$eval('#pdp-qty-val',el=>el.textContent),'4');
+  assert.equal(await productPage.$eval('#pdp-qty-plus',el=>el.disabled),true);
+  await productPage.click('.pdp-thumb:nth-child(2)');
+  assert.equal(await productPage.$eval('.pdp-thumb:nth-child(2)',el=>el.getAttribute('aria-pressed')),'true');
+  await productPage.evaluate(()=>openQuickView('katan-silk-handloom-sari'));
+  await productPage.waitForSelector('#quick-view-title',{visible:true});
+  assert.equal(await productPage.$eval('#quick-view-title',el=>el.textContent),'Katan Silk Handloom Sari');
+  assert.equal(await productPage.$('#quick-view-content [data-variant-id]'),null);
+  await productPage.close();
+
   assert.equal(await page.evaluate(() => productImage(undefined)), '/assets/product-image-unavailable.svg');
   assert.equal(await page.evaluate(() => productImage('javascript:alert(1)')), '/assets/product-image-unavailable.svg');
   assert.equal(await page.evaluate(() => {
