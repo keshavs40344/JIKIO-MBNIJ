@@ -87,6 +87,13 @@ const returnQueueFilter = returnPaging.extend({
   status: z.enum(["REQUESTED", "APPROVED", "REJECTED", "ALL"]).default("REQUESTED"),
 });
 
+// Bound cart work before database queries or payment processing. Unknown item fields
+// (including client-supplied prices) are discarded by the shared schema.
+const cartItems = z.array(z.object({
+  variantId: z.string().min(1).max(128).refine(value => value.trim() === value && value.length > 0),
+  quantity: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+})).max(100);
+
 const checkoutAddress = z.object({
   recipientName: z.string().trim().min(1).max(120),
   street: z.string().trim().min(1).max(240),
@@ -619,14 +626,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { items } = req.body;
-      if (!Array.isArray(items)) {
-        res.status(400).json({ success: false, error: { message: "Request body must include 'items' array." } });
+      const parsed = cartItems.safeParse(req.body?.items);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CART_ITEMS", message: "Provide up to 100 cart lines with valid variant IDs and positive whole quantities." } });
         return;
       }
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      const repriced = await repo.repriceCart(items, scope?.id);
+      const repriced = await repo.repriceCart(parsed.data, scope?.id);
       res.status(200).json({ success: true, data: repriced });
     } catch (err) {
       next(err);
@@ -877,9 +884,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
       const { items, shippingAddress, paymentMethod } = req.body ?? {};
+      const parsedItems = cartItems.safeParse(items);
       const address = checkoutAddress.safeParse(shippingAddress);
+      if (!parsedItems.success || parsedItems.data.length === 0) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CART_ITEMS", message: "Provide 1 to 100 cart lines with valid variant IDs and positive whole quantities." } });
+        return;
+      }
 
-      if (!Array.isArray(items) || items.length === 0 || !address.success) {
+      if (!address.success) {
         res.status(400).json({ success: false, error: { message: "Add items and provide a complete Indian delivery address." } });
         return;
       }
@@ -904,7 +916,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const order = await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
-        items,
+        parsedItems.data,
         address.data,
         initialStatus,
         { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
