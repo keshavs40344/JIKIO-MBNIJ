@@ -13,7 +13,13 @@ describe("script-free storefront",()=>{
   expect(res.text).not.toContain("costPrice");
  });
  it("renders product detail and handles missing products",async()=>{
-  await api.get("/browse/product/katan-silk-handloom-sari").expect(200).expect(res=>expect(res.text).toContain("Available variants"));
+  await api.get("/browse/product/katan-silk-handloom-sari").expect(200).expect(res=>{
+    expect(res.text).toContain("Available variants");
+    expect(res.text).toContain("More product photos");
+    expect(res.text).toContain("/images/campaign-hero.jpg");
+    expect(res.text).not.toContain("<script");
+  });
+  await api.get("/api/v1/products/katan-silk-handloom-sari").expect(200).expect(res=>expect(res.body.data.sellerStorefrontPath).toBe("/shops/banaras-heritage"));
   await api.get("/browse/product/not-an-existing-product").expect(404);
  });
  it("preserves seller scope and native price filters",async()=>{
