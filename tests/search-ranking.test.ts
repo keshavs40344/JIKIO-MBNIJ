@@ -34,3 +34,9 @@ it("shares multi-word, alias and exact relevance expectations with Go",async()=>
  expect((await rankCatalogue(fixture.query,candidates,"")).map(x=>x.product.id)).toEqual(fixture.expected);
  expect(lexicalScore(queryWords(fixture.query),fixture.candidates[3])).toBe(-1);
 });
+
+it("rejects old Go worker protocol and retains local relevance",async()=>{
+ const spy=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({ids:["desc","title","exact"]})));
+ try{expect((await rankCatalogue("silk",rows,"http://127.0.0.1:38181/rank")).map(x=>x.product.id)).toEqual(["exact","title","desc"]);}
+ finally{spy.mockRestore();}
+});

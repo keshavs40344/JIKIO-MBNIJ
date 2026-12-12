@@ -28,6 +28,214 @@ jobs:
       - run: go test -race ./...
       - run: go vet ./...
       - run: go build ./...
+      - name: Measure ranker on 500 synthetic candidates
+        run: go test -run '^  restart-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-local-fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:disposable-local-fixture@127.0.0.1:5432/postgres
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx --no-install prisma generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Verify categories and motion in Chromium
+        run: node scripts/verify-catalog-browser.mjs
+      - run: npm run db:deploy
+      - run: npm run db:verify
+      - name: Verify production-only dependency installation and startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --omit=dev
+          npx --no-install prisma generate
+          NODE_ENV=development PORT=38081 npm start > "$RUNNER_TEMP/ikio-runtime.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:38081/api/v1/health > /dev/null; then
+              curl -fsS http://127.0.0.1:38081/api/v1/categories > /dev/null
+              curl -fsS http://127.0.0.1:38081/ > /dev/null
+              exit 0
+            fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          exit 1
+
+  hosted-schema:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: restart-test
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx --no-install prisma generate
+      - name: Apply and verify the JIKIO private schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          const site = "btxebikpmgnkueglrize";
+          try {
+            const db = new URL(process.env.DATABASE_URL);
+            assert.ok(db.hostname === `db.${site}.supabase.co` ||
+              (db.hostname.endsWith(".pooler.supabase.com") && db.username.endsWith(`.${site}`)));
+          } catch {
+            console.error("DATABASE_URL does not target the JIKIO Supabase project.");
+            process.exit(1);
+          }
+          JS
+          if [ -n "$DATABASE_CA_CERT" ]; then
+            export DATABASE_CA_FILE="$RUNNER_TEMP/jikio-ca.pem"
+            printf '%s\n' "$DATABASE_CA_CERT" > "$DATABASE_CA_FILE"
+          fi
+          npm run db:deploy
+          node --import tsx --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { createMarketplaceRepository } from "./src/database/repository-factory.ts";
+          const config = createMarketplaceRepository();
+          assert.equal(config.backend, "postgres");
+          try {
+            assert.equal(await config.repo.ping(), true);
+            await config.repo.listRecentOrderSummaries();
+            console.log("Verified the hosted database and order schema.");
+          } catch {
+            console.error("Hosted persistence verification failed.");
+            process.exitCode = 1;
+          } finally {
+            await config.repo.disconnect();
+          }
+          JS
+ -bench '^BenchmarkRank500  restart-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-local-fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:disposable-local-fixture@127.0.0.1:5432/postgres
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx --no-install prisma generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Verify categories and motion in Chromium
+        run: node scripts/verify-catalog-browser.mjs
+      - run: npm run db:deploy
+      - run: npm run db:verify
+      - name: Verify production-only dependency installation and startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --omit=dev
+          npx --no-install prisma generate
+          NODE_ENV=development PORT=38081 npm start > "$RUNNER_TEMP/ikio-runtime.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:38081/api/v1/health > /dev/null; then
+              curl -fsS http://127.0.0.1:38081/api/v1/categories > /dev/null
+              curl -fsS http://127.0.0.1:38081/ > /dev/null
+              exit 0
+            fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          exit 1
+
+  hosted-schema:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: restart-test
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_CA_CERT: ${{ secrets.DATABASE_CA_CERT }}
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx --no-install prisma generate
+      - name: Apply and verify the JIKIO private schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          const site = "btxebikpmgnkueglrize";
+          try {
+            const db = new URL(process.env.DATABASE_URL);
+            assert.ok(db.hostname === `db.${site}.supabase.co` ||
+              (db.hostname.endsWith(".pooler.supabase.com") && db.username.endsWith(`.${site}`)));
+          } catch {
+            console.error("DATABASE_URL does not target the JIKIO Supabase project.");
+            process.exit(1);
+          }
+          JS
+          if [ -n "$DATABASE_CA_CERT" ]; then
+            export DATABASE_CA_FILE="$RUNNER_TEMP/jikio-ca.pem"
+            printf '%s\n' "$DATABASE_CA_CERT" > "$DATABASE_CA_FILE"
+          fi
+          npm run db:deploy
+          node --import tsx --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { createMarketplaceRepository } from "./src/database/repository-factory.ts";
+          const config = createMarketplaceRepository();
+          assert.equal(config.backend, "postgres");
+          try {
+            assert.equal(await config.repo.ping(), true);
+            await config.repo.listRecentOrderSummaries();
+            console.log("Verified the hosted database and order schema.");
+          } catch {
+            console.error("Hosted persistence verification failed.");
+            process.exitCode = 1;
+          } finally {
+            await config.repo.disconnect();
+          }
+          JS
+ -benchtime=200ms -benchmem
   restart-test:
     runs-on: ubuntu-latest
     services:
