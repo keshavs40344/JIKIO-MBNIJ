@@ -228,8 +228,15 @@ describe("Milestones B, C, D, E: Marketplace Lifecycle Integration Test Suite", 
     const subOrder = order.subOrders[0];
     expect(subOrder.sellerId).toBe(sellerProfileId);
     expect(subOrder.subtotal).toBe(29000);
-    expect(subOrder.commissionAmount).toBe(3480); // 12% commission
-    expect(subOrder.netSellerAmount).toBe(25520); // 29000 - 3480
+    expect(subOrder).not.toHaveProperty("commissionAmount");
+    expect(subOrder).not.toHaveProperty("netSellerAmount");
+    const storedOrder=await repo.findCustomerOrderById(order.id);
+    expect(storedOrder?.subOrders[0].commissionAmount).toBe(3480); // Internal accounting unchanged
+    expect(storedOrder?.subOrders[0].netSellerAmount).toBe(25520);
+    await request(app).get("/api/v1/customer/orders").query({limit:1,offset:0}).set("Authorization",`Bearer ${customerToken}`).expect(200).expect(res=>{
+      expect(res.body.data).toHaveLength(1);expect(res.body.data[0].subOrders[0]).not.toHaveProperty("commissionRate");
+    });
+    await request(app).get("/api/v1/customer/orders/"+order.id).set("Authorization",`Bearer ${customerToken}`).expect(200).expect(res=>expect(res.body.data.subOrders[0]).not.toHaveProperty("netSellerAmount"));
 
     // Verify inventory decrement (was 5, ordered 2 -> remaining 3)
     const updatedVariant = await repo.findVariantById(redVariant.id);

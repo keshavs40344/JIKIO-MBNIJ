@@ -14,10 +14,27 @@
             </div>
             <div>
               <h3 id="acc-user-email"></h3>
-              <span class="badge-pill">Authenticated Patron</span>
+              <span class="badge-pill">Customer account</span>
             </div>
           </div>
-          <button type="button" class="btn btn-outline-gold" onclick="signOutPortal('customer')">Sign out</button>
+          <p id="account-profile-status" role="status" aria-live="polite"></p>
+          <form id="account-profile-form" hidden onsubmit="saveAccountProfile(event)">
+            <label>Display name<input name="displayName" maxlength="100" autocomplete="name"></label>
+            <label>Contact phone (optional)<input name="phone" type="tel" maxlength="16" pattern="\+?[1-9][0-9]{9,14}" autocomplete="tel"></label>
+            <p class="account-help">Use a country code if needed. This does not verify ownership of the number.</p>
+            <button class="btn btn-gold" type="submit">Save profile</button>
+          </form>
+          <div class="account-security-actions">
+            <button type="button" class="btn btn-outline-gold" onclick="signOutPortal('customer')">Sign out</button>
+            <button type="button" id="account-sign-out-all" class="btn btn-outline-dark" onclick="signOutAllCustomerSessions()">Sign out all sessions</button>
+          </div>
+          <section class="account-privacy" aria-labelledby="account-privacy-title">
+            <h3 id="account-privacy-title">Browsing privacy</h3>
+            <label><input type="checkbox" id="account-history-enabled" onchange="setRecentHistoryEnabled(this.checked)"> Remember recently viewed products in this tab</label>
+            <p class="account-help">Browsing history is stored in this tab. Your wishlist is stored in this browser and is not synced across devices.</p>
+            <button type="button" class="btn btn-outline-dark" onclick="clearRecentlyViewed()">Clear browsing history</button>
+            <button type="button" class="btn btn-outline-dark" onclick="clearDeviceWishlist()">Clear browser wishlist</button>
+          </section>
         </div>
 
         <div class="account-actions-grid">

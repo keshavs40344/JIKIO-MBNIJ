@@ -1,3 +1,4 @@
+import type { CustomerProfileDetails, CustomerProfilePatch } from "../types/customer-profile.js";
 import type { ProductReviewRepository } from "../types/product-review.js";
 import type { OrderReturnRepository } from "../types/order-return.js";
 import {
@@ -65,7 +66,8 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   createUser(user: UserRecord): Promise<UserRecord>;
   findUserById(id: string): Promise<UserRecord | null>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
-  updateCustomerProfile(userId: string, updates: { phone?: string | null }): Promise<UserRecord>;
+  getCustomerProfileDetails(userId:string): Promise<CustomerProfileDetails>;
+  updateCustomerProfile(userId:string, updates:CustomerProfilePatch): Promise<CustomerProfileDetails>;
   updateUserRole(userId: string, role: UserRole): Promise<void>;
   updateUserMfaConfig(
     userId: string,
@@ -187,7 +189,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   findOrderByOrderNumber(orderNumber: string): Promise<CustomerOrderRecord | null>;
   listPaymentTransactions(orderId?: string): Promise<PaymentTransactionRecord[]>;
   findCustomerOrderById(orderId: string): Promise<CustomerOrderRecord | null>;
-  listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]>;
+  listCustomerOrders(customerId:string, paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]>;
   findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null>;
   listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & {
     paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null;
@@ -222,7 +224,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
 }
 
 export type MarketplaceRepository = Pick<IMarketplaceRepository, Exclude<keyof IMarketplaceRepository,
-  "seedDemoUsers" | "findVariantsByProductId" | "updateCustomerProfile" | "updateUserMfaConfig"
+  "seedDemoUsers" | "findVariantsByProductId" | "updateUserMfaConfig"
 >> & ProductReviewRepository & OrderReturnRepository & {
   listTrendingProductIds?(since: Date, providers: string[]): Promise<string[]>;
   listRecentOrderSummaries(): OrderSummary[] | Promise<OrderSummary[]>;

@@ -30,13 +30,13 @@ const FORBIDDEN_PRIVILEGED_FIELDS = [
  */
 export const CustomerProfileUpdateSchema = z
   .object({
-    displayName: z.string().min(1).max(100).optional(),
-    phone: z.string().regex(/^\+?[1-9]\d{9,14}$/, "Invalid phone format").optional(),
+    displayName: z.string().trim().min(1).max(100).nullable().optional(),
+    phone: z.string().trim().regex(/^\+?[1-9]\d{9,14}$/, "Invalid phone format").nullable().optional(),
     preferences: z
       .object({
         receiveTransactionalSms: z.boolean().optional(),
         receiveEmailAlerts: z.boolean().optional(),
-      })
+      }).strict()
       .optional(),
   })
   .strict(); // Rejects any unlisted keys
