@@ -1,3 +1,5 @@
+import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
+import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
 import { discoveryScanLimit, rankDeliveredSales, simulatedPaymentMethods } from "../storefront/trending.js";
 import { storeSlugFor } from "../storefront/channels.js";
 import {
@@ -1581,18 +1583,20 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         ...this.publishedProductFilter(),
         ...(filter?.storefrontSellerId ? { sellerId: filter.storefrontSellerId, storeListed: true } : { marketplaceListed: true }),
         ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
+        variants: { some: { isActive: true, inventory: { availableStock: { gt: 0 } }, ...(filter?.minPrice !== undefined || filter?.maxPrice !== undefined ? {price:{gte:filter?.minPrice,lte:filter?.maxPrice}} : {}) } },
       },
       include: {
         category: { include: { subcategories: true } },
         seller: true,
         taxConfigs: { where: { isCurrent: true } },
-        variants: { include: { inventory: true } },
+        variants: { where: { isActive: true }, include: { inventory: true } },
       },
       orderBy: { createdAt: "desc" },
     });
 
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
+    const terms = filter?.searchQuery ? queryWords(filter.searchQuery) : undefined;
     for (const row of rows) {
       const prod = this.mapProduct(row);
       const variants = (row.variants || []).map((v: any) => this.mapVariant(v));
@@ -1623,40 +1627,18 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       if (filter?.occasion && prod.occasion.toLowerCase() !== filter.occasion.toLowerCase()) continue;
       if (filter?.fabric && prod.fabricMaterial.toLowerCase() !== filter.fabric.toLowerCase()) continue;
 
-      if (filter?.searchQuery) {
-        const q = filter.searchQuery.toLowerCase();
-        const hit =
-          prod.title.toLowerCase().includes(q) ||
-          prod.description.toLowerCase().includes(q) ||
-          prod.fabricMaterial.toLowerCase().includes(q);
-        if (!hit) continue;
-      }
-
-      if (filter?.minPrice !== undefined || filter?.maxPrice !== undefined) {
-        const hasRangeMatch = variants.some((v: ProductVariantRecord) => {
-          if (filter.minPrice !== undefined && v.price < filter.minPrice) return false;
-          if (filter.maxPrice !== undefined && v.price > filter.maxPrice) return false;
-          return true;
-        });
-        if (!hasRangeMatch) continue;
-      }
+      if (!availableVariants(variants,filter).length) continue;
+      const sellerStoreName = row.seller?.storeName || "Unknown seller";
+      if (terms && !matchesCatalogue(terms,candidateFor(prod,sellerStoreName))) continue;
 
       list.push({
         product: prod,
         variants,
-        sellerStoreName: row.seller?.storeName || "ICM Verified Artisan Guild",
+        sellerStoreName,
       });
     }
 
-    if (filter?.sortBy === "price_asc") {
-      list.sort((a, b) => Math.min(...a.variants.map((v) => v.price)) - Math.min(...b.variants.map((v) => v.price)));
-    } else if (filter?.sortBy === "price_desc") {
-      list.sort((a, b) => Math.max(...b.variants.map((v) => v.price)) - Math.max(...a.variants.map((v) => v.price)));
-    } else {
-      list.sort((a, b) => b.product.createdAt.getTime() - a.product.createdAt.getTime());
-    }
-
-    return list;
+    return sortCatalogue(list,filter);
   }
 
   public async listSellerProducts(

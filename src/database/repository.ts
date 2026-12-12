@@ -1,3 +1,5 @@
+import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
+import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
 import { buildDefaultCategoriesList } from "./marketplace-helpers.js";
 import { listedForChannel, storeSlugFor } from "../storefront/channels.js";
 import type { OrderCreationOptions } from "./repository.interface.js";
@@ -1028,6 +1030,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]> {
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
+    const terms = filter?.searchQuery ? queryWords(filter.searchQuery) : undefined;
     for (const prod of this.products.values()) {
       if (!this.isProductPublished(prod) || !listedForChannel(prod, filter?.storefrontSellerId)) continue;
 
@@ -1059,47 +1062,17 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       if (filter?.occasion && prod.occasion.toLowerCase() !== filter.occasion.toLowerCase()) continue;
       if (filter?.fabric && prod.fabricMaterial.toLowerCase() !== filter.fabric.toLowerCase()) continue;
 
-      if (filter?.searchQuery) {
-        const q = filter.searchQuery.toLowerCase();
-        const matchesTitle = prod.title.toLowerCase().includes(q);
-        const matchesDesc = prod.description.toLowerCase().includes(q);
-        const matchesFabric = prod.fabricMaterial.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesDesc && !matchesFabric) continue;
-      }
-
       const prodVariants = this.findVariantsByProductId(prod.id);
       if (prodVariants.length === 0) continue;
 
-      // Requirement 2: Exclude products when out of stock
-      const totalStock = prodVariants.reduce((sum, v) => sum + v.availableStock, 0);
-      if (totalStock <= 0) continue;
-
-      // Price filtering
-      if (filter?.minPrice !== undefined || filter?.maxPrice !== undefined) {
-        const hasVariantInPriceRange = prodVariants.some((v) => {
-          if (filter.minPrice !== undefined && v.price < filter.minPrice) return false;
-          if (filter.maxPrice !== undefined && v.price > filter.maxPrice) return false;
-          return true;
-        });
-        if (!hasVariantInPriceRange) continue;
-      }
-
-      const seller = this.sellerProfiles.get(prod.sellerId);
-      const sellerStoreName = seller?.storeName || "ICM Verified Artisan Guild";
+      if (!availableVariants(prodVariants,filter).length) continue;
+      const sellerStoreName = this.sellerProfiles.get(prod.sellerId)?.storeName || "Unknown seller";
+      if (terms && !matchesCatalogue(terms,candidateFor(prod,sellerStoreName))) continue;
 
       list.push({ product: { ...prod }, variants: prodVariants, sellerStoreName });
     }
 
-    // Sorting
-    if (filter?.sortBy === "price_asc") {
-      list.sort((a, b) => Math.min(...a.variants.map((v) => v.price)) - Math.min(...b.variants.map((v) => v.price)));
-    } else if (filter?.sortBy === "price_desc") {
-      list.sort((a, b) => Math.max(...b.variants.map((v) => v.price)) - Math.max(...a.variants.map((v) => v.price)));
-    } else {
-      list.sort((a, b) => b.product.createdAt.getTime() - a.product.createdAt.getTime());
-    }
-
-    return list;
+    return sortCatalogue(list,filter);
   }
 
   public async listSellerProducts(sellerId: string): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }[]> {
