@@ -1744,7 +1744,8 @@ function clearAllFilters() {
 
 function renderProductCardHtml(item, store = activeStore) {
   const prod = item.product;
-  const primaryVariant = item.variants.find(v => v.availableStock > 0) || item.variants[0] || {};
+  const available = item.variants.filter(v=>v.availableStock>0).sort((a,b)=>a.price-b.price);
+  const primaryVariant = available[0] || item.variants[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
   const discountPct =
     primaryVariant.mrp && primaryVariant.price
@@ -1794,7 +1795,7 @@ function renderProductCardHtml(item, store = activeStore) {
         </div>
         <h3 class="product-card-title"><a href="${escapeHtml(productURL)}">${escapeHtml(prod.title)}</a></h3>
         <div class="product-card-pricing">
-          <span class="card-price">${formatPrice(primaryVariant.price)}</span>
+          <span class="card-price">${available.length ? (available.some(v=>v.price!==primaryVariant.price) ? "From " : "")+formatPrice(primaryVariant.price) : "Unavailable"}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="card-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
           ${discountPct > 0 ? `<span class="card-discount">${discountPct}% OFF</span>` : ''}
         </div>
@@ -3339,7 +3340,8 @@ async function openQuickView(slug, store=activeStore) {
   trackRecentlyViewed(item.product.id);
 
   const prod = item.product;
-  const primaryVariant = item.variants?.find(v => v.availableStock > 0) || item.variants?.[0] || {};
+  const available = (item.variants || []).filter(v=>v.availableStock>0).sort((a,b)=>a.price-b.price);
+  const primaryVariant = available[0] || item.variants?.[0] || {};
   const discountPct =
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
@@ -3368,7 +3370,7 @@ async function openQuickView(slug, store=activeStore) {
         <span class="quick-view-seller">By ${escapeHtml(item.sellerStoreName || 'Seller')}</span>
         <h2 class="quick-view-title" id="quick-view-title">${escapeHtml(prod.title)}</h2>
         <div class="quick-view-price-row">
-          <span class="quick-view-price">${formatPrice(primaryVariant.price)}</span>
+          <span class="quick-view-price">${available.length ? (available.some(v=>v.price!==primaryVariant.price)?"From ":"")+formatPrice(primaryVariant.price) : "Unavailable"}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="quick-view-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
           ${discountPct > 0 ? `<span class="quick-view-discount">${discountPct}% OFF</span>` : ''}
         </div>
