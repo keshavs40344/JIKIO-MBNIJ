@@ -666,18 +666,27 @@ describe("Seller Pricing, Tax Configuration & Shipping Management Integration Su
     const order = orderRes.body.data;
     expect(order.subOrders.length).toBe(2);
 
+    for (const part of orderRes.body.data.subOrders) {
+      expect(part).not.toHaveProperty("commissionAmount");
+      expect(part).not.toHaveProperty("netSellerAmount");
+      expect(part).not.toHaveProperty("commissionRate");
+    }
+    const stored = await repo.findCustomerOrderById(orderRes.body.data.id);
+    expect(stored?.subOrders).toHaveLength(2);
+    const internalA = stored?.subOrders.find(s => s.sellerId === sellerAProfileId);
+    const internalB = stored?.subOrders.find(s => s.sellerId === sellerBProfileId);
     const subOrderA = order.subOrders.find((s: any) => s.sellerId === sellerAProfileId);
     expect(subOrderA).toBeDefined();
     expect(subOrderA.subtotal).toBe(10000);
-    expect(subOrderA.commissionAmount).toBe(1200); // 12% of 10000
-    expect(subOrderA.netSellerAmount).toBe(8950); // 10000 - 1200 + 150 shipping reimbursement
+    expect(internalA?.commissionAmount).toBe(1200); // 12% of 10000
+    expect(internalA?.netSellerAmount).toBe(8950); // 10000 - 1200 + 150 shipping reimbursement
     expect(subOrderA.shippingFee).toBe(150);
 
     const subOrderB = order.subOrders.find((s: any) => s.sellerId === sellerBProfileId);
     expect(subOrderB).toBeDefined();
     expect(subOrderB.subtotal).toBe(15000);
-    expect(subOrderB.commissionAmount).toBe(1800); // 12% of 15000
-    expect(subOrderB.netSellerAmount).toBe(13400); // 15000 - 1800 + 200 shipping reimbursement
+    expect(internalB?.commissionAmount).toBe(1800); // 12% of 15000
+    expect(internalB?.netSellerAmount).toBe(13400); // 15000 - 1800 + 200 shipping reimbursement
     expect(subOrderB.shippingFee).toBe(200);
   });
 });

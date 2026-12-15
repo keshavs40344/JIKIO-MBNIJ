@@ -364,7 +364,8 @@ describe("Paytm Payment Gateway & Lifecycle Verification Suite", () => {
     // Verify seller settlement ledger is now accrued
     const balance = await repo.getSellerBalance(sellerProfileId);
     expect(balance).toBeGreaterThan(0);
-    expect(balance).toBe(order.subOrders[0].netSellerAmount);
+    expect(order.subOrders[0]).not.toHaveProperty("netSellerAmount");
+    expect(balance).toBe(verifiedOrder?.subOrders[0].netSellerAmount);
   });
 
   it("4. Rejects Paytm callback with forged or invalid checksum signature", async () => {
