@@ -510,19 +510,28 @@ describe("Commercial Governance, Tax Hardening & Reconciliation Test Suite", () 
     const subOrders = orderRes.body.data.subOrders;
     expect(subOrders.length).toBe(2);
 
+    for (const part of orderRes.body.data.subOrders) {
+      expect(part).not.toHaveProperty("commissionAmount");
+      expect(part).not.toHaveProperty("netSellerAmount");
+      expect(part).not.toHaveProperty("commissionRate");
+    }
+    const stored = await repo.findCustomerOrderById(orderRes.body.data.id);
+    expect(stored?.subOrders).toHaveLength(2);
+    const internalA = stored?.subOrders.find(s => s.sellerId === sellerAProfileId);
+    const internalB = stored?.subOrders.find(s => s.sellerId === sellerBProfileId);
     const subOrderA = subOrders.find((s: any) => s.sellerId === sellerAProfileId);
     const subOrderB = subOrders.find((s: any) => s.sellerId === sellerBProfileId);
 
     // Seller A: Subtotal 10000, 12% commission = 1200, Shipping Reimbursement = 150 -> Net = 8950
     expect(subOrderA.subtotal).toBe(10000);
-    expect(subOrderA.commissionAmount).toBe(1200);
+    expect(internalA?.commissionAmount).toBe(1200);
     expect(subOrderA.shippingFee).toBe(150);
-    expect(subOrderA.netSellerAmount).toBe(8950);
+    expect(internalA?.netSellerAmount).toBe(8950);
 
     // Seller B: Subtotal 1500, 12% commission = 180, Platform Standard (No seller reimbursement) -> Net = 1320
     expect(subOrderB.subtotal).toBe(1500);
-    expect(subOrderB.commissionAmount).toBe(180);
-    expect(subOrderB.netSellerAmount).toBe(1320);
+    expect(internalB?.commissionAmount).toBe(180);
+    expect(internalB?.netSellerAmount).toBe(1320);
   });
 
   it("8. Sub-order cancellation restores variant inventory and records RETURN_DEBIT reversal in seller ledger", async () => {
