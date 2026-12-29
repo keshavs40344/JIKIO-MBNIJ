@@ -115,6 +115,7 @@ function sellerPage(){
     ${[['dispatch',[1,2,3,5]],['returns',[3,7,10,14]]].map(([k,opts])=>`<label>${k==='dispatch'?'Dispatch time':'Return window'} <select id="${k}">${opts.map(n=>`<option value="${n}" ${n===practice[k]?'selected':''}>${n} days</option>`).join('')}</select></label>`).join('')}<button id="policies">Save policies</button>`;
   page(title,`<div class="workspace"><div class="shop-head"><div class="kicker">ICM Madhubani · Seller demo</div>${routeLink(icmRoute,'View store ↗')}</div>
     <nav aria-label="Seller tools">${sellerSections.map((s,i)=>`<a href="?page=${sellerPath(i)}" aria-current="${index===i?'page':'false'}">${s}</a>`).join('')}</nav>
+    ${index===0||index===2?'<a class="planning-entry" href="?page=planning">Plan stock by size &nbsp; ↗</a>':''}
     <div id="feedback" role="status"></div>${body}</div>`);
   if($('stock-search'))$('stock-search').oninput=e=>document.querySelectorAll('.stock-row').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
   if($('order-status'))$('order-status').onchange=e=>document.querySelectorAll('.ticket').forEach(row=>row.hidden=!!e.target.value&&row.dataset.stage!==e.target.value);
