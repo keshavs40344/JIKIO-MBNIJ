@@ -96,14 +96,14 @@ function sellerPage(){
     <div><small>ICM-${100+p.id} / ${p.category}</small><h3>${routeLink(productPath(p),p.name)}</h3>
     ${index===1?`<label>Base ₹ <input type="number" min="1" max="999999" value="${item(p).price}"></label>
       <label><input type="checkbox" ${item(p).active?'checked':''}> Listed</label>`:
-      p.sizes.map((s,i)=>`<label>${s} <input type="number" min="0" max="9999" value="${item(p).stock[i]}"></label>`).join('')}
+      p.sizes.map((s,i)=>`<label>${s} <input type="number" min="0" max="999999" value="${item(p).stock[i]}"></label>`).join('')}
     </div><button data-edit="${p.id}">Save</button></article>`).join('')}</div>`;
   if(index===1&&list.length<baseCount+30)body=`<details class="create"><summary>＋ Create a listing</summary>
    <p>Use a sample photo, material and size set. Add up to 30 pieces on this browser.</p>
    <label>Style <select id="style-source">${icmRows.slice(0,baseCount).map((r,i)=>`<option value="${i}">${r[0]}</option>`).join('')}</select></label>
    <label>Item name <input id="style-name" maxlength="45" placeholder="Mithila festive saree"></label>
    <label>Price ₹ <input id="style-price" type="number" min="1" max="999999" required></label>
-   <label>Stock per size <input id="style-stock" type="number" min="0" max="9999" value="1" required></label>
+   <label>Stock per size <input id="style-stock" type="number" min="0" max="999999" value="1" required></label>
    <button id="create-piece">List in demo</button></details>`+body;
   if(index===3||index===4)body=`<label>Order status <select id="order-status"><option value="">All</option>${stages.map((s,i)=>`<option value="${i}">${s}</option>`).join('')}</select></label>
     <div class="tickets">${(index===4?returns:orders).map(o=>orderCard(o,'seller')).join('')||'No returns'}</div>`;
@@ -157,7 +157,9 @@ function practiceClick(e){
   if(!b)return;
   const d=b.dataset;
   if(b.id==='create-piece'){
+    if(route!=='seller/catalogue'||!b.isConnected||practice.items.length>=baseCount+30)return;
     const name=$('style-name').value.trim(),template=+$('style-source').value;
+    if(!Number.isInteger(template)||template<0||template>=baseCount)return;
     if(!validTitle(name)||pieces.some(p=>slug(p.name)===slug(name))){
       $('feedback').textContent='Use a unique name with 3–45 letters, spaces, digits or hyphens.';return;
     }
@@ -205,9 +207,12 @@ function practiceClick(e){
     return;
   }
   if(d.edit){
+    if(!['seller/catalogue','seller/inventory'].includes(route)||!b.isConnected)return;
     const p=pieces[Number(d.edit)],row=b.closest('article');
+    if(!p||!isICM(p)||!row||Number(row.dataset.id)!==p.id)return;
     const inputs=[...row.querySelectorAll('input[type=number]')];
-    const invalid=inputs.find(el=>!el.value||!el.checkValidity());
+    if(inputs.length!==(route==='seller/catalogue'?1:p.sizes.length))return;
+    const invalid=inputs.find(el=>!el.value||!el.checkValidity()||!Number.isInteger(Number(el.value))||Number(el.value)>999999||Number(el.value)<(route==='seller/catalogue'?1:0));
     if(invalid){invalid.required=true;invalid.reportValidity();return}
     if(route==='seller/catalogue'){
       item(p).price=+inputs[0].value;
@@ -217,10 +222,12 @@ function practiceClick(e){
     row.oninput=()=>b.textContent='Save';
     return;
   }
-  if(b.id==='sale')practice.sale=!practice.sale;
-  else if(b.id==='policies'){
-    practice.dispatch=+$('dispatch').value;
-    practice.returns=+$('returns').value;
+  if(b.id==='sale'&&route==='seller/offers')practice.sale=!practice.sale;
+  else if(b.id==='policies'&&route==='seller/profile'){
+    const dispatch=+$('dispatch').value,returns=+$('returns').value;
+    if(![1,2,3,5].includes(dispatch)||![3,7,10,14].includes(returns))return;
+    practice.dispatch=dispatch;
+    practice.returns=returns;
   }else return;
   persistICM();applyICM();renderRoute();$('feedback').textContent='Updated in this browser.';
 }
