@@ -121,6 +121,18 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
           email: i === 0 ? "icm@demo.local" : `merchant${i + 1}@demo.local`,
         })),
       ];
+      const customerPassword = process.env.JIKIO_DEMO_CUSTOMER_PASSWORD;
+      if (!customerPassword) throw new Error("Expanded demo requires a temporary customer password.");
+      const customerHash = bcrypt.hashSync(customerPassword, 12);
+      for (let n = 1; n <= 500; n++) {
+        const id = `user_demo_customer_${n}`;
+        if (this.users.has(id)) continue;
+        this.users.set(id, {
+          id, email: `customer${n}@demo.local`, phone: null,
+          passwordHash: customerHash, role: UserRole.CUSTOMER,
+          isActive: true, isMfaEnabled: false, mfaSecret: null, createdAt: now, updatedAt: now,
+        });
+      }
       for (const merchant of merchants) {
         if (this.users.has(merchant.id)) continue;
         this.users.set(merchant.id, {
