@@ -339,6 +339,26 @@ function page(name,html){
   $('body-copy').innerHTML=html;
   $('page-title').focus({preventScroll:true});
 }
+let editorialLook=0;
+function renderEditorial(){
+  const [id,first,last,caption]=covers[editorialLook];
+  const p=pieces[id], accessory=pieces[editorialLook===2?4:6];
+  const root=$('lookbook-content');root.replaceChildren();
+  const image=document.createElement('img');image.src=p.img;image.alt=p.name;image.loading='lazy';image.decoding='async';
+  const copy=document.createElement('div');copy.className='lookbook-copy';
+  const heading=document.createElement('h3');heading.textContent=first+' '+last;
+  const description=document.createElement('p');description.textContent=caption;
+  copy.append(heading,description);
+  for(const piece of [p,accessory]){
+    const a=document.createElement('a');a.href='?page='+productPath(piece);a.className='lookbook-piece';
+    const thumb=document.createElement('img');thumb.src=piece.img;thumb.alt='';thumb.loading='lazy';
+    const label=document.createElement('span');label.textContent=piece.name+' · '+money(piece.price)+' ↗';
+    a.append(thumb,label);copy.append(a);
+  }
+  root.append(image,copy);
+  for(const b of $('lookbook-tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.editorial)===editorialLook));
+}
+$('lookbook-tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-editorial]');if(!b)return;const n=Number(b.dataset.editorial);if(!Number.isInteger(n)||n<0||n>=covers.length)return;editorialLook=n;renderEditorial();});
 function renderRoute(){
   if(modal.open)modal.close();
   const params=new URLSearchParams(location.search);
@@ -390,6 +410,8 @@ function renderRoute(){
     }
     $('fabric-edit').hidden=!grid.children.length;
   }
+  $('lookbook-edit').hidden=!home;
+  if(home)renderEditorial();
   $('signature-edit').hidden=!home;
   $('studio-services').hidden=!home;
   if(home){
