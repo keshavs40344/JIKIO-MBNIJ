@@ -80,6 +80,35 @@ describe("JIKIO sales channels", () => {
     expect((await repo.findVariantById(items[0].variantId))?.availableStock).toBe(initial - 1);
   });
 
+  it("rejects malformed or oversized carts before repository or checkout work", async () => {
+    const { repo, app, own, createToken } = await setup();
+    const token = await createToken("cart-contract-buyer", UserRole.CUSTOMER);
+    const id = own.variants[0].id;
+    const initial = own.variants[0].availableStock;
+    const reprice = vi.spyOn(repo, "repriceCart");
+    const create = vi.spyOn(repo, "createCustomerOrder");
+    const malformed = [null, {}, [null], [{ variantId: "", quantity: 1 }],
+      [{ variantId: " ", quantity: 1 }], [{ variantId: "x".repeat(129), quantity: 1 }],
+      [{ variantId: id, quantity: "1" }], [{ variantId: id, quantity: 0 }],
+      [{ variantId: id, quantity: -1 }], [{ variantId: id, quantity: 1.5 }],
+      [{ variantId: id, quantity: Number.MAX_SAFE_INTEGER + 1 }],
+      Array.from({ length: 101 }, () => ({ variantId: id, quantity: 1 }))];
+    for (const items of malformed) {
+      await app.post("/api/v1/cart/reprice").send({ items }).expect(400)
+        .expect(res => expect(res.body.error.code).toBe("INVALID_CART_ITEMS"));
+      await app.post("/api/v1/checkout/create-order").set("Authorization", "Bearer " + token)
+        .send({ items, shippingAddress: address, paymentMethod: "DEMO" }).expect(400)
+        .expect(res => expect(res.body.error.code).toBe("INVALID_CART_ITEMS"));
+    }
+    expect(reprice).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect((await repo.findVariantById(id))?.availableStock).toBe(initial);
+    await app.post("/api/v1/cart/reprice").send({ items: [] }).expect(200)
+      .expect(res => expect(res.body.data.isValidForCheckout).toBe(false));
+    await app.post("/api/v1/cart/reprice").send({ items: [{ variantId: id, quantity: 1, price: 0 }] }).expect(200);
+    expect(reprice).toHaveBeenLastCalledWith([{ variantId: id, quantity: 1 }], undefined);
+  });
+
   it("persists seller requests without attaching unverified domains and rejects edits to another seller's listing", async () => {
     const { repo, app, own, other, banaras, createToken } = await setup();
     const token = await createToken(banaras.userId, UserRole.APPROVED_SELLER);
