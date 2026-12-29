@@ -8,7 +8,11 @@
     ['shaadi','wedding'],['shadi','wedding'],['शादी','wedding'],
     ['silks','silk'],['रेशम','silk'],['लाल','red'],['kidswear','kids'],
     ['earrings','jhumka'],['झुमका','jhumka'],['potlis','potli'],
-    ['jewelry','jewellery'],['jewellry','jewellery'],['juttis','mojari'],['jutti','mojari']
+    ['jewelry','jewellery'],['jewellry','jewellery'],['juttis','mojari'],['jutti','mojari'],
+    ['saadi','saree'],['sare','saree'],['साड़ियां','saree'],['लहंगे','lehenga'],
+    ['कुर्ते','kurta'],['त्योहार','festive'],['शादियों','wedding'],['दुल्हन','bridal'],
+    ['नीला','navy'],['सुनहरा','gold'],['चंदेरी','chanderi'],['मधुबनी','madhubani'],
+    ['जूती','mojari'],['बच्चे','kids'],['पोटली','potli']
   ]);
   const tokens = value => (value.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\d]+/gu)||[])
     .map(word=>aliases.get(word)||word);
