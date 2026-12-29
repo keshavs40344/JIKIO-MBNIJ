@@ -15,12 +15,15 @@ const password = () => 'Demo!Aa9-' + randomBytes(18).toString('hex');
 Object.assign(env, {
   NODE_ENV: 'development', IKIO_MODE: 'demo', JIKIO_DEMO_MODE: 'true',
   PERSISTENCE_BACKEND: 'memory', IKIO_EXPANDED_DEMO: 'true', PORT: port,
+  JIKIO_DEMO_CUSTOMER_PASSWORD: password(),
   JIKIO_DEMO_SELLER_PASSWORD: password(),
   JIKIO_DEMO_ADMIN_PASSWORD: password(),
   JIKIO_DEMO_ADMIN_TOTP_SECRET: randomBytes(20).toString('hex')
 });
 console.log('Local native marketplace demo: http://127.0.0.1:' + port);
 console.log('Synthetic data only. State resets when stopped.');
+console.log('Sample customer: customer1@demo.local / ' + env.JIKIO_DEMO_CUSTOMER_PASSWORD);
+console.log('Additional seller: icm@demo.local / ' + env.JIKIO_DEMO_SELLER_PASSWORD);
 console.log('Seller: weaver@banaras.local / ' + env.JIKIO_DEMO_SELLER_PASSWORD);
 console.log('Owner: owner@vespera.local / ' + env.JIKIO_DEMO_ADMIN_PASSWORD);
 console.log('Owner authenticator secret (hex, local demo only): ' + env.JIKIO_DEMO_ADMIN_TOTP_SECRET);
