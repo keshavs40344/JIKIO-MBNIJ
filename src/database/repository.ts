@@ -405,6 +405,43 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       prod_madhubani_dupatta: { hsn: "6214", rate: 0.05, category: "Handpainted Silk Stole" },
     };
 
+    // Expanded synthetic catalogue is opt-in and only used by the isolated launcher.
+    if (process.env.IKIO_MODE === "demo" && process.env.IKIO_EXPANDED_DEMO === "true") {
+      const templates = [...curated];
+      const now = new Date();
+      const sellerIds = [sellerAId, sellerBId, sellerCId];
+      for (let n = 1; n <= 22; n++) {
+        const id = `seller_demo_${n}`;
+        sellerIds.push(id);
+        this.sellerProfiles.set(id, {
+          id, userId: `user_demo_merchant_${n}`,
+          storeName: n === 1 ? "ICM Madhubani" : `Demo Fashion Studio ${n}`,
+          storeSlug: n === 1 ? "icm-madhubani" : `demo-fashion-studio-${n}`,
+          businessGstin: null, businessPan: null, registeredAddress: "Synthetic demo storefront",
+          verificationStatus: VerificationStatus.APPROVED, verifiedAt: now,
+          verifiedByUserId: "system_admin", createdAt: now, updatedAt: now,
+        });
+      }
+      for (let n = curated.length; n < 1000; n++) {
+        const template = templates[n % templates.length];
+        const id = `prod_demo_${n}`;
+        curated.push({
+          product: {
+            ...template.product, id, sellerId: sellerIds[n % sellerIds.length],
+            title: `${template.product.title} — Demo Edition ${n}`,
+            slug: `demo-edition-${n}`,
+            description: "Synthetic demonstration listing. Sample imagery and specifications only.",
+            brandClaim: "IKIO Demo Collection", createdAt: now, updatedAt: now,
+          },
+          variants: template.variants.map((v, i) => ({
+            ...v, sku: `DEMO-${n}-${i}`, availableStock: 1 + ((n + i) % 20), reservedStock: 0,
+          })),
+        });
+        const tax = hsnTaxMap[template.product.id];
+        if (tax) hsnTaxMap[id] = tax;
+      }
+    }
+
     for (const item of curated) {
       const taxInfo = hsnTaxMap[item.product.id] || { hsn: "5007", rate: 0.05, category: "Handloom Heritage Apparel" };
       const primaryPrice = item.variants[0]?.price || 10000;
