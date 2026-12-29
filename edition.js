@@ -479,3 +479,17 @@ $('market-menu').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('market-m
 window.addEventListener('popstate',renderRoute);
 $('body-copy').addEventListener('click',practiceClick);
 choosePair(0);badges();renderRoute();
+
+/* Progressive editorial motion: content remains visible without animation support. */
+if('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const editorialObserver=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.isIntersecting||entry.target.hidden)continue;
+      entry.target.classList.add('editorial-arrival');
+      editorialObserver.unobserve(entry.target);
+    }
+  },{threshold:0.12});
+  for(const id of ['price-edit','curated-edit','fabric-edit','signature-edit','studio-services','designer-edit','journal']){
+    const section=$(id);if(section)editorialObserver.observe(section);
+  }
+}
