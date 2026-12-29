@@ -325,3 +325,14 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
 @media(prefers-reduced-motion:no-preference){#market-menu[open] .market-menu-grid{animation:ikioEditorialEnter .3s ease both}#menu-looks img{transition:transform .4s ease}#menu-looks a:hover img{transform:scale(1.04)}}
 @media(max-width:1000px){.market-menu-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.menu-editorial{grid-column:1/-1}#menu-looks img{aspect-ratio:4/3}}
 @media(max-width:700px){.market-menu-grid{grid-template-columns:1fr 1fr}.market-menu-grid section:first-child{grid-column:1/-1}#menu-looks span{font-size:15px}}
+
+/* Scroll-triggered editorial motion; no content is hidden before intersection. */
+@media(prefers-reduced-motion:no-preference){
+  @keyframes ikioSectionArrival{from{transform:translateY(14px)}to{transform:translateY(0)}}
+  @keyframes ikioCardArrival{from{transform:translateY(10px);opacity:.8}to{transform:translateY(0);opacity:1}}
+  .editorial-arrival>h2,.editorial-arrival>.bar{animation:ikioSectionArrival .55s cubic-bezier(.2,.7,.3,1) both}
+  .editorial-arrival :is(#curated-grid,#fabric-grid,#signature-grid,#designer-grid,.price-edit-grid,.studio-service-grid)>a{animation:ikioCardArrival .5s ease both}
+  .editorial-arrival :is(#curated-grid,#fabric-grid,#signature-grid,#designer-grid,.price-edit-grid,.studio-service-grid)>a:nth-child(2n){animation-delay:60ms}
+  .editorial-arrival :is(#curated-grid,#fabric-grid,#signature-grid,#designer-grid,.price-edit-grid,.studio-service-grid)>a:nth-child(3n){animation-delay:120ms}
+  .editorial-arrival :is(#curated-grid,#fabric-grid,#signature-grid,#designer-grid,.price-edit-grid,.studio-service-grid)>a:focus-within{animation:none}
+}
