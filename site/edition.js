@@ -347,6 +347,14 @@ function renderRoute(){
   const menu=$('market-menu');menu.open=false;
   if(home){for(const a of $('price-edit').querySelectorAll('a')){const limit=Number(new URL(a.href).searchParams.get('budget'));const count=pieces.filter(p=>(!isICM(p)||item(p).active)&&p.price<=limit).length;a.hidden=!count;a.querySelector('span').textContent=count+' sample pieces · Explore collection ↗';}}
   $('menu-categories').innerHTML=categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('');
+  const lookGrid=$('menu-looks');lookGrid.replaceChildren();
+  for(const [id,first,last] of covers){
+    const p=pieces[id];if(!p)continue;
+    const a=document.createElement('a');a.href='?page='+categoryPath(p.category);
+    const img=new Image();img.src=p.img;img.alt='';img.loading='lazy';img.decoding='async';
+    const label=document.createElement('span');label.textContent=first+' '+last+' ↗';
+    a.append(img,label);lookGrid.append(a);
+  }
   $('quick-picks').hidden=!home;
   if(home){
     const tones={Emerald:'#135845',Wine:'#6f1733',Indigo:'#404777',Ivory:'#f8efd9',Gold:'#bf8b38',Peach:'#f1b18d',Olive:'#71713d',Vermilion:'#c33927',Pink:'#d88596',Forest:'#334d38',Navy:'#202c46',Red:'#98142b',Cream:'#f7e9c6',Yellow:'#f1bd2b',Ochre:'#af6e19'};
