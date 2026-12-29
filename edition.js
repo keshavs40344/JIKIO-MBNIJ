@@ -350,6 +350,18 @@ function renderRoute(){
     });
     $('quick-picks').innerHTML='<div class="kicker">Shop by department</div><nav aria-label="Category shortcuts">'+links.join('')+'</nav>';
   }
+  $('fabric-edit').hidden=!home;
+  if(home){
+    const grid=$('fabric-grid');grid.replaceChildren();
+    const groups=new Map();
+    for(const p of pieces){if(isICM(p)&&!item(p).active)continue;for(const fabric of [p.fabric].flat()){if(typeof fabric!=='string'||!fabric.trim())continue;if(!groups.has(fabric))groups.set(fabric,[]);groups.get(fabric).push(p);}}
+    for(const [fabric,items] of [...groups].sort((a,b)=>b[1].length-a[1].length).slice(0,6)){
+      const a=document.createElement('a');a.href='?page=shop&fabric='+encodeURIComponent(fabric);
+      const img=new Image();img.src=items[0].img;img.alt='';img.loading='lazy';img.decoding='async';
+      const label=document.createElement('span');label.textContent=fabric;const count=document.createElement('small');count.textContent=items.length+' sample pieces · Explore ↗';label.append(count);a.append(img,label);grid.append(a);
+    }
+    $('fabric-edit').hidden=!grid.children.length;
+  }
   $('designer-edit').hidden=!home;
   if(home){
     const grid=$('designer-grid');grid.replaceChildren();
