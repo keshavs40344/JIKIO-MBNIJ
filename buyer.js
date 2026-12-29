@@ -54,8 +54,10 @@
         $('buy-status').textContent='Price or availability changed. Recheck the product.';
         return;
       }
+      const id=nextDemoOrderId();
+      if(id===null){$('buy-status').textContent='Demo order limit reached. Clear demo data before placing more orders.';return;}
       item(p).stock[size]--;
-      practice.orders.unshift({id:practice.orders[0].id+1,stage:0,lines:[line]});
+      practice.orders.unshift({id,stage:0,lines:[line]});
       persistICM();
       go('orders');
     };
