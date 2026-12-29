@@ -61,6 +61,7 @@ js = read("site/edition.js")
 manifest = json.loads(read("site/manifest.webmanifest"))
 require(manifest["start_url"] == manifest["scope"] == "./", "Keep app paths relative")
 refs = set(re.findall(r'(?:src|href)="([^"#]+)"',html))
+refs -= {"./", "?page=shop", "?page=stores", "?page=account"}  # Same-document preview routes
 refs.update(icon["src"] for icon in manifest["icons"])
 refs.update(re.findall(r"'([\w.-]+\.(?:jpg|webp|png))'",js))
 require(refs <= files, "Unpublished reference " + str(refs-files))

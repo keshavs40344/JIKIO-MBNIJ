@@ -85,3 +85,30 @@ details p{margin-top:10px;font-size:14px}.also{margin:24px 0 12px;font-size:26px
  @keyframes beat{50%{transform:scale(1.16)}}
  @keyframes drawer{from{transform:translateX(100%)}}
 }
+[hidden]{display:none!important}
+#departments,#tabs{display:flex;overflow-x:auto;gap:22px;scrollbar-width:thin}
+#departments{padding:0 var(--g);border-bottom:1px solid #e4dcd3;font-size:14px}
+#departments a,#tabs a,#crumbs a{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap;border-bottom:2px solid transparent}
+#departments [aria-current=page],#tabs [aria-current=page]{border-color:#451726;font-weight:600}
+#screen{padding:18px var(--g) clamp(60px,8vw,140px);max-width:1450px;margin:auto;min-height:65svh}
+#crumbs{font-size:13px;color:#684a4b;gap:10px;flex-wrap:wrap}
+#page-title{font-size:clamp(38px,5vw,82px);margin:18px 0 34px;line-height:1.04}
+#body-copy{max-width:780px}
+#body-copy:has(.houses,.product-layout){max-width:none}
+#body-copy>a,.info>a,.row a{display:block;text-decoration:underline;text-underline-offset:5px;padding:12px 0}
+#body-copy>a{border-bottom:1px solid #e1d6cb}
+.product-layout,.houses{display:grid;grid-template-columns:1.25fr 1fr;gap:clamp(20px,5vw,90px);align-items:start}
+.houses{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:30px}
+.houses img{aspect-ratio:4/5;object-position:50% 30%}
+.houses h3{margin:18px 0 10px;font-size:30px}
+.product-layout .detail{height:clamp(420px,76vh,850px);margin:0}
+.info{min-width:0}
+.info strong{display:block;font:32px Georgia;margin-top:18px}
+.info select{margin-left:14px}
+.info .match{display:block}
+#body-copy .primary{background:#451726;color:#fff4de;width:100%;margin:20px 0 10px}
+#body-copy .row{border-bottom:1px solid #dfd1c5}
+#body-copy .row button{min-width:44px}
+@media(min-width:1200px){#departments{justify-content:center}}
+@media(max-width:760px){.product-layout,.houses{grid-template-columns:minmax(0,1fr)}.product-layout .detail{height:56svh}.info{padding:0 2px}.houses img{aspect-ratio:1.2}}
+@media(prefers-reduced-motion:no-preference){#body-copy>*{animation:arrive .3s ease-out}}
