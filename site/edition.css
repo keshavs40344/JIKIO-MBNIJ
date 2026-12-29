@@ -235,3 +235,13 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
 #palette a:hover span{transform:scale(1.12)}
 #studio-strip>a:hover .studio-monogram{transform:rotate(45deg)}
 }
+
+/* Homepage hero shopping hierarchy */
+#cover .lead{isolation:isolate;min-width:0}
+#cover .hero-shopping-links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:12px;max-width:100%;font-size:12px;letter-spacing:.025em}
+#cover .hero-shopping-links a{display:inline-flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid #ffffff55;color:#fff6e6}
+#cover .hero-shopping-links a:focus-visible{outline:2px solid #f8ebcf;outline-offset:3px}
+#cover .primary{position:relative;z-index:1}
+@media(min-width:701px){#cover{min-height:580px;height:auto;grid-template-columns:minmax(0,46fr) minmax(0,54fr)}#cover .lead{padding-block:clamp(36px,6vh,90px)}#cover .portrait{min-height:clamp(580px,76svh,830px)}#cover h1{font-size:clamp(52px,7.2vw,126px)}}
+@media(max-width:700px){#cover .controls{position:static;margin-top:12px;align-self:flex-start}#cover .hero-shopping-links{gap:0 16px}#cover .lead{padding-bottom:24px}#cover .portrait span{bottom:12px;right:12px}}
+@media(prefers-reduced-motion:no-preference){#cover .primary{transition:background-color .2s ease,transform .2s ease}#cover .primary:hover{background:#fff5df;transform:translateY(-2px)}}
