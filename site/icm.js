@@ -32,7 +32,9 @@ function seedICM(){
 }
 function readICM(){
   try{
-    const v=JSON.parse(localStorage.getItem(icmKey));
+    const raw=localStorage.getItem(icmKey);
+    if(!raw||raw.length>2000000)return seedICM();
+    const v=JSON.parse(raw);
     const valid=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
     if(!v||!Array.isArray(v.items)||v.items.length<baseCount||v.items.length>baseCount+30)return seedICM();
     const rows=icmRows.slice();
@@ -43,11 +45,11 @@ function readICM(){
     if(v&&typeof v.sale==='boolean'&&[1,2,3,5].includes(v.dispatch)&&[3,7,10,14].includes(v.returns)&&
       Array.isArray(v.items)&&v.items.length===rows.length&&v.items.every((a,i)=>typeof a.active==='boolean'&&valid(a.price,999999)&&a.price>0&&
       Array.isArray(a.stock)&&a.stock.length===rows[i][5].length&&a.stock.every(n=>valid(n,999999)))&&
-      Array.isArray(v.orders)&&v.orders.length&&v.orders.every(o=>valid(o.id,99999999)&&valid(o.stage,8)&&Array.isArray(o.lines)&&o.lines.length&&
+      Array.isArray(v.orders)&&v.orders.length&&v.orders.length<=5000&&new Set(v.orders.map(o=>o.id)).size===v.orders.length&&v.orders.every(o=>valid(o.id,99999999)&&valid(o.stage,8)&&Array.isArray(o.lines)&&o.lines.length&&o.lines.length<=200&&new Set(o.lines.map(l=>l.id+'-'+l.size)).size===o.lines.length&&
         o.lines.every(l=>valid(l.id,rows.length+6)&&l.id>=7&&valid(l.size,rows[l.id-7][4].length-1)&&valid(l.qty,9)&&l.qty>0&&valid(l.price,999999)&&l.price>0))){
       icmRows.push(...rows.slice(baseCount));
       icmIds.push(...rows.slice(baseCount).map((_,i)=>7+baseCount+i));
-      return v;
+      return {items:v.items.map((a,i)=>({price:a.price,stock:[...a.stock],active:a.active,...(i>=baseCount?{name:a.name,template:a.template}:{})})),sale:v.sale,dispatch:v.dispatch,returns:v.returns,orders:v.orders.map(o=>({id:o.id,stage:o.stage,lines:o.lines.map(l=>({id:l.id,size:l.size,qty:l.qty,price:l.price}))}))};
     }
   }catch{}
   return seedICM();
