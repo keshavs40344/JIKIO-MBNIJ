@@ -441,7 +441,12 @@ function renderRoute(){
       const title=document.createElement('strong');title.textContent=store.name;
       const desc=document.createElement('small');desc.textContent=store.line||'Sample independent store';
       const count=document.createElement('small');count.textContent=active.length+' sample pieces · Explore store ↗';
-      copy.append(title,desc,count);link.append(img,copy);grid.append(link);
+      const categoriesLabel=document.createElement('small');categoriesLabel.className='designer-categories';categoriesLabel.textContent=[...new Set(active.map(p=>p.category))].join(' · ');
+      const media=document.createElement('span');media.className='designer-media';media.append(img);
+      if(active.length>1){
+        const second=new Image();second.src=active[1].img;second.alt='';second.loading='lazy';second.decoding='async';media.append(second);
+      }
+      copy.append(title,desc,categoriesLabel,count);link.append(media,copy);grid.append(link);
     }
     $('designer-edit').hidden=!grid.children.length;
   }
