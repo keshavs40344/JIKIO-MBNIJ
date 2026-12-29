@@ -194,10 +194,15 @@ function practiceClick(e){
     b.disabled=true;
     for(const l of eligible){
       item(pieces[l.id]).stock[l.size]-=l.qty;
-      bag.delete(l.id+'-'+l.size);
     }
     practice.orders.unshift({id,stage:0,lines:eligible});
-    persistICM();save();go('orders');return;
+    if(!persistICM()){
+      practice.orders.shift();
+      for(const l of eligible)item(pieces[l.id]).stock[l.size]+=l.qty;
+      b.disabled=false;return;
+    }
+    for(const l of eligible)bag.delete(l.id+'-'+l.size);
+    save();go('orders');return;
   }
   if(d.next||d.cancel){
     if(!currentICM())return;
