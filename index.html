@@ -19,6 +19,7 @@
 <script defer src="cart.js"></script>
 <script defer src="tracking.js"></script>
 <script defer src="access.js"></script>
+<style>#price-edit{padding:clamp(24px,5vw,72px);background:#f7f0e7;color:#401625}#price-edit[hidden]{display:none!important}#price-edit h2{font-size:clamp(25px,4vw,48px);margin:12px 0 24px}.price-edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}.price-edit-grid a{display:grid;gap:18px;padding:clamp(18px,3vw,36px);background:#fffaf3;border:1px solid #d9c8b7;color:#401625;text-decoration:none;transition:transform .2s,border-color .2s}.price-edit-grid a:hover{transform:translateY(-3px);border-color:#401625}.price-edit-grid a:focus-visible{outline:3px solid #401625;outline-offset:3px}.price-edit-grid strong{font-size:clamp(22px,3vw,36px);font-weight:500}.price-edit-grid small{letter-spacing:.12em;font-size:10px}@media(prefers-reduced-motion:reduce){.price-edit-grid a{transition:none}.price-edit-grid a:hover{transform:none}}</style>
 </head>
 <body id="top">
 <div class="notice">DEMO · Simulated orders only &nbsp; | &nbsp; <a href="?page=shop">Customer storefront</a> &nbsp; · &nbsp; <a href="?page=seller">ICM seller workspace ↗</a> &nbsp; · &nbsp; <a href="?page=operations">Owner overview (read-only)</a> &nbsp; · &nbsp; <a href="https://github.com/keshavs40344/JIKIO-MBNIJ#original-marketplace-demo">Original local demo</a></div>
@@ -43,6 +44,7 @@
 <a href="?page=studio"><span class="studio-monogram" aria-hidden="true">✳</span><span><b>Style <i>studio</i></b><small>Find a look by occasion and budget</small></span><span aria-hidden="true">↗</span></a>
 <nav aria-label="Find an outfit"><a href="?page=studio&amp;occasion=Wedding">Wedding</a><a href="?page=studio&amp;occasion=Festive">Festive</a><a href="?page=studio&amp;occasion=Evening">Evening</a></nav>
 </section>
+<section id="price-edit" aria-label="Shop by budget" hidden><div class="kicker">The price edit</div><h2>Considered style, <i>your budget</i></h2><div class="price-edit-grid"><a href="?page=shop&amp;budget=5000"><small>01 / THE PRICE EDIT</small><strong>Under ₹5,000</strong><span>Explore collection ↗</span></a><a href="?page=shop&amp;budget=10000"><small>02 / THE PRICE EDIT</small><strong>Under ₹10,000</strong><span>Explore collection ↗</span></a><a href="?page=shop&amp;budget=20000"><small>03 / THE PRICE EDIT</small><strong>Under ₹20,000</strong><span>Explore collection ↗</span></a></div></section>
 <section id="quick-picks" aria-label="Shop by department"></section>
 <section id="palette" aria-label="Browse by colour"></section>
 <section id="spotlight" aria-label="Featured seller"></section><section id="edits" aria-label="Shop by occasion">
