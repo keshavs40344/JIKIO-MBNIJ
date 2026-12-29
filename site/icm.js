@@ -55,6 +55,13 @@ function readICM(){
   return seedICM();
 }
 let practice=readICM();
+let lastICMRaw=null;
+try{lastICMRaw=localStorage.getItem(icmKey)}catch{}
+function currentICM(){
+  try{if(localStorage.getItem(icmKey)===lastICMRaw)return true;}catch{}
+  alert('Demo data changed in another tab or storage is unavailable. Reload before continuing.');
+  return false;
+}
 const item=p=>practice.items[p.id-7];
 const available=(p,i)=>isICM(p)?(item(p).active?item(p).stock[i]:0):9;
 const totalStock=p=>item(p).stock.reduce((a,b)=>a+b,0);
@@ -65,7 +72,7 @@ function nextDemoOrderId(){
   return practice.orders.length<5000&&max<99999999?max+1:null;
 }
 function persistICM(){
-  try{localStorage.setItem(icmKey,JSON.stringify(practice))}catch{alert('Storage unavailable. Changes last until reload.')}
+  try{const raw=JSON.stringify(practice);if(raw.length>2000000)throw new Error('Demo storage limit');localStorage.setItem(icmKey,raw);lastICMRaw=raw;return true;}catch{alert('Demo storage could not be saved. Changes last until reload.');return false;}
 }
 function applyICM(){
   for(const id of icmIds){
@@ -163,6 +170,7 @@ function practiceClick(e){
   if(!b)return;
   const d=b.dataset;
   if(b.id==='create-piece'){
+    if(!currentICM())return;
     if(route!=='seller/catalogue'||!b.isConnected||practice.items.length>=baseCount+30)return;
     const name=$('style-name').value.trim(),template=+$('style-source').value;
     if(!Number.isInteger(template)||template<0||template>=baseCount)return;
@@ -178,6 +186,7 @@ function practiceClick(e){
   }
   if(b.id==='simulate'){
     if(route!=='checkout'||b.disabled||!b.isConnected)return;
+    if(!currentICM())return;
     const {eligible,valid}=demoReview();
     if(!valid){renderRoute();return;}
     const id=nextDemoOrderId();
@@ -191,6 +200,7 @@ function practiceClick(e){
     persistICM();save();go('orders');return;
   }
   if(d.next||d.cancel){
+    if(!currentICM())return;
     const o=practice.orders.find(o=>o.id===Number(d.next||d.cancel));
     const card=b.closest('.ticket');
     const seller=route==='seller'||route.startsWith('seller/');
@@ -215,6 +225,7 @@ function practiceClick(e){
     return;
   }
   if(d.edit){
+    if(!currentICM())return;
     if(!['seller/catalogue','seller/inventory'].includes(route)||!b.isConnected)return;
     const p=pieces[Number(d.edit)],row=b.closest('article');
     if(!p||!isICM(p)||!row||Number(row.dataset.id)!==p.id)return;
@@ -230,6 +241,7 @@ function practiceClick(e){
     row.oninput=()=>b.textContent='Save';
     return;
   }
+  if(['sale','policies'].includes(b.id)&&!currentICM())return;
   if(b.id==='sale'&&route==='seller/offers')practice.sale=!practice.sale;
   else if(b.id==='policies'&&route==='seller/profile'){
     const dispatch=+$('dispatch').value,returns=+$('returns').value;
