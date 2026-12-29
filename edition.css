@@ -264,3 +264,40 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
 @media(prefers-reduced-motion:no-preference){#signature-grid img{transition:transform .45s ease}#signature-grid a:hover img{transform:scale(1.035)}.studio-service-grid a{transition:transform .25s ease,background .25s ease}.studio-service-grid a:hover{transform:translateY(-4px);background:#e8d6bd}}
 @media(max-width:700px){#signature-grid,.studio-service-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
 @media(max-width:380px){.studio-service-grid{grid-template-columns:1fr}}
+
+/* Luxury art direction: warm ivory, oxblood and muted brass. */
+#cover{background:radial-gradient(ellipse at 10% 12%,#71384a 0%,#451726 42%,#251017 100%)}
+#cover .lead{isolation:isolate}
+#cover .lead::before{content:'';position:absolute;inset:22px;border:1px solid #e7cda52e;pointer-events:none;z-index:-1}
+#cover .kicker{color:#e8cda3}
+#cover h1{font-weight:400;letter-spacing:-.065em}
+#cover .primary{border:1px solid #f8ebcf;background:#f8ebcf;color:#351621}
+#cover .portrait::after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#24101735,transparent 40%);pointer-events:none}
+#cover .portrait span{z-index:1}
+#signature-edit,#studio-services{padding:clamp(42px,7vw,108px) var(--g)}
+#signature-edit{background:#f7f1e8;border-block:1px solid #ded1bf}
+#signature-grid{gap:clamp(12px,2vw,30px)}
+#signature-grid a{position:relative;padding-bottom:16px;border-bottom:1px solid #cdbda9}
+#signature-grid strong{font:400 clamp(20px,2.2vw,32px)/1.15 Georgia,serif;letter-spacing:-.025em}
+#signature-grid small{color:#65534b;font-size:12px;letter-spacing:.035em}
+#studio-services{background:#2d171e;color:#f8edda}
+#studio-services .kicker{color:#e3c396}
+#studio-services .studio-service-grid a{background:#3d222b;color:#f8edda;border:1px solid #947456}
+#studio-services .studio-service-grid strong{font:400 clamp(22px,2.7vw,38px)/1.1 Georgia,serif}
+#studio-services .studio-service-grid small{color:#e3c396;letter-spacing:.12em}
+#studio-services .studio-service-grid span{font-size:13px}
+#curated-grid a,#designer-grid a,#fabric-grid a{border-radius:0;overflow:hidden}
+#curated-grid strong,#designer-grid strong{letter-spacing:-.035em}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes ikioEditorialEnter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+  #cover:not([hidden]) .lead>*{animation:ikioEditorialEnter .65s cubic-bezier(.2,.7,.3,1) both}
+  #cover:not([hidden]) .lead>*:nth-child(2){animation-delay:.08s}
+  #cover:not([hidden]) .lead>*:nth-child(3){animation-delay:.16s}
+  #cover:not([hidden]) .lead>*:nth-child(4){animation-delay:.24s}
+  #cover .primary{transition:background .25s,color .25s}
+  #cover .primary:hover{background:transparent;color:#f8ebcf}
+  #curated-grid img,#designer-grid img{transition:transform .6s cubic-bezier(.2,.7,.3,1)}
+  #curated-grid a:hover img,#designer-grid a:hover img{transform:scale(1.035)}
+  #studio-services .studio-service-grid a:hover{background:#54313b}
+}
+@media(max-width:700px){#cover .lead::before{inset:10px}#signature-edit .bar{flex-wrap:wrap}#signature-grid strong{font-size:20px}}
