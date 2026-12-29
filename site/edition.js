@@ -348,6 +348,22 @@ function renderRoute(){
     });
     $('quick-picks').innerHTML='<div class="kicker">Shop by department</div><nav aria-label="Category shortcuts">'+links.join('')+'</nav>';
   }
+  $('designer-edit').hidden=!home;
+  if(home){
+    const grid=$('designer-grid');grid.replaceChildren();
+    for(const store of stores){
+      const active=pieces.filter(p=>store.ids.includes(p.id)&&(!isICM(p)||item(p).active));
+      if(!active.length)continue;
+      const link=document.createElement('a');link.href='?page='+storePath(store);
+      const img=new Image();img.src=active[0].img;img.alt='';img.loading='lazy';img.decoding='async';
+      const copy=document.createElement('span');copy.className='designer-copy';
+      const title=document.createElement('strong');title.textContent=store.name;
+      const desc=document.createElement('small');desc.textContent=store.line||'Sample independent store';
+      const count=document.createElement('small');count.textContent=active.length+' sample pieces · Explore store ↗';
+      copy.append(title,desc,count);link.append(img,copy);grid.append(link);
+    }
+    $('designer-edit').hidden=!grid.children.length;
+  }
   shop=stores.find(s=>storePath(s)===route);
   const piece=pieces.find(p=>productPath(p)===route);
   const department=categories.find(c=>categoryPath(c)===route);
