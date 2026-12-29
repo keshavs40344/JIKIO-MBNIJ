@@ -338,6 +338,7 @@ function renderRoute(){
   route=params.get('page')||'home';
   const home=route==='home';
   const menu=$('market-menu');menu.open=false;
+  if(home){for(const a of $('price-edit').querySelectorAll('a')){const limit=Number(new URL(a.href).searchParams.get('budget'));const count=pieces.filter(p=>(!isICM(p)||item(p).active)&&p.price<=limit).length;a.hidden=!count;a.querySelector('span').textContent=count+' sample pieces · Explore collection ↗';}}
   $('menu-categories').innerHTML=categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('');
   $('quick-picks').hidden=!home;
   if(home){
@@ -354,9 +355,9 @@ function renderRoute(){
   if(home){
     const grid=$('curated-grid');grid.replaceChildren();
     const active=pieces.filter(p=>!isICM(p)||item(p).active);
-    const edits=[['The silk selection','fabric','Silk'],['The wedding wardrobe','occasion','Wedding'],['Evening elegance','occasion','Evening']];
+    const edits=[['The pure silk selection','fabric','Pure silk'],['Everyday cotton','fabric','Cotton'],['The finishing touches','category','Accessories']];
     for(const [title,key,value] of edits){const items=active.filter(p=>[p[key]].flat().includes(value));if(!items.length)continue;
-      const a=document.createElement('a');a.href='?page=shop&'+key+'='+encodeURIComponent(value);
+      const a=document.createElement('a');a.href=key==='category'?'?page='+categoryPath(value):'?page=shop&'+key+'='+encodeURIComponent(value);
       const img=new Image();img.src=items[0].img;img.alt='';img.loading='lazy';img.decoding='async';
       const copy=document.createElement('span');const name=document.createElement('strong');name.textContent=title;const info=document.createElement('small');info.textContent=items.length+' sample pieces · Explore collection ↗';copy.append(name,info);a.append(img,copy);grid.append(a);
     }
@@ -442,6 +443,7 @@ function renderRoute(){
   else if(route==='checkout')page('Bag review',demoReview().html);
   else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));
 }
+$('market-menu').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('market-menu').open){e.preventDefault();$('market-menu').open=false;$('market-menu').querySelector('summary').focus();}});
 window.addEventListener('popstate',renderRoute);
 $('body-copy').addEventListener('click',practiceClick);
 choosePair(0);badges();renderRoute();
