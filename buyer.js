@@ -49,6 +49,7 @@
     $('buy-edit').onclick=()=>modal.close();
     $('buy-confirm').onclick=()=>{
       if(!modal.open||!$('buy-confirm')||$('buy-confirm').disabled||route!==productPath(p))return;
+      if(!currentICM())return;
       $('buy-confirm').disabled=true;
       if(p.price!==price||!Number.isSafeInteger(price)||price<=0||available(p,size)<1){
         $('buy-status').textContent='Price or availability changed. Recheck the product.';
