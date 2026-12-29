@@ -1328,6 +1328,40 @@ function refineSelection(items, order, inStock) {
   return rows.map(row => row.item);
 }
 
+function homeOptions(items) {
+  function selection(id, values) {
+    const field = document.getElementById(id);
+    if (!field) return '';
+    const selected = field.value;
+    const valid = [...new Set(values.filter(v => typeof v === 'string' && v.trim()))].sort();
+    field.replaceChildren(new Option('All',''), ...valid.map(v => new Option(v,v)));
+    field.value = valid.includes(selected) ? selected : '';
+    field.disabled = !valid.length;
+    return field.value;
+  }
+  const reset = document.getElementById('ik-reset-options');
+  if (reset) reset.onclick = () => {
+    for (const select of document.querySelectorAll('.ik-refine select')) select.selectedIndex = 0;
+    document.getElementById('ik-in-stock').checked = false;
+    renderHomeDiscovery();
+  };
+  return {
+    occasion: selection('ik-occasion', items.map(i => i.product.occasion)),
+    fabric: selection('ik-fabric', items.map(i => i.product.fabricMaterial)),
+    colour: selection('ik-colour', items.flatMap(i => i.variants.map(v => v.colorName)))
+  };
+}
+
+function homeMatches(items, {occasion, fabric, colour}, inStock, order) {
+  const matched = items.filter(({product}) =>
+    (!occasion || product.occasion === occasion) && (!fabric || product.fabricMaterial === fabric));
+  if (!colour) return refineSelection(matched, order, inStock);
+  const byColour = matched.map(item => ({
+    ...item, original:item, variants:item.variants.filter(v => v.colorName === colour)
+  })).filter(row => row.variants.length);
+  return refineSelection(byColour, order, inStock).map(row => row.original);
+}
+
 function renderHomeDiscovery() {
   const container = document.getElementById('homepage-new-arrivals-grid');
   const title = document.getElementById('ik-discovery-title');
@@ -1336,7 +1370,8 @@ function renderHomeDiscovery() {
   const all = state.products || [];
   const order = document.getElementById('ik-order')?.value || 'edit';
   const inStock = !!document.getElementById('ik-in-stock')?.checked;
-  const refined = order !== 'edit' || inStock;
+  const options = homeOptions(all);
+  const refined = order !== 'edit' || inStock || Object.values(options).some(Boolean);
   let products = category === 'all' ? (refined ? all : all.slice(0, 8)) : all.filter(item => item.product.categoryId === category);
   title.textContent = category === 'all' ? 'New arrivals' : 'Shop the collection';
   subtitle.textContent = 'Explore what sellers have available now.';
@@ -1353,9 +1388,10 @@ function renderHomeDiscovery() {
     }
   }
   if (refined) {
-    products = refineSelection(products, order, inStock);
+    products = homeMatches(products, options, inStock, order);
     title.textContent = 'Shop the collection';
-    subtitle.textContent = inStock ? 'Pieces with at least one available option.' : 'Sorted by the lowest available price.';
+    subtitle.textContent = options.colour ? 'Sorted prices and availability use the chosen colour. Cards show all options.' :
+      inStock ? 'Pieces with at least one available option.' : order === 'edit' ? 'Selected for your filters.' : 'Sorted by the lowest available price.';
   }
   const note = document.getElementById('ik-result-note');
   if (note) note.textContent = products.length + (products.length === 1 ? ' piece' : ' pieces');

@@ -60,6 +60,7 @@ $('photo').addEventListener('touchend',e=>{
 },{passive:false});
 function browse(name){
   $('budget').value='0';
+  for(const key of facets)$(key).value='';
   category=name;$('query').value='';draw();
   $('collection').scrollIntoView();
   $('tabs').querySelector('[aria-pressed=true]').scrollIntoView({inline:'nearest',block:'nearest'});
@@ -74,15 +75,73 @@ for(const name of ['All',...new Set(pieces.map(p=>p.category)),'Jewellery','Kids
 function matches(term,category,order,limit=0){
   const words=term.trim().toLowerCase().split(/\s+/);
   return pieces.filter(p=>(!limit||p.price<=limit)&&(category==='All'||category===p.category)&&words.every(w=>
-    [p.name,p.detail,p.category].join(' ').toLowerCase().includes(w)))
+    [p.name,p.detail,p.category,...p.occasion].join(' ').toLowerCase().includes(w)))
     .sort((a,b)=>order*(a.price-b.price));
 }
+
+const facets=['occasion','fabric','colour'];
+const events=['Wedding','Festive','Evening'];
+const styling=[
+  [0,1],[1,2],[0,2],[0],[0,1,2],[1,0],[1,2]
+];
+pieces.forEach((p,i)=>{
+  p.occasion=styling[i].map(n=>events[n]);
+  p.fabric=p.detail.split(' · ')[1];
+  p.colour=['Red','Ivory','Navy','Red','Gold','Red','Ochre'][i];
+});
+for(const key of facets){
+  const values=[...new Set(pieces.flatMap(p=>p[key]))];
+  $(key).add(new Option('All',''));
+  for(const value of values)$(key).add(new Option(value,value));
+  $(key).onchange=draw;
+}
+const edits=[3,1,2];
+$('campaigns').innerHTML=events.map((name,i)=>`<button data-event="${i}">
+  <img loading="lazy" alt="" src="${pieces[edits[i]].img}">
+  <span>${name} <i aria-hidden="true">↗</i></span></button>`).join('');
+$('campaigns').onclick=e=>{
+  const button=e.target.closest('[data-event]');
+  if(!button)return;
+  const index=Number(button.dataset.event);
+  browse('All');$('occasion').value=events[index];choosePair(index);draw();
+  $('occasion').focus({preventScroll:true});
+};
+function related(p){
+  const score=q=>4*(q.category===p.category)+2*(q.fabric===p.fabric)+
+    Number(q.colour===p.colour)+q.occasion.filter(x=>p.occasion.includes(x)).length;
+  return pieces.filter(q=>q!==p && score(q)>0).sort((a,b)=>score(b)-score(a)||
+    Math.abs(a.price-p.price)-Math.abs(b.price-p.price)).slice(0,3);
+}
+function compare(p){
+  const choices=related(p);
+  panel('Compare pieces',`<div class="duo">${[p,...choices.slice(0,1)].map(compareColumn).join('')}</div>
+  <label>Compare with <select id="alternative">${choices.map(q=>`<option value="${q.id}">${q.name}</option>`).join('')}</select></label>
+  <p>Matched by category, material, colour or occasion. Prices are illustrative.</p>`);
+  $('alternative').onchange=()=>{
+    document.querySelector('.duo').lastElementChild.outerHTML=compareColumn(pieces[+$('alternative').value]);
+  };
+}
+function compareColumn(p){
+  return `<div><button data-show="${p.id}"><img src="${p.img}" alt=""><b>${p.name} ↗</b></button>
+    <strong>${money(p.price)}</strong><p>${p.detail}</p><p>${p.sizes.join(' / ')}</p><p>${p.occasion.join(' · ')}</p></div>`;
+}
 function draw(){
-  const filtered=matches($('query').value,category,Number($('sort').value),Number($('budget').value));
+  const filtered=matches($('query').value,category,Number($('sort').value),Number($('budget').value))
+    .filter(p=>facets.every(k=>!$(k).value||[p[k]].flat().includes($(k).value)));
+  $('selected').replaceChildren();
+  for(const k of [...facets,'budget']){
+    const field=$(k);
+    if(!field.selectedIndex)continue;
+    const chip=document.createElement('button');
+    chip.textContent=field.selectedOptions[0].text+' ×';
+    chip.onclick=()=>{field.selectedIndex=0;draw();field.focus()};
+    $('selected').append(chip);
+  }
   for(const tab of $('tabs').children)tab.setAttribute('aria-pressed',String(tab.textContent===category));
   $('count').textContent=filtered.length+(filtered.length===1?' piece':' pieces');
   $('grid').innerHTML=filtered.map(p=>`<article>
   <button class="piece" data-open="${p.id}"><span><img src="${p.img}" loading="lazy" decoding="async" alt=""></span><h3>${p.name}</h3><small>${money(p.price)}</small></button>
+  <button class="match" data-compare="${p.id}" aria-label="View similar pieces to ${p.name}">View similar ↗</button>
   <button class="heart" data-save="${p.id}" aria-pressed="${saved.has(p.id)}" aria-label="Save ${p.name}">${saved.has(p.id)?'♥':'♡'}</button></article>`).join('')||
   '<div style="grid-column:1/-1">No sample pieces here yet. <button data-reset>View all pieces ↗</button></div>';
 }
@@ -97,6 +156,7 @@ $('grid').onclick=e=>{
   const target=e.target.closest('button');if(!target)return;
   if(target.hasAttribute('data-reset'))return browse('All');
   if(target.dataset.open)return detail(pieces[+target.dataset.open]);
+  if('compare' in target.dataset)return compare(pieces[+target.dataset.compare]);
   toggle(+target.dataset.save);
 };
 function panel(title,html){
@@ -108,12 +168,19 @@ $('close').onclick=()=>modal.close();
 function detail(p){
   recentIds=[p.id,...recentIds.filter(id=>id!==p.id)].slice(0,4);
   renderRecent();
-  panel(p.name,`<img class="detail" src="${p.img}" alt="${p.name}"><p>${p.detail}</p>
+  panel(p.name,`<button id="zoom" aria-label="Enlarge photo" aria-pressed="false"><img class="detail" src="${p.img}" alt="${p.name}"></button>
+  <p class="occasions">${p.occasion.join(' / ')}</p><p>${p.detail}</p>
   <strong>${money(p.price)}</strong><br><label>Size<select id="size">${p.sizes.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')}</select></label>
   <button class="primary" id="add">Add to preview bag</button><button id="keep">${saved.has(p.id)?'Remove from saved':'Save for later'}</button>
+  <button class="match" data-compare="${p.id}">Compare similar pieces ↗</button>
   <details><summary>Size & fit</summary><p>${fitNotes[p.id]}</p></details>
   <details><summary>About this preview</summary><p>Sample prices and sizes. The campaign images illustrate the collection. No orders or returns are processed here.</p></details>
   <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]])}`);
+  $('zoom').onclick=()=>{
+    const enlarged=$('zoom').classList.toggle('expanded');
+    $('zoom').setAttribute('aria-pressed',String(enlarged));
+    $('zoom').setAttribute('aria-label',enlarged?'Reduce photo':'Enlarge photo');
+  };
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
@@ -143,6 +210,7 @@ $('content').addEventListener('click',e=>{
   const el=e.target.closest('button');if(!el)return;
   const d=el.dataset;
   if('browse' in d){modal.close();browse('All')}
+  if('compare' in d)compare(pieces[+d.compare]);
   if('show' in d)detail(pieces[+d.show]);
   if('remove' in d){toggle(+d.remove);showSaved()}
   if('code' in d){
@@ -171,7 +239,7 @@ function choosePair(index){
   const items=pairings[index].map(id=>pieces[id]);
   $('pair-img').src=items[0].img;
   $('pair-img').alt=items[0].name;
-  $('pair-list').innerHTML=items.map(pairButton).join('');
+  $('pair-list').innerHTML=items.map(pairButton).join('')+'<p class="sum">Look total · '+money(items.reduce((n,p)=>n+p.price,0))+'</p>';
   Array.from($('pair-tabs').children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
   animate($('pair-img'));
 }

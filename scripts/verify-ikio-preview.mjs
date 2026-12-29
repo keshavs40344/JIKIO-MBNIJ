@@ -33,6 +33,17 @@ export async function verifyPreview(browser) {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'preview overflow '+width);
     }
     assert.equal(await page.$$eval('.piece',els=>els.length),7);
+    await page.click('[data-event="0"]');
+    await page.select('#colour','Red');
+    await page.select('#fabric','Pure silk');
+    assert.equal(await page.$$eval('.piece',els=>els.length),1);
+    await page.click('[data-compare="0"]');
+    assert.match(await page.$eval('.duo',el=>el.textContent),/Madhubani saree/);
+    await page.click('.duo button');
+    await page.click('#zoom');
+    assert.equal(await page.$eval('#zoom',el=>el.getAttribute('aria-pressed')),'true');
+    await page.keyboard.press('Escape');
+    await page.click('#reset');
     await page.select('#budget','5000');
     assert.equal(await page.$$eval('.piece',els=>els.length),1);
     await page.click('#reset');
