@@ -20,6 +20,7 @@
 <script defer src="tracking.js"></script>
 <script defer src="access.js"></script>
 <style>#price-edit{padding:clamp(24px,5vw,72px);background:#f7f0e7;color:#401625}#price-edit[hidden]{display:none!important}#price-edit h2{font-size:clamp(25px,4vw,48px);margin:12px 0 24px}.price-edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}.price-edit-grid a{display:grid;gap:18px;padding:clamp(18px,3vw,36px);background:#fffaf3;border:1px solid #d9c8b7;color:#401625;text-decoration:none;transition:transform .2s,border-color .2s}.price-edit-grid a:hover{transform:translateY(-3px);border-color:#401625}.price-edit-grid a:focus-visible{outline:3px solid #401625;outline-offset:3px}.price-edit-grid strong{font-size:clamp(22px,3vw,36px);font-weight:500}.price-edit-grid small{letter-spacing:.12em;font-size:10px}@media(prefers-reduced-motion:reduce){.price-edit-grid a{transition:none}.price-edit-grid a:hover{transform:none}}</style>
+<style>#designer-edit{padding:clamp(30px,6vw,90px) var(--g);background:#f1e9df}#designer-edit[hidden]{display:none!important}#designer-edit .bar{flex-wrap:wrap}#designer-edit h2{font-size:clamp(32px,5vw,70px)}#designer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:18px}#designer-grid a{display:block;min-width:0;background:#fffaf3;border:1px solid #d9c8b7}#designer-grid img{aspect-ratio:4/3;object-fit:cover}#designer-grid .designer-copy{display:grid;gap:8px;padding:18px}#designer-grid strong{font:400 25px Georgia,serif}#designer-grid small{font-size:12px}#designer-grid a:focus-visible{outline:3px solid #401625;outline-offset:3px}@media(prefers-reduced-motion:no-preference){#designer-grid a{transition:transform .2s}#designer-grid a:hover{transform:translateY(-3px)}}</style>
 </head>
 <body id="top">
 <div class="notice">DEMO · Simulated orders only &nbsp; | &nbsp; <a href="?page=shop">Customer storefront</a> &nbsp; · &nbsp; <a href="?page=seller">ICM seller workspace ↗</a> &nbsp; · &nbsp; <a href="?page=operations">Owner overview (read-only)</a> &nbsp; · &nbsp; <a href="https://github.com/keshavs40344/JIKIO-MBNIJ#original-marketplace-demo">Original local demo</a></div>
@@ -53,6 +54,7 @@
 <h2>Dress for the <i>occasion</i></h2>
 <div id="campaigns"></div>
 </section>
+<section id="designer-edit" hidden aria-labelledby="designer-title"><div class="kicker">Independent fashion</div><div class="bar"><h2 id="designer-title">Meet the <i>stores</i></h2><a href="?page=stores">View all stores ↗</a></div><div id="designer-grid"></div></section>
 <section id="collection">
 <div class="kicker">01 &nbsp; / &nbsp; The selection</div>
 <div class="bar"><h2 id="listing-title" tabindex="-1">Collection</h2><select id="sort" aria-label="Sort pieces"><option value="0">Featured</option><option value="1">Price ↑</option><option value="-1">Price ↓</option></select></div>
