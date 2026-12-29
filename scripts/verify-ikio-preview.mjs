@@ -42,26 +42,46 @@ export async function verifyPreview(browser) {
     await page.click('.duo button');
     await page.click('#zoom');
     assert.equal(await page.$eval('#zoom',el=>el.getAttribute('aria-pressed')),'true');
-    await page.keyboard.press('Escape');
+    assert.match(page.url(),/page=product\/katan-silk-saree/);
+    await page.reload({waitUntil:'load'});
+    assert.equal(await page.$eval('#page-title',e=>e.textContent),'Katan silk saree');
+    await page.goBack();
+    await page.waitForSelector('#collection:not([hidden])');
+    assert.equal(await page.$eval('#colour',el=>el.value),'Red');
+    await page.$eval('#reset',el=>el.scrollIntoView({block:'center'}));
     await page.click('#reset');
+    assert.equal(await page.$eval('#colour',el=>el.value),'');
     await page.select('#budget','5000');
     assert.equal(await page.$$eval('.piece',els=>els.length),1);
     await page.click('#reset');
     await page.click('#density');
     assert.equal(await page.$eval('#grid',el=>el.classList.contains('large')),true);
+    await page.goto(origin+'/JIKIO-MBNIJ/');
     await page.click('#pair-tabs button:nth-child(2)');
     await page.click('#pair-list button');
-    await page.waitForSelector('dialog[open]');
+    await page.waitForSelector('#keep');
     await page.click('#keep');
     await page.click('#add');
     assert.match(await page.$eval('.total',el=>el.textContent),/14,500/);
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('dialog[open]',{hidden:true});
+    assert.match(page.url(),/page=cart/);
     await page.reload({waitUntil:'load'});
     for(const sel of ['#saved span','#bag span']) assert.equal(await page.$eval(sel,e=>e.textContent),'1');
     await page.click('#bag');
     await page.click('[data-delta="0"]');
     assert.equal(await page.$eval('#bag span',e=>e.textContent),'0');
+    const base=origin+'/JIKIO-MBNIJ/?page=';
+    for(const [path,count] of [['category/sarees',2],['category/men',1],['category/kids',0],['store/tana-studio',3],['store/meher-atelier',2],['store/dusk-house',2],['search&query=navy',1]]){
+      await page.goto(base+path);
+      assert.equal(await page.$$eval('.piece',els=>els.length),count,path);
+    }
+    for(const path of ['stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
+      await page.goto(base+path);
+      assert.notEqual(await page.$eval('#page-title',e=>e.textContent),'Page unavailable');
+      for(const width of [320,390,768,1024,1440]){
+        await page.setViewport({width,height:880});
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),path+' overflow '+width);
+      }
+    }
     assert.deepEqual(errors,[]);
     console.log('IKIO preview verified on five widths with local bag, saved looks and filters.');
   } finally {await page.close();server.close()}

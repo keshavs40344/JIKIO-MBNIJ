@@ -58,20 +58,28 @@ $('photo').addEventListener('touchend',e=>{
   if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.6){e.preventDefault();change(dx<0?1:-1)}
   start=null;
 },{passive:false});
-function browse(name){
-  $('budget').value='0';
-  for(const key of facets)$(key).value='';
-  category=name;$('query').value='';draw();
-  $('collection').scrollIntoView();
-  $('tabs').querySelector('[aria-pressed=true]').scrollIntoView({inline:'nearest',block:'nearest'});
-}
+const slug=name=>name.toLowerCase().replaceAll(' ','-');
+const stores=[
+  {name:'Tana Studio',ids:[0,5,6],line:'Silk drapes and painted accents'},
+  {name:'Meher Atelier',ids:[1,3],line:'Occasionwear in ivory and ruby'},
+  {name:'Dusk House',ids:[2,4],line:'Tailoring and finishing touches'}
+];
+const categories=['All',...new Set(pieces.map(p=>p.category)),'Jewellery','Kids'];
+const categoryPath=name=>name==='All'?'shop':'category/'+slug(name);
+const productPath=p=>'product/'+slug(p.name);
+const storePath=store=>'store/'+slug(store.name);
+const storeFor=p=>stores.find(store=>store.ids.includes(p.id));
+const routeLink=(path,title)=>`<a href="?page=${path}">${title}</a>`;
+let route='home',shop=null;
+function browse(name){go(categoryPath(name))}
+function detail(p){go(productPath(p))}
 $('explore').onclick=()=>browse(pieces[covers[slide][0]].category);
 $('story').onclick=()=>browse('Accessories');
-$('search').onclick=()=>{browse('All');$('query').focus({preventScroll:true})};
-for(const name of ['All',...new Set(pieces.map(p=>p.category)),'Jewellery','Kids']){
-  const b=document.createElement('button');b.textContent=name;
-  b.onclick=()=>browse(name);$('tabs').append(b);
-}
+$('search').onclick=()=>go('search');
+$('departments').innerHTML=routeLink('shop','Shop all')+
+  categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('')+
+  routeLink('stores','Stores')+routeLink('account','My space');
+$('tabs').innerHTML=categories.map(name=>routeLink(categoryPath(name),name)).join('');
 function matches(term,category,order,limit=0){
   const words=term.trim().toLowerCase().split(/\s+/);
   return pieces.filter(p=>(!limit||p.price<=limit)&&(category==='All'||category===p.category)&&words.every(w=>
@@ -103,7 +111,7 @@ $('campaigns').onclick=e=>{
   const button=e.target.closest('[data-event]');
   if(!button)return;
   const index=Number(button.dataset.event);
-  browse('All');$('occasion').value=events[index];choosePair(index);draw();
+  choosePair(index);go('shop&occasion='+events[index]);
   $('occasion').focus({preventScroll:true});
 };
 function related(p){
@@ -126,8 +134,9 @@ function compareColumn(p){
     <strong>${money(p.price)}</strong><p>${p.detail}</p><p>${p.sizes.join(' / ')}</p><p>${p.occasion.join(' · ')}</p></div>`;
 }
 function draw(){
+  syncFilters();
   const filtered=matches($('query').value,category,Number($('sort').value),Number($('budget').value))
-    .filter(p=>facets.every(k=>!$(k).value||[p[k]].flat().includes($(k).value)));
+    .filter(p=>(!shop||shop.ids.includes(p.id))&&facets.every(k=>!$(k).value||[p[k]].flat().includes($(k).value)));
   $('selected').replaceChildren();
   for(const k of [...facets,'budget']){
     const field=$(k);
@@ -137,10 +146,10 @@ function draw(){
     chip.onclick=()=>{field.selectedIndex=0;draw();field.focus()};
     $('selected').append(chip);
   }
-  for(const tab of $('tabs').children)tab.setAttribute('aria-pressed',String(tab.textContent===category));
+  for(const tab of $('tabs').children)tab.setAttribute('aria-current',tab.textContent===category?'page':'false');
   $('count').textContent=filtered.length+(filtered.length===1?' piece':' pieces');
   $('grid').innerHTML=filtered.map(p=>`<article>
-  <button class="piece" data-open="${p.id}"><span><img src="${p.img}" loading="lazy" decoding="async" alt=""></span><h3>${p.name}</h3><small>${money(p.price)}</small></button>
+  <a class="piece" href="?page=${productPath(p)}"><span><img src="${p.img}" loading="lazy" decoding="async" alt=""></span><h3>${p.name}</h3><small>${money(p.price)}</small></a>
   <button class="match" data-compare="${p.id}" aria-label="View similar pieces to ${p.name}">View similar ↗</button>
   <button class="heart" data-save="${p.id}" aria-pressed="${saved.has(p.id)}" aria-label="Save ${p.name}">${saved.has(p.id)?'♥':'♡'}</button></article>`).join('')||
   '<div style="grid-column:1/-1">No sample pieces here yet. <button data-reset>View all pieces ↗</button></div>';
@@ -155,7 +164,7 @@ function toggle(id){
 $('grid').onclick=e=>{
   const target=e.target.closest('button');if(!target)return;
   if(target.hasAttribute('data-reset'))return browse('All');
-  if(target.dataset.open)return detail(pieces[+target.dataset.open]);
+
   if('compare' in target.dataset)return compare(pieces[+target.dataset.compare]);
   toggle(+target.dataset.save);
 };
@@ -165,17 +174,18 @@ function panel(title,html){
   modal.scrollTop=0;$('heading').focus({preventScroll:true});
 }
 $('close').onclick=()=>modal.close();
-function detail(p){
+function renderProduct(p){
   recentIds=[p.id,...recentIds.filter(id=>id!==p.id)].slice(0,4);
   renderRecent();
-  panel(p.name,`<button id="zoom" aria-label="Enlarge photo" aria-pressed="false"><img class="detail" src="${p.img}" alt="${p.name}"></button>
+  page(p.name,`<div class="product-layout"><button id="zoom" aria-label="Enlarge photo" aria-pressed="false"><img class="detail" src="${p.img}" alt="${p.name}"></button>
+  <div class="info">${routeLink(storePath(storeFor(p)),storeFor(p).name+' ↗ · Sample store')}
   <p class="occasions">${p.occasion.join(' / ')}</p><p>${p.detail}</p>
   <strong>${money(p.price)}</strong><br><label>Size<select id="size">${p.sizes.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')}</select></label>
   <button class="primary" id="add">Add to preview bag</button><button id="keep">${saved.has(p.id)?'Remove from saved':'Save for later'}</button>
   <button class="match" data-compare="${p.id}">Compare similar pieces ↗</button>
   <details><summary>Size & fit</summary><p>${fitNotes[p.id]}</p></details>
   <details><summary>About this preview</summary><p>Sample prices and sizes. The campaign images illustrate the collection. No orders or returns are processed here.</p></details>
-  <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]])}`);
+  <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]])}</div></div>`);
   $('zoom').onclick=()=>{
     const enlarged=$('zoom').classList.toggle('expanded');
     $('zoom').setAttribute('aria-pressed',String(enlarged));
@@ -184,11 +194,11 @@ function detail(p){
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
-    bag.set(code,Math.min(9,(bag.get(code)||0)+1));save();showBag();
+    bag.set(code,Math.min(9,(bag.get(code)||0)+1));save();go('cart');
   };
 }
 function showSaved(){
-  panel('Saved pieces',[...saved].map(id=>{
+  page('Saved pieces',[...saved].map(id=>{
     const p=pieces[id];
     return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p></div><button data-remove="${id}">Remove</button></div>`;
   }).join('')||'<p>Use the heart on a piece to save it here.</p>');
@@ -197,16 +207,19 @@ function showBag(){
   let total=0;
   const rows=[...bag].map(([code,n])=>{
     const [id,i]=code.split('-'),p=pieces[id];total+=p.price*n;
-    return `<div class="row"><img src="${p.img}" alt=""><div>${p.name} · ${p.sizes[i]}<p>${money(p.price*n)}</p>
+    return `<div class="row"><img src="${p.img}" alt=""><div>${routeLink(productPath(p),p.name)} · ${p.sizes[i]}<p>${money(p.price*n)}</p>
       <button data-delta="-1" data-code="${code}" aria-label="Decrease quantity">−</button> ${n}
       <button data-delta="1" data-code="${code}" aria-label="Increase quantity" ${n>=9?'disabled':''}>+</button></div>
       <button data-delta="0" data-code="${code}">Remove</button></div>`;
   }).join('');
-  panel('Preview bag',(rows?rows+'<p class="total">Sample total &nbsp; '+money(total)+'</p>':'<p>Your preview bag is empty.</p>')+
+  page('Preview bag',(rows?rows+'<p class="total">Sample total &nbsp; '+money(total)+'</p>':'<p>Your preview bag is empty.</p>')+
+    (rows?routeLink('checkout','Review bag ↗'):'')+
     '<p>This preview cannot place orders or accept payments.</p><button class="primary" data-browse>Continue exploring</button>');
 }
-$('saved').onclick=showSaved;$('bag').onclick=showBag;
-$('content').addEventListener('click',e=>{
+$('saved').onclick=()=>go('wishlist');$('bag').onclick=()=>go('cart');
+$('body-copy').addEventListener('click',handleAction);
+$('content').addEventListener('click',handleAction);
+function handleAction(e){
   const el=e.target.closest('button');if(!el)return;
   const d=el.dataset;
   if('browse' in d){modal.close();browse('All')}
@@ -217,9 +230,9 @@ $('content').addEventListener('click',e=>{
     const next=+d.delta?bag.get(d.code)+Number(d.delta):0;
     if(next>0)bag.set(d.code,Math.min(next,9));else bag.delete(d.code);
     save();showBag();
-    $('content').querySelector('[data-code="'+d.code+'"][data-delta="'+d.delta+'"]:enabled')?.focus();
+    $('body-copy').querySelector('[data-code="'+d.code+'"][data-delta="'+d.delta+'"]:enabled')?.focus();
   }
-});
+}
 
 const fitNotes=[
   'This sample drape has one size. Blouse measurements are unavailable.',
@@ -246,7 +259,7 @@ function choosePair(index){
 Array.from($('pair-tabs').children).forEach((el,i)=>el.onclick=()=>choosePair(i));
 let recentIds=[];
 function renderRecent(){
-  $('history').hidden=!recentIds.length;
+  $('history').hidden=route!=='home'||!recentIds.length;
   $('recent').innerHTML=recentIds.map(id=>pairButton(pieces[id])).join('');
 }
 for(const id of ['pair-list','recent'])$(id).onclick=e=>{
@@ -259,11 +272,99 @@ $('density').onclick=()=>{
   const large=$('grid').classList.toggle('large');
   $('density').setAttribute('aria-pressed',String(large));
 };
-$('reset').onclick=()=>{ $('sort').value='0';browse('All') };
+$('reset').onclick=()=>go(shop?storePath(shop):'shop');
 $('clear-local').onclick=()=>{
   if(!confirm('Clear saved items, the preview bag and viewing history on this device?'))return;
   saved.clear(); bag.clear(); recentIds=[];
   try{ localStorage.removeItem(key) }catch{}
-  renderRecent();badges();draw();
+  renderRecent();badges();renderRoute();
 };
-choosePair(0);badges();draw();
+
+// Query routes survive refreshes on project Pages without server rewrites.
+const controls=['query','occasion','fabric','colour','budget','sort'];
+const homeTitle=document.title;
+function syncFilters(){
+  if($('collection').hidden)return;
+  const url=new URL(location.href);
+  for(const key of controls){
+    const value=$(key).value;
+    if(value&&value!=='0')url.searchParams.set(key,value);
+    else url.searchParams.delete(key);
+  }
+  if(url.href!==location.href)history.replaceState(null,'',url);
+}
+function go(path){
+  history.pushState(null,'','?page='+path);
+  renderRoute();
+  window.scrollTo({top:0,behavior:'instant'});
+}
+document.addEventListener('click',e=>{
+  const link=e.target.closest('a[href^="?page="]');
+  if(!link||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+  e.preventDefault();
+  go(link.getAttribute('href').slice(6));
+});
+function page(name,html){
+  $('screen').hidden=false;
+  $('page-title').textContent=name;
+  document.title=name+' — IKIO';
+  $('body-copy').innerHTML=html;
+  $('page-title').focus({preventScroll:true});
+}
+function renderRoute(){
+  if(modal.open)modal.close();
+  const params=new URLSearchParams(location.search);
+  route=params.get('page')||'home';
+  const home=route==='home';
+  shop=stores.find(s=>storePath(s)===route);
+  const piece=pieces.find(p=>productPath(p)===route);
+  const department=categories.find(c=>categoryPath(c)===route);
+  const listing=home||department||shop||route==='search';
+  for(const id of ['cover','edits','outfit','journal'])$(id).hidden=!home;
+  $('history').hidden=!home||!recentIds.length;
+  $('collection').hidden=!listing;
+  $('screen').hidden=true;
+  $('body-copy').replaceChildren();
+  $('crumbs').innerHTML=routeLink('home','Home')+' / '+routeLink('shop','Collection')+
+    (piece?' / '+routeLink(categoryPath(piece.category),piece.category):'');
+  for(const link of $('departments').children)
+    link.setAttribute('aria-current',link.getAttribute('href')==='?page='+route?'page':'false');
+  if(listing){
+    category=department||'All';
+    $('tabs').hidden=!!shop;
+    const name=shop?shop.name:route==='search'?'Search':category==='All'?'Collection':category;
+    $('listing-title').textContent=name;
+    document.title=home?homeTitle:name+' — IKIO';
+    $('collection').querySelector('.kicker').textContent=shop?'Sample store · '+shop.line:'01 / The selection';
+    for(const key of controls){
+      const field=$(key);
+      field.value=params.get(key)||'';
+      if(key!=='query'&&field.selectedIndex<0)field.selectedIndex=0;
+    }
+    draw();
+    if(!home){
+      $(route==='search'?'query':'listing-title').focus({preventScroll:true});
+      const active=$('tabs').querySelector('[aria-current=page]');
+      if(active)$('tabs').scrollLeft=active.offsetLeft-$('tabs').offsetLeft;
+    }
+  }else if(piece)renderProduct(piece);
+  else if(route==='wishlist')showSaved();
+  else if(route==='cart')showBag();
+  else if(route==='stores')page('The stores',`<p>Three sample collections from the IKIO lookbook.</p>
+    <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.length} pieces</a>`).join('')}</div>`);
+  else if(route==='account')page('My space','<p>Guest preview · Saved pieces and bag stay in this browser.</p>'+
+    ['wishlist','cart','orders','returns'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns'][i]+' ↗')).join(''));
+  else if(route==='orders'||route==='returns')page(route==='orders'?'Orders':'Returns',
+    '<p>No transactions in this preview. Orders and returns are closed.</p>'+routeLink('account','My space ↗'));
+  else if(route==='checkout'){
+    let total=0;
+    const lines=[...bag].map(([key,n])=>{
+      const [id,size]=key.split('-'),p=pieces[id];
+      total+=p.price*n;
+      return `<div class="row"><img alt="" src="${p.img}">${p.name} · ${p.sizes[size]} × ${n}<strong>${money(p.price*n)}</strong></div>`;
+    });
+    page('Bag review',lines.join('')+`<p class="total">Sample total ${money(total)}</p><p>Checkout is closed. No personal or payment details are collected.</p>`+routeLink('cart','Edit bag ↗'));
+  }else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));
+}
+window.addEventListener('popstate',renderRoute);
+choosePair(0);badges();renderRoute();
