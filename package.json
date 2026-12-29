@@ -14,7 +14,8 @@
     "auth:bootstrap-owner": "tsx scripts/bootstrap-owner.ts",
     "db:deploy": "node --import tsx scripts/db-deploy.ts",
     "db:verify": "node --import tsx scripts/verify-persistence.ts",
-    "demo": "node scripts/start-marketplace-demo.mjs"
+    "demo": "node scripts/start-marketplace-demo.mjs",
+    "demo:smoke": "node scripts/smoke-marketplace-demo.mjs"
   },
   "keywords": [
     "fashion",
