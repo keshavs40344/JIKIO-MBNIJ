@@ -351,3 +351,15 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
 .lookbook-piece span{overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){#lookbook-content>img,.lookbook-copy{animation:ikioEditorialEnter .45s ease both}}
 @media(max-width:700px){#lookbook-content{grid-template-columns:1fr}#lookbook-content>img{max-height:480px}#lookbook-tabs{gap:6px}#lookbook-tabs button{padding:6px 10px}}
+
+/* Independent houses: editorial store portraits */
+#designer-edit{background:#f5eee3;padding:clamp(42px,7vw,108px) var(--g)}
+#designer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,40px)}
+#designer-grid a{background:#fffaf3;border:1px solid #cdbda9}
+#designer-grid .designer-media{display:grid;grid-template-columns:1fr;overflow:hidden;gap:2px;background:#e4d6c4}
+#designer-grid .designer-media:has(img:nth-child(2)){grid-template-columns:1.35fr 1fr}
+#designer-grid .designer-media img{aspect-ratio:3/4;width:100%;height:100%;min-height:0;object-fit:cover}
+#designer-grid .designer-copy{padding:clamp(16px,3vw,32px);gap:12px}
+#designer-grid strong{font-size:clamp(25px,3.2vw,46px);line-height:1.05}
+#designer-grid .designer-categories{color:#65443b;letter-spacing:.04em;border-top:1px solid #ded1bf;padding-top:12px}
+@media(max-width:600px){#designer-grid{grid-template-columns:1fr}#designer-grid .designer-media img{max-height:340px}}
