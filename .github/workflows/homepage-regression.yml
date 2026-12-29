@@ -1,0 +1,33 @@
+name: Homepage regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/smoke-homepage.mjs'
+      - 'package*.json'
+      - '.github/workflows/homepage-regression.yml'
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'scripts/smoke-homepage.mjs'
+      - 'package*.json'
+      - '.github/workflows/homepage-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: homepage-regression-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/smoke-homepage.mjs
