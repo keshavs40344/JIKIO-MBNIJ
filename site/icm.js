@@ -142,7 +142,7 @@ function demoReview(){
     return {id,size,qty,price:pieces[id].price};
   });
   const eligible=lines.filter(l=>isICM(pieces[l.id]));
-  const valid=eligible.length&&eligible.every(l=>available(pieces[l.id],l.size)>=l.qty);
+  const valid=eligible.length>0&&eligible.every(l=>Number.isInteger(l.qty)&&l.qty>=1&&l.qty<=9&&Number.isSafeInteger(l.price)&&l.price>0&&available(pieces[l.id],l.size)>=l.qty);
   const total=amount({lines:eligible});
   return {eligible,valid,html:lines.map(l=>{
     const p=pieces[l.id];
@@ -169,8 +169,10 @@ function practiceClick(e){
     return;
   }
   if(b.id==='simulate'){
+    if(route!=='checkout'||b.disabled||!b.isConnected)return;
     const {eligible,valid}=demoReview();
-    if(!valid)return;
+    if(!valid){renderRoute();return;}
+    b.disabled=true;
     for(const l of eligible){
       item(pieces[l.id]).stock[l.size]-=l.qty;
       bag.delete(l.id+'-'+l.size);
