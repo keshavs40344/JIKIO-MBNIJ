@@ -337,6 +337,8 @@ function renderRoute(){
   const params=new URLSearchParams(location.search);
   route=params.get('page')||'home';
   const home=route==='home';
+  const menu=$('market-menu');menu.open=false;
+  $('menu-categories').innerHTML=categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('');
   $('quick-picks').hidden=!home;
   if(home){
     const tones={Emerald:'#135845',Wine:'#6f1733',Indigo:'#404777',Ivory:'#f8efd9',Gold:'#bf8b38',Peach:'#f1b18d',Olive:'#71713d',Vermilion:'#c33927',Pink:'#d88596',Forest:'#334d38',Navy:'#202c46',Red:'#98142b',Cream:'#f7e9c6',Yellow:'#f1bd2b',Ochre:'#af6e19'};
