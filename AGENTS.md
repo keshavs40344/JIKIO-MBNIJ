@@ -1,0 +1,5 @@
+# IKIO development
+
+For work on this marketplace use Replica Studio when available. Read replica/README.md and replica/roles.json. For a full review follow all 16 roles in handoff order. For a focused request select the relevant roles and run shared checks. State what was run, observed, skipped or blocked. Do not treat successful file checks as release approval.
+
+Keep IKIO as the visible brand and JIKIO-MBNIJ as the repository name. Preserve category reachability and the buyer, seller and owner boundaries. Keep real credentials, data, payments and administrative tools out of site/. It is a public design demo. Update both surfaces where the feature applies. Run python3 scripts/replica.py --ci and node --test scripts/check-storefront.mjs before release. Publishing requires an authorized request.

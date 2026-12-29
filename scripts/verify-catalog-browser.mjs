@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { verifyPreview } from './verify-ikio-preview.mjs';
 import puppeteer from 'puppeteer';
 import { createApp } from '../dist/src/server/app.js';
 import { FoundationRepository } from '../dist/src/database/repository.js';
@@ -25,6 +26,7 @@ await once(server, 'listening');
 let browser;
 try {
   browser = await puppeteer.launch({ executablePath, headless: true, pipe: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  await verifyPreview(browser);
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on('pageerror', error => consoleErrors.push(error.message));
