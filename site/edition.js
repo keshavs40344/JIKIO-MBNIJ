@@ -9,7 +9,7 @@ const pieces = [
   ['Painted silk stole','Accessories',5800,'campaign-accessories.jpg','Ochre · Pure silk',['Free size']]
 ].map(([name,category,price,img,detail,sizes],id)=>({name,category,price,img,detail,sizes,id}));
 icmRows.forEach(([name,category,price,detail,sizes],i)=>{
-  pieces.push({name,category,price,detail,sizes,id:i+7,img:'icm-'+(practice.items[i].template??i)+'.webp'});
+  pieces.push({name,category,price,detail,sizes,id:i+7,img:'icm-'+(i<baseCount?i:practice.items[i].template)+'.webp'});
 });
 applyICM();
 const covers = [
@@ -296,6 +296,10 @@ $('density').onclick=()=>{
 $('reset').onclick=()=>go(shop?storePath(shop):'shop');
 $('clear-local').onclick=()=>{
   if(!confirm('Reset all demo orders, stock, prices, saved pieces, bag and history here?'))return;
+  window.clearParked?.();
+  const cleaned=new URL(location.href);
+  cleaned.searchParams.delete('query');
+  history.replaceState(null,'',cleaned);
   saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
   try{ localStorage.removeItem(key) }catch{}
   renderRecent();badges();renderRoute();
@@ -337,6 +341,14 @@ function renderRoute(){
   const params=new URLSearchParams(location.search);
   route=params.get('page')||'home';
   const home=route==='home';
+  $('quick-picks').hidden=!home;
+  if(home){
+    const links=categories.slice(1).map(c=>{
+      const p=pieces.find(p=>p.category===c&&isICM(p)&&item(p).active)||pieces.find(p=>p.category===c&&!isICM(p));
+      return routeLink(categoryPath(c),(p?'<img alt="" loading="lazy" src="'+p.img+'">':'<span>◇</span>')+c);
+    });
+    $('quick-picks').innerHTML='<div class="kicker">Shop by department</div><nav aria-label="Category shortcuts">'+links.join('')+'</nav>';
+  }
   shop=stores.find(s=>storePath(s)===route);
   const piece=pieces.find(p=>productPath(p)===route);
   const department=categories.find(c=>categoryPath(c)===route);
@@ -375,13 +387,14 @@ function renderRoute(){
     }
   }else if(piece&&isICM(piece)&&!item(piece).active)page('Listing paused',routeLink(icmRoute,'Back to ICM Madhubani'));
   else if(piece)renderProduct(piece);
+  else if(route==='operations')operationsPage();
   else if(sellerPage())return;
   else if(route==='wishlist')showSaved();
   else if(route==='cart')showBag();
   else if(route==='stores')page('The stores',`<p>Four sample stores from the IKIO lookbook.</p>
     <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.filter(id=>!isICM(pieces[id])||item(pieces[id]).active).length} pieces</a>`).join('')}</div>`);
   else if(route==='account')page('My space','<p>Guest preview · Saved pieces and bag stay in this browser.</p>'+
-    ['wishlist','cart','orders','returns','seller'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns','Seller workspace'][i]+' ↗')).join(''));
+    ['wishlist','cart','orders','returns','seller','operations'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns','Seller workspace','Marketplace overview'][i]+' ↗')).join(''));
   else if(route==='orders'||route==='returns')buyerOrders();
   else if(route==='checkout')page('Bag review',demoReview().html);
   else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));

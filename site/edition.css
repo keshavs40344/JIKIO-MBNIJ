@@ -171,3 +171,40 @@ button,select,input,.piece{scroll-margin-block:110px 24px}
 .create summary{font-weight:600}
 .create select{max-width:100%;min-width:0}
 .stock-row h3,.info,.line,.ticket,#page-title{overflow-wrap:anywhere}
+/* Shopper shortcuts */
+header{grid-template-columns:auto auto minmax(0,1fr);gap:clamp(15px,3vw,60px)}
+header .mark{grid-row:1;grid-column:1}
+header nav:first-child{grid-column:2;grid-row:1}
+header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
+#search{flex:1;min-width:0;max-width:640px;justify-content:flex-start;padding:0 14px;gap:10px;background:#f1ebe3;border:1px solid #e3d9cd;font-size:14px}
+#search span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#search svg{flex:none}
+#search kbd{font:12px system-ui;padding:2px 6px;border:1px solid #c7b7a8;border-radius:4px;white-space:nowrap;margin-left:auto}
+.order-link{display:inline-flex;min-height:44px;align-items:center}
+#quick-picks{padding:clamp(26px,3vw,54px) var(--g)}
+#quick-picks nav{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:clamp(12px,2vw,32px);margin-top:20px}
+#quick-picks a{display:grid;gap:10px;text-align:center}
+#quick-picks img,#quick-picks span{border-radius:50%;width:100%;aspect-ratio:1;object-position:center 20%;border:3px solid #fcf9f4;outline:1px solid #c3aa86}
+#quick-picks span{display:grid;place-items:center;background:#f1e9df}
+@media(max-width:1120px){#search kbd{display:none}header nav:first-child{display:none}header{grid-template-columns:auto minmax(0,1fr)}}
+@media(max-width:820px){#quick-picks nav{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:18px;font-size:13px}}
+@media(max-width:700px){
+ header{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;padding-block:7px}
+ header nav:last-child{display:contents}
+ header .order-link{grid-column:2;grid-row:1;justify-self:end;margin-right:92px}
+ header #saved,header #bag{grid-row:1;grid-column:2;justify-self:end}
+ header #saved{margin-right:45px}
+ header #search{grid-column:1/-1;grid-row:2;max-width:none;font-size:13px}
+ html{scroll-padding-top:120px}
+ #quick-picks nav{font-size:clamp(10px,3vw,14px)}
+}
+@media(max-width:359px){header .order-link{display:none}}
+@media(prefers-reduced-motion:no-preference){#quick-picks img{transition:transform .24s ease}#quick-picks a:is(:hover,:focus-visible) img{transform:translateY(-5px)}}
+@media(max-width:700px){
+ header{grid-template-columns:minmax(0,1fr) auto auto auto}
+ header .mark{justify-self:start}
+ header .order-link,header #saved,header #bag{margin:0;justify-self:end}
+ header .order-link{grid-column:2}
+ header #saved{grid-column:3}
+ header #bag{grid-column:4}
+}

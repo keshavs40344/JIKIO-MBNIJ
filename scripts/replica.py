@@ -57,11 +57,12 @@ for name in files:
     p = site/name
     require(p.is_file() and not p.is_symlink(), "Unsafe preview entry " + name)
 html = read("site/index.html")
-js = read("site/edition.js") + "\n" + read("site/icm.js")
+js = "\n".join(read("site/"+name) for name in sorted(files) if name.endswith(".js"))
+require(set(re.findall(r'<script defer src="([\w.-]+)"',html)) == {n for n in files if n.endswith('.js')}, "Missing script or unreviewed script")
 manifest = json.loads(read("site/manifest.webmanifest"))
 require(manifest["start_url"] == manifest["scope"] == "./", "Keep app paths relative")
 refs = set(re.findall(r'(?:src|href)="([^"#]+)"',html))
-refs -= {"./", "?page=seller", "?page=shop", "?page=stores", "?page=account"}  # Same-document preview routes
+refs -= {"./", "?page=seller", "?page=shop", "?page=stores", "?page=account", "?page=operations", "?page=orders"}  # Same-document preview routes
 refs.update(icon["src"] for icon in manifest["icons"])
 refs.update(re.findall(r"'([\w.-]+\.(?:jpg|webp|png))'",js))
 refs.update(f"icm-{i}.webp" for i in range(12))

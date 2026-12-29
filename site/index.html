@@ -1,19 +1,28 @@
 <!doctype html>
 <html lang="en-IN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#401625"><meta name="robots" content="noindex">
 <meta name="description" content="An interactive design preview of IKIO by ICM Madhubani. Sample pieces only.">
 <title>IKIO — The occasion edit • Design preview</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="ikio-icon-192.png">
-<link rel="stylesheet" href="edition.css"><script defer src="icm.js"></script><script defer src="edition.js"></script>
+<link rel="stylesheet" href="edition.css"><script defer src="icm.js"></script><script defer src="operations.js"></script>
+<script defer src="edition.js"></script>
+<script defer src="discovery.js"></script>
+<script defer src="buyer.js"></script>
+<script defer src="insights.js"></script>
+<script defer src="cart.js"></script>
+<script defer src="tracking.js"></script>
+<script defer src="access.js"></script>
 </head>
 <body id="top">
-<div class="notice">Demo · Orders are closed &nbsp; | &nbsp; <a href="?page=seller">ICM seller workspace ↗</a></div>
+<div class="notice">Demo · Orders are closed &nbsp; | &nbsp; <a href="?page=seller">ICM seller workspace ↗</a> &nbsp; · &nbsp; <a href="?page=operations">Marketplace overview</a></div>
 <header>
 <nav aria-label="Main"><a href="?page=shop">Collection</a><a href="./#edits">Occasions</a><a href="?page=stores">Stores</a></nav>
 <a class="mark" href="./">IKIO<small>ICM MADHUBANI</small></a>
-<nav aria-label="Personal"><button id="search" aria-label="Search the collection"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.4"/><path d="m16 16 6 6"/></svg></button>
+<nav aria-label="Personal"><button id="search" aria-label="Search the collection"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.4"/><path d="m16 16 6 6"/></svg><span>Search sarees, styles and stores</span><kbd>Ctrl K</kbd></button><a class="order-link" href="?page=orders">Orders</a>
 <button id="saved" aria-label="Saved pieces"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6 17 0 27 4 21 12Z"/></svg><span>0</span></button>
 <button id="bag" aria-label="Preview bag"><svg viewBox="0 0 24 24"><path d="M4 7h16l1 15H3zM8 10V6a4 4 0 0 1 8 0v4"/></svg><span>0</span></button></nav>
 </header>
@@ -27,6 +36,7 @@
 <div class="controls"><button id="prev" aria-label="Previous look">←</button><span id="progress">01 &nbsp; / &nbsp; 03</span><button id="next" aria-label="Next look">→</button></div></div>
 <button class="portrait" id="photo" aria-label="View featured piece"><img width="896" height="1200" src="sarees-896.webp" alt="Red and gold saree in an arched courtyard" fetchpriority="high"><span>View piece &nbsp; ↗</span></button>
 </section>
+<section id="quick-picks" aria-label="Shop by department"></section>
 <section id="spotlight" aria-label="Featured seller"></section><section id="edits" aria-label="Shop by occasion">
 <div class="kicker">Curated collections</div>
 <h2>Dress for the <i>occasion</i></h2>
