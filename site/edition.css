@@ -336,3 +336,18 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
   .editorial-arrival :is(#curated-grid,#fabric-grid,#signature-grid,#designer-grid,.price-edit-grid,.studio-service-grid)>a:nth-child(3n){animation-delay:120ms}
   .editorial-arrival :is(#curated-grid,#fabric-grid,#signature-grid,#designer-grid,.price-edit-grid,.studio-service-grid)>a:focus-within{animation:none}
 }
+
+/* Shoppable editorial lookbook */
+#lookbook-edit{padding:clamp(42px,7vw,108px) var(--g);background:#eee3d3;color:#321c22}
+#lookbook-tabs{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:24px}
+#lookbook-tabs button{padding:8px 16px;border:1px solid #9c8174}
+#lookbook-tabs button[aria-pressed=true]{background:#451726;color:#fff6e6;border-color:#451726}
+#lookbook-content{display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(20px,5vw,70px);align-items:center}
+#lookbook-content>img{aspect-ratio:4/5;max-height:680px;object-fit:cover}
+.lookbook-copy h3{font-size:clamp(34px,5vw,72px);margin-bottom:16px}
+.lookbook-copy p{margin-bottom:24px;max-width:42ch}
+.lookbook-piece{display:flex;align-items:center;gap:16px;border-top:1px solid #bda998;padding:12px 0;min-height:80px}
+.lookbook-piece img{width:64px;height:80px;flex:none}
+.lookbook-piece span{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){#lookbook-content>img,.lookbook-copy{animation:ikioEditorialEnter .45s ease both}}
+@media(max-width:700px){#lookbook-content{grid-template-columns:1fr}#lookbook-content>img{max-height:480px}#lookbook-tabs{gap:6px}#lookbook-tabs button{padding:6px 10px}}
