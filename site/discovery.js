@@ -11,7 +11,7 @@
     ['jewelry','jewellery'],['jewellry','jewellery'],['juttis','mojari'],['jutti','mojari'],
     ['saadi','saree'],['sare','saree'],['साड़ियां','saree'],['लहंगे','lehenga'],
     ['कुर्ते','kurta'],['त्योहार','festive'],['शादियों','wedding'],['दुल्हन','bridal'],
-    ['नीला','navy'],['सुनहरा','gold'],['चंदेरी','chanderi'],['मधुबनी','madhubani'],
+    ['नीला','blue'],['सुनहरा','gold'],['चंदेरी','chanderi'],['मधुबनी','madhubani'],
     ['जूती','mojari'],['बच्चे','kids'],['पोटली','potli']
   ]);
   const tokens = value => (value.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\d]+/gu)||[])
@@ -26,7 +26,8 @@
       (a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));
   };
   const existing = matches;
-  const wordsFor = p=>tokens([p.name,p.category,p.detail,storeFor(p).name,...p.occasion,
+  const wordsFor = p=>tokens([p.name,p.category,p.detail,p.colour,p.fabric,storeFor(p).name,...p.occasion,
+    ...(/navy|indigo|blue/i.test(p.colour)?['blue']:[]),
     ...(isICM(p)?['ICM-'+(100+p.id)]:[])].join(' '));
   matches = function(term,department,order,limit=0){
     if(!term.trim())return existing('',department,order,limit);
