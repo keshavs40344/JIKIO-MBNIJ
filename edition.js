@@ -217,7 +217,7 @@ function renderProduct(p){
 function showSaved(){
   page('Saved pieces',[...saved].map(id=>{
     const p=pieces[id];
-    return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p></div><button data-remove="${id}">Remove</button></div>`;
+    return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p>${isICM(p)&&!item(p).active?'<small>Listing paused</small>':isICM(p)&&!totalStock(p)?'<small>Sold out</small>':''}</div><button data-remove="${id}">Remove</button></div>`;
   }).join('')||'<p>Use the heart on a piece to save it here.</p>');
 }
 function showBag(){
@@ -242,10 +242,15 @@ function handleAction(e){
   if('browse' in d){modal.close();browse('All')}
   if('compare' in d)compare(pieces[+d.compare]);
   if('show' in d)detail(pieces[+d.show]);
-  if('remove' in d){toggle(+d.remove);showSaved()}
+  if('remove' in d){saved.delete(+d.remove);save();showSaved()}
   if('code' in d){
-    const next=+d.delta?bag.get(d.code)+Number(d.delta):0;
-    if(next>0)bag.set(d.code,Math.min(next,9));else bag.delete(d.code);
+    const current=bag.get(d.code);
+    if(!Number.isInteger(current))return;
+    const [id,size]=d.code.split('-').map(Number),p=pieces[id],delta=Number(d.delta);
+    if(!p||!p.sizes[size]||![-1,0,1].includes(delta))return;
+    if(delta===1&&current>=Math.min(9,available(p,size)))return;
+    const next=delta?current+delta:0;
+    if(next>0)bag.set(d.code,next);else bag.delete(d.code);
     save();showBag();
     $('body-copy').querySelector('[data-code="'+d.code+'"][data-delta="'+d.delta+'"]:enabled')?.focus();
   }
