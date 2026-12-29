@@ -1757,7 +1757,13 @@ function renderActiveFilterChips() {
     chips.push({ key: 'fabric', label: `Fabric: ${state.activeFabric}` });
   }
   if (state.activePrice) {
-    chips.push({ key: 'price', label: `Price: ${state.activePrice.replace('_', '–')}` });
+    const priceLabels = { under_5000: 'Under ₹5,000', '5000_15000': '₹5,000–₹15,000', '15000_30000': '₹15,000–₹30,000', above_30000: 'Above ₹30,000' };
+    chips.push({ key: 'price', label: `Price: ${Object.hasOwn(priceLabels, state.activePrice) ? priceLabels[state.activePrice] : state.activePrice}` });
+  }
+  if (state.activeSort) {
+    const sortSelect = document.getElementById('filter-sort');
+    const label = Array.from(sortSelect?.options || []).find(option => option.value === state.activeSort)?.textContent || state.activeSort;
+    chips.push({ key: 'sort', label: `Sort: ${label}` });
   }
 
   if (chips.length === 0) {
@@ -1770,7 +1776,7 @@ function renderActiveFilterChips() {
         (chip) => `
       <span class="active-chip">
         ${escapeHtml(chip.label)}
-        <button onclick="removeFilter('${chip.key}')" aria-label="Remove filter">✕</button>
+        <button onclick="removeFilter('${chip.key}')" type="button" aria-label="Remove ${escapeHtml(chip.label)}">✕</button>
       </span>
     `
       )
@@ -1829,6 +1835,7 @@ function removeFilter(key) {
   if (key === 'occasion') state.activeOccasion = '';
   if (key === 'fabric') state.activeFabric = '';
   if (key === 'price') state.activePrice = '';
+  if (key === 'sort') state.activeSort = '';
   syncCatalogueURL();
 }
 
