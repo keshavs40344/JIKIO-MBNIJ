@@ -14,7 +14,7 @@ if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
 const password = () => 'Demo!Aa9-' + randomBytes(18).toString('hex');
 Object.assign(env, {
   NODE_ENV: 'development', IKIO_MODE: 'demo', JIKIO_DEMO_MODE: 'true',
-  PERSISTENCE_BACKEND: 'memory', PORT: port,
+  PERSISTENCE_BACKEND: 'memory', IKIO_EXPANDED_DEMO: 'true', PORT: port,
   JIKIO_DEMO_SELLER_PASSWORD: password(),
   JIKIO_DEMO_ADMIN_PASSWORD: password(),
   JIKIO_DEMO_ADMIN_TOTP_SECRET: randomBytes(20).toString('hex')
