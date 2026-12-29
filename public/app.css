@@ -6203,3 +6203,7 @@ body.nav-drawer-open {
 /* A8 accessible product controls */
 .pdp-thumb{padding:0;background:transparent;cursor:pointer}.pdp-thumb:focus-visible,.color-swatch-btn:focus-visible,.size-pill-btn:focus-visible{outline:2px solid currentColor;outline-offset:4px}.pdp-thumb img{display:block}.pdp-quantity-stepper button:disabled{opacity:.45;cursor:not-allowed}#pdp-load-status{padding-block:12px}#pdp-load-status:empty{display:none}.pdp-stage-container [hidden],.pdp-price-row [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.pdp-main-img,.pdp-thumb,.color-swatch-btn,.size-pill-btn{transition:none!important;animation:none!important}}
+
+/* Keyboard navigation shortcut */
+.ik-skip-navigation { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 2147483647; padding: 0.75rem 1rem; background: #fff; color: #191919; border: 2px solid currentColor; transform: translateY(-200%); }
+.ik-skip-navigation:focus { transform: none; outline: 3px solid currentColor; outline-offset: 3px; }
