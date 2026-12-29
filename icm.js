@@ -182,14 +182,21 @@ function practiceClick(e){
   }
   if(d.next||d.cancel){
     const o=practice.orders.find(o=>o.id===Number(d.next||d.cancel));
-    if(!o||o.stage>=7||Number(b.closest('.ticket').dataset.stage)!==o.stage)return;
-    if(d.cancel){
-      if(o.stage>=3)return;
-      o.stage=8;
-    }else o.stage++;
-    if(o.stage===7||o.stage===8)for(const l of o.lines)item(pieces[l.id]).stock[l.size]+=l.qty;
-    persistICM();
     const card=b.closest('.ticket');
+    const seller=route==='seller'||route.startsWith('seller/');
+    const buyer=route==='orders'||route==='returns';
+    if(!o||!card||!b.isConnected||b.disabled||(!seller&&!buyer)||o.stage>=7||Number(card.dataset.stage)!==o.stage)return;
+    if(d.cancel&&o.stage>=3)return;
+    if(!d.cancel&&(!stepNames[o.stage]||(seller?o.stage===4:o.stage!==4)))return;
+    const next=d.cancel?8:o.stage+1;
+    if(next===7||next===8){
+      const restore=new Map();
+      for(const l of o.lines){const code=l.id+'-'+l.size;restore.set(code,(restore.get(code)||0)+l.qty);}
+      for(const [code,qty] of restore){const [id,size]=code.split('-').map(Number);if(item(pieces[id]).stock[size]+qty>999999){alert('Stock limit exceeded. Adjust inventory before completing this action.');return;}}
+      for(const [code,qty] of restore){const [id,size]=code.split('-').map(Number);item(pieces[id]).stock[size]+=qty;}
+    }
+    b.disabled=true;o.stage=next;
+    persistICM();
     if(route==='seller')renderRoute();
     else {
       card.outerHTML=orderCard(o,route.startsWith('seller/')?'seller':'buyer');
