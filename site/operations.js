@@ -8,12 +8,16 @@ function operationsPage(){
   const departments=categories.slice(1).map(name=>({
     name,count:listed.filter(p=>p.category===name).length
   })).sort((a,b)=>b.count-a.count);
+  const allSizes=icmIds.flatMap(id=>item(pieces[id]).stock);
   const sizes=managed.flatMap(p=>item(p).stock.map((qty,i)=>({qty,id:p.id,i})));
   const alerts=sizes.filter(s=>s.qty<3).sort((a,b)=>a.qty-b.qty);
   const orders=practice.orders;
   const pending=orders.filter(o=>o.stage<3).length;
   const shipped=orders.filter(o=>o.stage===3).length;
   const returning=orders.filter(o=>o.stage===5||o.stage===6).length;
+  const delivered=orders.filter(o=>o.stage===4).length;
+  const returned=orders.filter(o=>o.stage===7).length;
+  const cancelled=orders.filter(o=>o.stage===8).length;
   const gross=orders.reduce((sum,o)=>sum+(o.stage===4?amount(o):0),0);
   const metric=(id,path,label,value)=>routeLink(path,label+'<b id="'+id+'">'+value+'</b>');
   const ratio=(label,count,total,path)=>routeLink(path,
@@ -36,13 +40,13 @@ function operationsPage(){
     <div class="metrics">
       ${metric('ops-listed','shop','Listed pieces',listed.length)}
       ${metric('ops-stores','stores','Stores',stores.length)}
-      ${metric('ops-units','seller/inventory','ICM units in stock',sizes.reduce((n,s)=>n+s.qty,0))}
+      ${metric('ops-units','seller/inventory','ICM units in stock',allSizes.reduce((n,qty)=>n+qty,0))}
       ${metric('ops-value','seller/settlements','ICM delivered value',money(gross))}
     </div>
-    <p>Catalogue counts include sold-out listings. Only the ICM demo tracks stock and orders. Delivered value excludes returns, before fees.</p>
+    <p>Catalogue counts include sold-out listings. ICM stock includes paused listings; stock alerts cover active listings only. Only ICM tracks orders. Delivered value excludes returns, before fees.</p>
     <div class="ops-body"><div>
       <h3>Listings by store</h3>
-      ${stores.map((s,i)=>ratio(s===icm?'ICM demo':'Lookbook '+i,counts[i],listed.length,storePath(s))).join('')}
+      ${stores.map((s,i)=>ratio(s===icm?'ICM demo':s.name+' (lookbook)',counts[i],listed.length,storePath(s))).join('')}
       <h3>Category coverage</h3>
       ${departments.map(d=>ratio(d.name,d.count,listed.length,categoryPath(d.name))).join('')}
     </div><div>
@@ -50,6 +54,10 @@ function operationsPage(){
       ${issue('seller/orders','Awaiting dispatch',pending)}
       ${issue('seller/orders','In transit',shipped)}
       ${issue('seller/returns','Open returns',returning)}
+      ${issue('seller/orders','Delivered orders',delivered)}
+      ${issue('seller/returns','Completed returns',returned)}
+      ${issue('seller/orders','Cancelled orders',cancelled)}
+      ${issue('seller/orders','All demo orders',orders.length)}
       ${issue('seller/catalogue','Paused listings',icmIds.length-managed.length)}
       ${issue('seller/inventory','Sold-out sizes',alerts.filter(s=>s.qty===0).length)}
       <details open><summary>Low or empty sizes (${alerts.length})</summary>
