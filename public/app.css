@@ -6207,3 +6207,8 @@ body.nav-drawer-open {
 /* Keyboard navigation shortcut */
 .ik-skip-navigation { position: fixed; top: 0.75rem; left: 0.75rem; z-index: 2147483647; padding: 0.75rem 1rem; background: #fff; color: #191919; border: 2px solid currentColor; transform: translateY(-200%); }
 .ik-skip-navigation:focus { transform: none; outline: 3px solid currentColor; outline-offset: 3px; }
+
+.ik-direct-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-block: 1rem; }
+.ik-direct-search label { flex-basis: 100%; }
+.ik-direct-search input { flex: 1 1 16rem; min-width: 0; padding: 0.8rem 1rem; border: 1px solid currentColor; border-radius: 0.25rem; font: inherit; }
+.ik-direct-search :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
