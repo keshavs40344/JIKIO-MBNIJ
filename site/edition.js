@@ -48,9 +48,11 @@ function change(step){
   $('explore').innerHTML='Explore '+p.category.toLowerCase()+' <span>↗</span>';
   const img=$('photo').querySelector('img');
   img.src=p.img;img.alt=p.name;
-  $('progress').textContent='0'+(slide+1)+' / 03';
+  $('progress').textContent=String(slide+1).padStart(2,'0')+' / '+String(covers.length).padStart(2,'0');
+  for(const b of $('campaign-index').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.look)===slide));
   animate(img);animate($('copy'));
 }
+$('campaign-index').addEventListener('click',e=>{const b=e.target.closest('button[data-look]');if(!b)return;const n=Number(b.dataset.look);if(Number.isInteger(n)&&n>=0&&n<covers.length&&n!==slide)change(n-slide);});
 $('prev').onclick=()=>change(-1);
 $('next').onclick=()=>change(1);
 $('photo').onclick=()=>detail(pieces[covers[slide][0]]);
