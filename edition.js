@@ -59,6 +59,7 @@ $('photo').addEventListener('touchend',e=>{
   start=null;
 },{passive:false});
 function browse(name){
+  $('budget').value='0';
   category=name;$('query').value='';draw();
   $('collection').scrollIntoView();
   $('tabs').querySelector('[aria-pressed=true]').scrollIntoView({inline:'nearest',block:'nearest'});
@@ -70,14 +71,14 @@ for(const name of ['All',...new Set(pieces.map(p=>p.category)),'Jewellery','Kids
   const b=document.createElement('button');b.textContent=name;
   b.onclick=()=>browse(name);$('tabs').append(b);
 }
-function matches(term,category,order){
+function matches(term,category,order,limit=0){
   const words=term.trim().toLowerCase().split(/\s+/);
-  return pieces.filter(p=>(category==='All'||category===p.category)&&words.every(w=>
+  return pieces.filter(p=>(!limit||p.price<=limit)&&(category==='All'||category===p.category)&&words.every(w=>
     [p.name,p.detail,p.category].join(' ').toLowerCase().includes(w)))
     .sort((a,b)=>order*(a.price-b.price));
 }
 function draw(){
-  const filtered=matches($('query').value,category,Number($('sort').value));
+  const filtered=matches($('query').value,category,Number($('sort').value),Number($('budget').value));
   for(const tab of $('tabs').children)tab.setAttribute('aria-pressed',String(tab.textContent===category));
   $('count').textContent=filtered.length+(filtered.length===1?' piece':' pieces');
   $('grid').innerHTML=filtered.map(p=>`<article>
@@ -105,10 +106,14 @@ function panel(title,html){
 }
 $('close').onclick=()=>modal.close();
 function detail(p){
+  recentIds=[p.id,...recentIds.filter(id=>id!==p.id)].slice(0,4);
+  renderRecent();
   panel(p.name,`<img class="detail" src="${p.img}" alt="${p.name}"><p>${p.detail}</p>
   <strong>${money(p.price)}</strong><br><label>Size<select id="size">${p.sizes.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')}</select></label>
   <button class="primary" id="add">Add to preview bag</button><button id="keep">${saved.has(p.id)?'Remove from saved':'Save for later'}</button>
-  <p>Sample product. Images illustrate the collection.</p>`);
+  <details><summary>Size & fit</summary><p>${fitNotes[p.id]}</p></details>
+  <details><summary>About this preview</summary><p>Sample prices and sizes. The campaign images illustrate the collection. No orders or returns are processed here.</p></details>
+  <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]])}`);
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
@@ -147,4 +152,50 @@ $('content').addEventListener('click',e=>{
     $('content').querySelector('[data-code="'+d.code+'"][data-delta="'+d.delta+'"]:enabled')?.focus();
   }
 });
-badges();draw();
+
+const fitNotes=[
+  'This sample drape has one size. Blouse measurements are unavailable.',
+  'Select S, M or L for the sample. Garment measurements are unavailable.',
+  'Choose the jacket label 38, 40 or 42. No body measurements are collected.',
+  'Only the sample M option is shown. Custom measurements are unavailable.',
+  'UK shoe sizing. Choose 8, 9 or 10 in this sample.',
+  'One drape size. Blouse measurements are unavailable.',
+  'One size. Length and width are unavailable.'
+];
+const companions=[6,4,4,4,1,6,5];
+const pairings=[[3,4],[0,6],[1,4]];
+function pairButton(p){
+  return `<button class="pair" data-show="${p.id}"><img src="${p.img}" alt="" loading="lazy"><span>${p.name}<small>${money(p.price)}</small></span><span aria-hidden="true">↗</span></button>`;
+}
+function choosePair(index){
+  const items=pairings[index].map(id=>pieces[id]);
+  $('pair-img').src=items[0].img;
+  $('pair-img').alt=items[0].name;
+  $('pair-list').innerHTML=items.map(pairButton).join('');
+  Array.from($('pair-tabs').children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
+  animate($('pair-img'));
+}
+Array.from($('pair-tabs').children).forEach((el,i)=>el.onclick=()=>choosePair(i));
+let recentIds=[];
+function renderRecent(){
+  $('history').hidden=!recentIds.length;
+  $('recent').innerHTML=recentIds.map(id=>pairButton(pieces[id])).join('');
+}
+for(const id of ['pair-list','recent'])$(id).onclick=e=>{
+  const button=e.target.closest('[data-show]');
+  if(button) detail(pieces[Number(button.dataset.show)]);
+};
+$('forget').onclick=()=>{ recentIds=[];renderRecent();$('story').focus() };
+$('budget').onchange=draw;
+$('density').onclick=()=>{
+  const large=$('grid').classList.toggle('large');
+  $('density').setAttribute('aria-pressed',String(large));
+};
+$('reset').onclick=()=>{ $('sort').value='0';browse('All') };
+$('clear-local').onclick=()=>{
+  if(!confirm('Clear saved items, the preview bag and viewing history on this device?'))return;
+  saved.clear(); bag.clear(); recentIds=[];
+  try{ localStorage.removeItem(key) }catch{}
+  renderRecent();badges();draw();
+};
+choosePair(0);badges();draw();

@@ -26,3 +26,26 @@ dialog{border:0;background:#fcf9f4;color:#321c22;width:min(500px,100%);max-width
 html{scroll-behavior:smooth}#cover{transition:background-color .45s ease}.piece img{transition:transform .55s ease}.piece:hover img{transform:scale(1.045)}
 .enter,dialog[open]{animation:arrive .36s ease-out}#photo img.enter{animation:reveal .55s ease-out}
 @keyframes arrive{from{opacity:.5;transform:translateY(10px)}}@keyframes reveal{from{opacity:.6;transform:scale(1.04)}}}
+.refine,#pair-tabs,.pair{display:flex;align-items:center;gap:14px}
+.refine{flex-wrap:wrap;margin-bottom:24px;font-size:14px}
+.refine label select{margin-left:8px}
+.refine button,#pair-tabs button{border-bottom:2px solid transparent}
+.refine [aria-pressed=true],#pair-tabs [aria-pressed=true]{border-color:currentColor;font-weight:600}
+#reset{margin-left:auto}
+#grid.large{grid-template-columns:repeat(3,minmax(0,1fr))}
+#outfit{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;background:#32171f;color:#fff3df}
+.pair-photo{min-height:530px;overflow:hidden;position:relative}
+#pair-img{position:absolute;inset:0;height:100%;object-position:center 34%}
+.pair-copy,#history{padding:clamp(36px,6vw,88px) var(--g)}
+.pair-copy{align-self:center}
+#pair-tabs{gap:clamp(12px,2vw,28px);margin-bottom:16px;flex-wrap:wrap}
+.pair{width:100%;text-align:left;min-height:82px;padding:12px 0;border-top:1px solid #ad908777}
+.pair img{width:54px;height:68px}.pair span:last-child{margin-left:auto}
+.pair small{display:block;margin-top:4px}
+#recent{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:18px}
+#history h2{font-size:clamp(28px,3.2vw,48px)}
+#history .bar{flex-wrap:wrap}
+details{border-top:1px solid #e3d9cf;padding:14px 0}summary{cursor:pointer}
+details p{margin-top:10px;font-size:14px}.also{margin:24px 0 12px;font-size:26px}
+@media(max-width:900px){#grid.large{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){#outfit{grid-template-columns:minmax(0,1fr)}.pair-photo{min-height:clamp(270px,84vw,480px)}#grid.large{grid-template-columns:minmax(0,1fr)}.refine{gap:8px 16px}.refine label{width:100%}.refine select{width:auto}#history .bar{gap:0}.pair-copy{min-width:0}}

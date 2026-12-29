@@ -5,6 +5,7 @@
 <meta name="theme-color" content="#401625"><meta name="robots" content="noindex">
 <meta name="description" content="An interactive design preview of IKIO by ICM Madhubani. Sample pieces only.">
 <title>IKIO — The occasion edit • Design preview</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="ikio-icon-192.png">
 <link rel="stylesheet" href="edition.css"><script defer src="edition.js"></script>
 </head>
 <body id="top">
@@ -29,11 +30,19 @@
 <div class="bar"><h2>Collection</h2><select id="sort" aria-label="Sort pieces"><option value="0">Featured</option><option value="1">Price ↑</option><option value="-1">Price ↓</option></select></div>
 <div id="tabs" role="group" aria-label="Categories"></div>
 <div class="tools"><input id="query" type="search" placeholder="Search by piece, fabric or colour" aria-label="Search by piece, fabric or colour"><span id="count" role="status"></span></div>
+<div class="refine"><label>Budget <select id="budget"><option value="0">All prices</option><option value="5000">Up to ₹5,000</option><option value="10000">Up to ₹10,000</option><option value="20000">Up to ₹20,000</option></select></label>
+<button id="density" aria-pressed="false">Large photos</button><button id="reset">Clear filters</button></div>
 <div id="grid"></div>
 </section>
+<section id="outfit" aria-label="Style pairings">
+<div class="pair-photo"><img id="pair-img" src="bridal-896.webp" alt="Bridal lehenga" loading="lazy"></div>
+<div class="pair-copy"><div class="kicker">02 &nbsp; / &nbsp; Styling notes</div><h2>Complete<br><i>the look</i></h2>
+<div id="pair-tabs" role="group" aria-label="Choose occasion"><button aria-pressed="true">Wedding</button><button aria-pressed="false">Festive</button><button aria-pressed="false">Evening</button></div>
+<div id="pair-list" aria-live="polite"></div></div></section>
+<section id="history" hidden><div class="bar"><h2>Recently viewed</h2><button id="forget">Clear history</button></div><div id="recent"></div></section>
 <section id="journal"><img src="campaign-craft-storytelling.jpg" alt="Artisan working with cloth beside a window" loading="lazy" width="900" height="560">
-<div><div class="kicker">02 &nbsp; / &nbsp; The journal</div><h2>A closer look<br><i>at the weave</i></h2><p>Follow the gold detail from the edge of a silk drape to a hand-painted stole. A single accent can tie a whole look together.</p><button id="story">See the accessories &nbsp; ↗</button></div></section>
+<div><div class="kicker">03 &nbsp; / &nbsp; The journal</div><h2>A closer look<br><i>at the weave</i></h2><p>Follow the gold detail from the edge of a silk drape to a hand-painted stole. A single accent can tie a whole look together.</p><button id="story">See the accessories &nbsp; ↗</button></div></section>
 </main>
-<footer><div class="mark">IKIO</div><p>Interactive portfolio demo. No purchases, payments or account details are collected. Saved pieces and bag selections stay in this browser.</p><a href="#top">Back to top ↑</a></footer>
+<footer><div class="mark">IKIO</div><p>Interactive portfolio demo. No purchases, payments or account details are collected. Saved pieces and bag selections stay in this browser.</p><button id="clear-local">Clear demo data</button><a href="#top">Back to top ↑</a></footer>
 <dialog aria-labelledby="heading"><div class="bar"><h2 id="heading" tabindex="-1">Piece</h2><button id="close" aria-label="Close">×</button></div><div id="content"></div></dialog>
 <noscript>Enable JavaScript to explore the sample collection.</noscript></body></html>
