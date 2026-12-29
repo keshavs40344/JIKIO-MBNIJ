@@ -356,7 +356,7 @@ function renderRoute(){
   $('store-filter').hidden=shop!==icm;
   if(shop===icm)$('store-filter').innerHTML=categories.map(c=>routeLink(icmRoute+'&dept='+slug(c),c)).join('');
   const listing=home||department||shop||route==='search';
-  for(const id of ['cover','studio-strip','palette','edits','outfit','journal'])$(id).hidden=!home;
+  for(const id of ['cover','studio-strip','price-edit','palette','edits','outfit','journal'])$(id).hidden=!home;
   $('history').hidden=!home||!recentIds.length;
   $('collection').hidden=!listing;
   $('screen').hidden=true;
