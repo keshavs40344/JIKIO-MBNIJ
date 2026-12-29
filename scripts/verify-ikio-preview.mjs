@@ -48,7 +48,9 @@ export async function verifyPreview(browser) {
     await page.goBack();
     await page.waitForSelector('#collection:not([hidden])');
     assert.equal(await page.$eval('#colour',el=>el.value),'Red');
+    await page.$eval('#reset',el=>el.scrollIntoView({block:'center'}));
     await page.click('#reset');
+    assert.equal(await page.$eval('#colour',el=>el.value),'');
     await page.select('#budget','5000');
     assert.equal(await page.$$eval('.piece',els=>els.length),1);
     await page.click('#reset');

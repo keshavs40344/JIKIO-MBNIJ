@@ -112,3 +112,4 @@ details p{margin-top:10px;font-size:14px}.also{margin:24px 0 12px;font-size:26px
 @media(min-width:1200px){#departments{justify-content:center}}
 @media(max-width:760px){.product-layout,.houses{grid-template-columns:minmax(0,1fr)}.product-layout .detail{height:56svh}.info{padding:0 2px}.houses img{aspect-ratio:1.2}}
 @media(prefers-reduced-motion:no-preference){#body-copy>*{animation:arrive .3s ease-out}}
+button,select,input,.piece{scroll-margin-block:110px 24px}
