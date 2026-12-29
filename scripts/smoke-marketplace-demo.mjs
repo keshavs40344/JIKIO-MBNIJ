@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
@@ -23,7 +24,39 @@ try {
   assert.match(output, /icm@demo\.local/);
   assert.match(output, /owner@vespera\.local/);
   assert.match(output, /memory; checkout simulation/);
-  console.log('Native demo startup smoke test passed');
+  const base = 'http://127.0.0.1:' + port;
+  const api = async (path, options) => {
+    const res = await fetch(base + path, {...options, signal: AbortSignal.timeout(10000)});
+    assert.ok(res.ok, path + ' returned HTTP ' + res.status);
+    return res.json();
+  };
+  const login = async (email, route, totpCode) => {
+    const line = output.split('\n').find(line => line.includes(email + ' / '));
+    assert.ok(line, 'Missing demo login');
+    const password = line.split(' / ')[1].trim();
+    const result = await api('/api/v1/auth/' + route + '/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password,totpCode})});
+    assert.ok(result.data?.accessToken, 'Missing access token');
+    return {headers:{Authorization:'Bearer ' + result.data.accessToken}};
+  };
+  const catalogue = await api('/api/v1/products?limit=1');
+  assert.ok(catalogue.total >= 1000, 'Expanded catalogue missing');
+  const customer = await login('customer1@demo.local','customer');
+  await api('/api/v1/customer/profile', customer);
+  const seller = await login('icm@demo.local','customer');
+  await api('/api/v1/seller/profile', seller);
+  await api('/api/v1/seller/products', seller);
+  const secret = output.match(/secret \(hex, local demo only\): ([a-f0-9]{40})/i)?.[1];
+  assert.ok(secret, 'Missing owner MFA secret');
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+  const hash = createHmac('sha1', Buffer.from(secret,'hex')).update(counter).digest();
+  const offset = hash[hash.length-1] & 15;
+  const totp = String((hash.readUInt32BE(offset) & 0x7fffffff)%1000000).padStart(6,'0');
+  const owner = await login('owner@vespera.local','admin',totp);
+  await api('/api/v1/admin/stats', owner);
+  const denied = await fetch(base+'/api/v1/admin/stats', customer);
+  assert.ok([401,403].includes(denied.status), 'Customer must not access owner stats');
+  console.log('Native demo portal smoke test passed');
 } finally {
   child.kill('SIGTERM');
 }
