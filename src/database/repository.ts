@@ -108,6 +108,28 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         password: process.env.JIKIO_DEMO_ADMIN_PASSWORD, mfaSecret: process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET ?? null },
     ];
 
+    if (process.env.IKIO_MODE === "demo" && process.env.IKIO_EXPANDED_DEMO === "true") {
+      const password = process.env.JIKIO_DEMO_SELLER_PASSWORD;
+      if (!password) throw new Error("Expanded demo requires a temporary seller password.");
+      const passwordHash = bcrypt.hashSync(password, 12);
+      const now = new Date();
+      const merchants = [
+        { id: "user_jaipur_royal", email: "jaipur@demo.local" },
+        { id: "user_artisan_mithila", email: "mithila@demo.local" },
+        ...Array.from({ length: 22 }, (_, i) => ({
+          id: `user_demo_merchant_${i + 1}`,
+          email: i === 0 ? "icm@demo.local" : `merchant${i + 1}@demo.local`,
+        })),
+      ];
+      for (const merchant of merchants) {
+        if (this.users.has(merchant.id)) continue;
+        this.users.set(merchant.id, {
+          ...merchant, phone: null, passwordHash, role: UserRole.APPROVED_SELLER,
+          isActive: true, isMfaEnabled: false, mfaSecret: null, createdAt: now, updatedAt: now,
+        });
+      }
+    }
+
     for (const { id, email, role, password, mfaSecret } of accounts) {
       if (!password || this.users.has(id)) continue;
       if (role === UserRole.SUPER_ADMIN && !/^[a-f0-9]{40}$/i.test(mfaSecret ?? "")) {
