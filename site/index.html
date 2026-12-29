@@ -9,6 +9,9 @@
 <title>IKIO — The occasion edit • Design preview</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="ikio-icon-192.png">
 <link rel="stylesheet" href="edition.css"><script defer src="icm.js"></script><script defer src="operations.js"></script>
+<link rel="stylesheet" href="atelier.css"><script defer src="atelier.js"></script>
+<link rel="stylesheet" href="lens.css"><script defer src="lens.js"></script>
+<link rel="stylesheet" href="planning.css"><script defer src="planning.js"></script>
 <script defer src="edition.js"></script>
 <script defer src="discovery.js"></script>
 <script defer src="buyer.js"></script>
@@ -30,13 +33,18 @@
 <main>
 <section id="screen" hidden><nav id="crumbs" aria-label="Breadcrumb"></nav><h1 id="page-title" tabindex="-1"></h1><div id="body-copy"></div></section>
 <section id="cover" aria-label="Lookbook">
-<div class="lead"><div class="kicker">The occasion issue</div>
+<div class="lead"><svg class="loom" aria-hidden="true" viewBox="0 0 300 300"><defs><g id="thread"><path d="M150 150Q100 104 150 8Q200 104 150 150ZM150 150Q120 100 150 36Q180 100 150 150Z"/><circle cx="150" cy="70" r="7"/></g></defs><use href="#thread" transform="rotate(0 150 150)"/><use href="#thread" transform="rotate(20 150 150)"/><use href="#thread" transform="rotate(40 150 150)"/><use href="#thread" transform="rotate(60 150 150)"/><use href="#thread" transform="rotate(80 150 150)"/><use href="#thread" transform="rotate(100 150 150)"/><use href="#thread" transform="rotate(120 150 150)"/><use href="#thread" transform="rotate(140 150 150)"/><use href="#thread" transform="rotate(160 150 150)"/><use href="#thread" transform="rotate(180 150 150)"/><use href="#thread" transform="rotate(200 150 150)"/><use href="#thread" transform="rotate(220 150 150)"/><use href="#thread" transform="rotate(240 150 150)"/><use href="#thread" transform="rotate(260 150 150)"/><use href="#thread" transform="rotate(280 150 150)"/><use href="#thread" transform="rotate(300 150 150)"/><use href="#thread" transform="rotate(320 150 150)"/><use href="#thread" transform="rotate(340 150 150)"/><circle cx="150" cy="150" r="144"/><circle cx="150" cy="150" r="148"/></svg><div class="kicker">The occasion issue</div>
 <div id="copy" aria-live="polite"><h1>The silk<br><i>edit</i></h1><p>Crimson silk, gold motifs and a border that catches the light.</p></div>
 <button class="primary" id="explore">Explore sarees <span>↗</span></button>
 <div class="controls"><button id="prev" aria-label="Previous look">←</button><span id="progress">01 &nbsp; / &nbsp; 03</span><button id="next" aria-label="Next look">→</button></div></div>
 <button class="portrait" id="photo" aria-label="View featured piece"><img width="896" height="1200" src="sarees-896.webp" alt="Red and gold saree in an arched courtyard" fetchpriority="high"><span>View piece &nbsp; ↗</span></button>
 </section>
+<section id="studio-strip" aria-label="Style studio">
+<a href="?page=studio"><span class="studio-monogram" aria-hidden="true">✳</span><span><b>Style <i>studio</i></b><small>Find a look by occasion and budget</small></span><span aria-hidden="true">↗</span></a>
+<nav aria-label="Find an outfit"><a href="?page=studio&amp;occasion=Wedding">Wedding</a><a href="?page=studio&amp;occasion=Festive">Festive</a><a href="?page=studio&amp;occasion=Evening">Evening</a></nav>
+</section>
 <section id="quick-picks" aria-label="Shop by department"></section>
+<section id="palette" aria-label="Browse by colour"></section>
 <section id="spotlight" aria-label="Featured seller"></section><section id="edits" aria-label="Shop by occasion">
 <div class="kicker">Curated collections</div>
 <h2>Dress for the <i>occasion</i></h2>

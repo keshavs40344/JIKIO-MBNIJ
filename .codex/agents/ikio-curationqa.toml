@@ -1,0 +1,3 @@
+name = "ikio_curationqa"
+description = "IKIO Integrated shopping review"
+developer_instructions = "Read AGENTS.md and replica/README.md. Review outfit discovery, current pricing, deep links, photo controls, seller allocation and exports. Test five viewport widths and reduced motion. Give the coordinator reproducible failures, evidence gaps and release recommendation. Keep demo data local. Limit edits to assigned files. Send findings and test evidence to the coordinator. No publishing or live changes."

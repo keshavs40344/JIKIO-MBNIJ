@@ -33,5 +33,11 @@
   "insights.js",
   "cart.js",
   "tracking.js",
-  "access.js"
+  "access.js",
+  "atelier.css",
+  "atelier.js",
+  "lens.css",
+  "lens.js",
+  "planning.css",
+  "planning.js"
 ]

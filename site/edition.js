@@ -80,7 +80,7 @@ function detail(p){go(productPath(p))}
 $('explore').onclick=()=>browse(pieces[covers[slide][0]].category);
 $('story').onclick=()=>browse('Accessories');
 $('search').onclick=()=>go('search');
-$('departments').innerHTML=routeLink(icmRoute,'ICM Madhubani')+routeLink('shop','Shop all')+
+$('departments').innerHTML=routeLink(icmRoute,'ICM Madhubani')+routeLink('studio','Style studio')+routeLink('shop','Shop all')+
   categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('')+
   routeLink('stores','Stores')+routeLink('account','My space');
 $('tabs').innerHTML=categories.map(name=>routeLink(categoryPath(name),name)).join('');
@@ -204,11 +204,7 @@ function renderProduct(p){
     $('add').disabled=size.selectedIndex<0;
     if($('add').disabled)$('add').textContent='Unavailable';
   }
-  $('zoom').onclick=()=>{
-    const enlarged=$('zoom').classList.toggle('expanded');
-    $('zoom').setAttribute('aria-pressed',String(enlarged));
-    $('zoom').setAttribute('aria-label',enlarged?'Reduce photo':'Enlarge photo');
-  };
+  mountLens(p);
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
@@ -343,6 +339,9 @@ function renderRoute(){
   const home=route==='home';
   $('quick-picks').hidden=!home;
   if(home){
+    const tones={Emerald:'#135845',Wine:'#6f1733',Indigo:'#404777',Ivory:'#f8efd9',Gold:'#bf8b38',Peach:'#f1b18d',Olive:'#71713d',Vermilion:'#c33927',Pink:'#d88596',Forest:'#334d38',Navy:'#202c46',Red:'#98142b',Cream:'#f7e9c6',Yellow:'#f1bd2b',Ochre:'#af6e19'};
+    const swatches=Object.entries(tones).filter(([tone])=>pieces.some(p=>p.colour===tone&&(!isICM(p)||item(p).active)));
+    $('palette').innerHTML='<div class="kicker">Shop by colour</div><nav aria-label="Colour collection">'+swatches.map(([tone,hex])=>routeLink('shop&colour='+tone,'<span style="--tone:'+hex+'"></span>'+tone)).join('')+'</nav>';
     const links=categories.slice(1).map(c=>{
       const p=pieces.find(p=>p.category===c&&isICM(p)&&item(p).active)||pieces.find(p=>p.category===c&&!isICM(p));
       return routeLink(categoryPath(c),(p?'<img alt="" loading="lazy" src="'+p.img+'">':'<span>◇</span>')+c);
@@ -357,7 +356,7 @@ function renderRoute(){
   $('store-filter').hidden=shop!==icm;
   if(shop===icm)$('store-filter').innerHTML=categories.map(c=>routeLink(icmRoute+'&dept='+slug(c),c)).join('');
   const listing=home||department||shop||route==='search';
-  for(const id of ['cover','edits','outfit','journal'])$(id).hidden=!home;
+  for(const id of ['cover','studio-strip','palette','edits','outfit','journal'])$(id).hidden=!home;
   $('history').hidden=!home||!recentIds.length;
   $('collection').hidden=!listing;
   $('screen').hidden=true;
@@ -387,6 +386,8 @@ function renderRoute(){
     }
   }else if(piece&&isICM(piece)&&!item(piece).active)page('Listing paused',routeLink(icmRoute,'Back to ICM Madhubani'));
   else if(piece)renderProduct(piece);
+  else if(route==='studio')renderAtelier();
+  else if(route==='planning')renderPlanning();
   else if(route==='operations')operationsPage();
   else if(sellerPage())return;
   else if(route==='wishlist')showSaved();
@@ -394,7 +395,7 @@ function renderRoute(){
   else if(route==='stores')page('The stores',`<p>Four sample stores from the IKIO lookbook.</p>
     <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.filter(id=>!isICM(pieces[id])||item(pieces[id]).active).length} pieces</a>`).join('')}</div>`);
   else if(route==='account')page('My space','<p>Guest preview · Saved pieces and bag stay in this browser.</p>'+
-    ['wishlist','cart','orders','returns','seller','operations'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns','Seller workspace','Marketplace overview'][i]+' ↗')).join(''));
+    ['wishlist','cart','orders','returns','seller','operations','studio','planning'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns','Seller workspace','Marketplace overview','Style studio','Stock planner'][i]+' ↗')).join(''));
   else if(route==='orders'||route==='returns')buyerOrders();
   else if(route==='checkout')page('Bag review',demoReview().html);
   else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));
