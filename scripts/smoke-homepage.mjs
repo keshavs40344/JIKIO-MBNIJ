@@ -66,6 +66,27 @@ try{
   assert(await page.$eval('#ik-suggestions',e=>e.hidden));
   await search('zzzzzzzzzzzzzzzz');
   assert.equal(await page.$eval('#grid a.piece',as=>as.length),0,'unmatched query returned products');
+  // Demo persistence regression, using an isolated browser profile.
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  page.on('dialog',d=>d.accept());
+  const persistence=await page.evaluate(()=>{
+    const key='ikio.icm.practice.v1';
+    const original=localStorage.getItem(key);
+    const initial=structuredClone(practice);
+    const first=persistICM();
+    const fresh=currentICM();
+    const next=nextDemoOrderId();
+    const max=Math.max(...practice.orders.map(o=>o.id));
+    localStorage.setItem(key,JSON.stringify({...initial,dispatch:initial.dispatch===1?2:1}));
+    const stale=currentICM();
+    if(original===null)localStorage.removeItem(key);else localStorage.setItem(key,original);
+    return {first,fresh,next,max,stale};
+  });
+  assert.equal(persistence.first,true,'initial storage write failed');
+  assert.equal(persistence.fresh,true,'fresh state rejected');
+  assert.equal(persistence.next,persistence.max+1,'order identifier mismatch');
+  assert.equal(persistence.stale,false,'stale state accepted');
+  await page.reload({waitUntil:'domcontentloaded'});
   assert.deepEqual(errors,[]);
   console.log('Homepage smoke checks passed');
 }finally{try{await browser?.close();}finally{await new Promise(r=>server.close(r));}}
