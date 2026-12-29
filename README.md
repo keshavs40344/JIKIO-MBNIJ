@@ -21,7 +21,7 @@ Set the server-side `DATABASE_URL` to a PostgreSQL connection string, then run `
 
 Keep `JWT_SECRET` and `MFA_ENCRYPTION_KEY` stable across restarts. After migrating, configure a strong `OWNER_BOOTSTRAP_INVITE_TOKEN` and run `npm run auth:bootstrap-owner` from a private terminal. Add the one-time setup key to your authenticator. The CLI creates the first owner in the configured database and leaves it available to the server.
 
-The memory demo remains available with `DATABASE_URL` unset and `JIKIO_DEMO_MODE=true`. A PostgreSQL demo may run on loopback for testing. Hosted checkout remains disabled until verified live payments are integrated.
+The memory demo remains available with `DATABASE_URL` and `DIRECT_URL` unset and `JIKIO_DEMO_MODE=true`. Demo mode rejects PostgreSQL configuration, including loopback databases. Run PostgreSQL persistence checks separately against a disposable local database in development mode. Hosted checkout remains disabled until verified live payments are integrated.
 
 ## Verify changes
 
