@@ -108,6 +108,40 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         password: process.env.JIKIO_DEMO_ADMIN_PASSWORD, mfaSecret: process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET ?? null },
     ];
 
+    if (process.env.IKIO_MODE === "demo" && process.env.IKIO_EXPANDED_DEMO === "true") {
+      const password = process.env.JIKIO_DEMO_SELLER_PASSWORD;
+      if (!password) throw new Error("Expanded demo requires a temporary seller password.");
+      const passwordHash = bcrypt.hashSync(password, 12);
+      const now = new Date();
+      const merchants = [
+        { id: "user_jaipur_royal", email: "jaipur@demo.local" },
+        { id: "user_artisan_mithila", email: "mithila@demo.local" },
+        ...Array.from({ length: 22 }, (_, i) => ({
+          id: `user_demo_merchant_${i + 1}`,
+          email: i === 0 ? "icm@demo.local" : `merchant${i + 1}@demo.local`,
+        })),
+      ];
+      const customerPassword = process.env.JIKIO_DEMO_CUSTOMER_PASSWORD;
+      if (!customerPassword) throw new Error("Expanded demo requires a temporary customer password.");
+      const customerHash = bcrypt.hashSync(customerPassword, 12);
+      for (let n = 1; n <= 500; n++) {
+        const id = `user_demo_customer_${n}`;
+        if (this.users.has(id)) continue;
+        this.users.set(id, {
+          id, email: `customer${n}@demo.local`, phone: null,
+          passwordHash: customerHash, role: UserRole.CUSTOMER,
+          isActive: true, isMfaEnabled: false, mfaSecret: null, createdAt: now, updatedAt: now,
+        });
+      }
+      for (const merchant of merchants) {
+        if (this.users.has(merchant.id)) continue;
+        this.users.set(merchant.id, {
+          ...merchant, phone: null, passwordHash, role: UserRole.APPROVED_SELLER,
+          isActive: true, isMfaEnabled: false, mfaSecret: null, createdAt: now, updatedAt: now,
+        });
+      }
+    }
+
     for (const { id, email, role, password, mfaSecret } of accounts) {
       if (!password || this.users.has(id)) continue;
       if (role === UserRole.SUPER_ADMIN && !/^[a-f0-9]{40}$/i.test(mfaSecret ?? "")) {
@@ -404,6 +438,43 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       prod_madhubani_tussar_sari: { hsn: "5007", rate: 0.05, category: "Handpainted Tussar Silk Sari" },
       prod_madhubani_dupatta: { hsn: "6214", rate: 0.05, category: "Handpainted Silk Stole" },
     };
+
+    // Expanded synthetic catalogue is opt-in and only used by the isolated launcher.
+    if (process.env.IKIO_MODE === "demo" && process.env.IKIO_EXPANDED_DEMO === "true") {
+      const templates = [...curated];
+      const now = new Date();
+      const sellerIds = [sellerAId, sellerBId, sellerCId];
+      for (let n = 1; n <= 22; n++) {
+        const id = `seller_demo_${n}`;
+        sellerIds.push(id);
+        this.sellerProfiles.set(id, {
+          id, userId: `user_demo_merchant_${n}`,
+          storeName: n === 1 ? "ICM Madhubani" : `Demo Fashion Studio ${n}`,
+          storeSlug: n === 1 ? "icm-madhubani" : `demo-fashion-studio-${n}`,
+          businessGstin: null, businessPan: null, registeredAddress: "Synthetic demo storefront",
+          verificationStatus: VerificationStatus.APPROVED, verifiedAt: now,
+          verifiedByUserId: "system_admin", createdAt: now, updatedAt: now,
+        });
+      }
+      for (let n = curated.length; n < 1000; n++) {
+        const template = templates[n % templates.length];
+        const id = `prod_demo_${n}`;
+        curated.push({
+          product: {
+            ...template.product, id, sellerId: sellerIds[n % sellerIds.length],
+            title: `${template.product.title} — Demo Edition ${n}`,
+            slug: `demo-edition-${n}`,
+            description: "Synthetic demonstration listing. Sample imagery and specifications only.",
+            brandClaim: "IKIO Demo Collection", createdAt: now, updatedAt: now,
+          },
+          variants: template.variants.map((v, i) => ({
+            ...v, sku: `DEMO-${n}-${i}`, availableStock: 1 + ((n + i) % 20), reservedStock: 0,
+          })),
+        });
+        const tax = hsnTaxMap[template.product.id];
+        if (tax) hsnTaxMap[id] = tax;
+      }
+    }
 
     for (const item of curated) {
       const taxInfo = hsnTaxMap[item.product.id] || { hsn: "5007", rate: 0.05, category: "Handloom Heritage Apparel" };
