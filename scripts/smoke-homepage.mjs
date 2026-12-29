@@ -40,6 +40,32 @@ try{
   await page.click('#market-menu summary');assert(await page.$eval('#market-menu',e=>e.open));
   await page.keyboard.press('Escape');assert(await page.$eval('#market-menu',e=>!e.open));
   assert(await page.$eval('#market-menu summary',e=>document.activeElement===e));
+  // Search regression: compare actual product routes, not just result counts.
+  const search=async(term)=>{
+    await page.goto(base+'?page=search&query='+encodeURIComponent(term),{waitUntil:'domcontentloaded'});
+    return page.$eval('#grid a.piece',as=>as.map(a=>a.getAttribute('href')).sort());
+  };
+  const sarees=await search('saree');
+  assert(sarees.length>0,'English saree search empty');
+  assert.deepEqual(await search('साड़ी'),sarees,'Hindi saree alias mismatch');
+  assert.deepEqual(await search('saaree'),sarees,'fuzzy saree mismatch');
+  const blue=await search('blue');
+  assert(blue.length>0,'blue search empty');
+  assert.deepEqual(await search('नीला'),blue,'Hindi blue alias mismatch');
+  await page.goto(base+'?page=shop&query=kurta&fabric=Cotton&budget=5000',{waitUntil:'domcontentloaded'});
+  assert.equal(await page.$eval('#fabric',e=>e.value),'Cotton');
+  assert.equal(await page.$eval('#budget',e=>e.value),'5000');
+  const scoped=await page.$eval('#grid a.piece',as=>as.map(a=>a.textContent));
+  assert(scoped.length>0&&scoped.every(t=>/kurta/i.test(t)),'combined search scope mismatch');
+  await page.goto(base+'?page=search',{waitUntil:'domcontentloaded'});
+  await page.click('#query');await page.type('#query','saree');
+  await page.waitForSelector('#ik-suggestions [role=option]',{visible:true});
+  await page.keyboard.press('ArrowDown');
+  assert(await page.$eval('#query',e=>!!e.getAttribute('aria-activedescendant')));
+  await page.keyboard.press('Escape');
+  assert(await page.$eval('#ik-suggestions',e=>e.hidden));
+  await search('zzzzzzzzzzzzzzzz');
+  assert.equal(await page.$eval('#grid a.piece',as=>as.length),0,'unmatched query returned products');
   assert.deepEqual(errors,[]);
   console.log('Homepage smoke checks passed');
 }finally{try{await browser?.close();}finally{await new Promise(r=>server.close(r));}}
