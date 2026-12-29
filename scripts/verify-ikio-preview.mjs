@@ -105,6 +105,18 @@ export async function verifyPreview(browser) {
     await activate('[data-next="1009"]');
     await page.goto(base+'seller/inventory');
     assert.equal(await page.$eval('[data-id="7"] input',el=>el.value),'2');
+    await page.goto(base+'seller/catalogue');
+    await activate('.create summary');
+    await page.type('#style-name','Demo weave');
+    await page.type('#style-price','2400');
+    await Promise.all([page.waitForNavigation(),activate('#create-piece')]);
+    assert.equal(await page.$eval('#page-title',e=>e.textContent),'Demo weave');
+    await activate('#add');
+    await activate('a[href="?page=checkout"]');
+    await activate('#simulate');
+    await activate('[data-cancel="1010"]');
+    await page.goto(base+'seller/inventory');
+    assert.equal(await page.$eval('[data-id="19"] input',el=>el.value),'1');
     console.log('ICM seller stock, sale, checkout, dispatch and return verified');
     assert.deepEqual(errors,[]);
     console.log('IKIO preview verified on five widths with local bag, saved looks and filters.');

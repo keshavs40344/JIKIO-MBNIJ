@@ -15,6 +15,8 @@ const icmRows=[
  ['Sindoor printed saree','Sarees',4490,'Vermilion · Printed silk',['Free size'],[5],[0,1],16],
  ['Gulabi dupatta','Accessories',990,'Peach · Chiffon',['One size'],[10],[1,2],8]
 ];
+const baseCount=icmRows.length;
+const validTitle=t=>typeof t==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9 -]{2,44}$/.test(t);
 const icmIds=icmRows.map((_,i)=>7+i);
 const icm={name:'ICM Madhubani',ids:icmIds,line:'Ishani Collection Mithila'};
 const isICM=p=>icmIds.includes(p.id);
@@ -32,11 +34,21 @@ function readICM(){
   try{
     const v=JSON.parse(localStorage.getItem(icmKey));
     const valid=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
+    if(!v||!Array.isArray(v.items)||v.items.length<baseCount||v.items.length>baseCount+30)return seedICM();
+    const rows=icmRows.slice();
+    for(const a of v.items.slice(baseCount)){
+      if(!validTitle(a.name)||!valid(a.template,baseCount-1))return seedICM();
+      rows.push([a.name,...icmRows[a.template].slice(1)]);
+    }
     if(v&&typeof v.sale==='boolean'&&[1,2,3,5].includes(v.dispatch)&&[3,7,10,14].includes(v.returns)&&
-      Array.isArray(v.items)&&v.items.length===icmRows.length&&v.items.every((a,i)=>typeof a.active==='boolean'&&valid(a.price,999999)&&a.price>0&&
-      Array.isArray(a.stock)&&a.stock.length===icmRows[i][5].length&&a.stock.every(n=>valid(n,999999)))&&
-      Array.isArray(v.orders)&&v.orders.every(o=>valid(o.id,99999999)&&valid(o.stage,8)&&Array.isArray(o.lines)&&o.lines.length&&
-        o.lines.every(l=>icmIds.includes(l.id)&&valid(l.size,icmRows[l.id-7][4].length-1)&&valid(l.qty,9)&&l.qty>0&&valid(l.price,999999)&&l.price>0)))return v;
+      Array.isArray(v.items)&&v.items.length===rows.length&&v.items.every((a,i)=>typeof a.active==='boolean'&&valid(a.price,999999)&&a.price>0&&
+      Array.isArray(a.stock)&&a.stock.length===rows[i][5].length&&a.stock.every(n=>valid(n,999999)))&&
+      Array.isArray(v.orders)&&v.orders.length&&v.orders.every(o=>valid(o.id,99999999)&&valid(o.stage,8)&&Array.isArray(o.lines)&&o.lines.length&&
+        o.lines.every(l=>valid(l.id,rows.length+6)&&l.id>=7&&valid(l.size,rows[l.id-7][4].length-1)&&valid(l.qty,9)&&l.qty>0&&valid(l.price,999999)&&l.price>0))){
+      icmRows.push(...rows.slice(baseCount));
+      icmIds.push(...rows.slice(baseCount).map((_,i)=>7+baseCount+i));
+      return v;
+    }
   }catch{}
   return seedICM();
 }
@@ -86,6 +98,13 @@ function sellerPage(){
       <label><input type="checkbox" ${item(p).active?'checked':''}> Listed</label>`:
       p.sizes.map((s,i)=>`<label>${s} <input type="number" min="0" max="9999" value="${item(p).stock[i]}"></label>`).join('')}
     </div><button data-edit="${p.id}">Save</button></article>`).join('')}</div>`;
+  if(index===1&&list.length<baseCount+30)body=`<details class="create"><summary>＋ Create a listing</summary>
+   <p>Use a sample photo, material and size set. Add up to 30 pieces on this browser.</p>
+   <label>Style <select id="style-source">${icmRows.slice(0,baseCount).map((r,i)=>`<option value="${i}">${r[0]}</option>`).join('')}</select></label>
+   <label>Item name <input id="style-name" maxlength="45" placeholder="Mithila festive saree"></label>
+   <label>Price ₹ <input id="style-price" type="number" min="1" max="999999" required></label>
+   <label>Stock per size <input id="style-stock" type="number" min="0" max="9999" value="1" required></label>
+   <button id="create-piece">List in demo</button></details>`+body;
   if(index===3||index===4)body=`<label>Order status <select id="order-status"><option value="">All</option>${stages.map((s,i)=>`<option value="${i}">${s}</option>`).join('')}</select></label>
     <div class="tickets">${(index===4?returns:orders).map(o=>orderCard(o,'seller')).join('')||'No returns'}</div>`;
   if(index===5)body=`<h3>Provisional statement</h3><p>Delivered orders only. Simulated 10% marketplace fee, before taxes and shipping. No funds move.</p>
@@ -136,6 +155,18 @@ function practiceClick(e){
   const b=e.target.closest('button');
   if(!b)return;
   const d=b.dataset;
+  if(b.id==='create-piece'){
+    const name=$('style-name').value.trim(),template=+$('style-source').value;
+    if(!validTitle(name)||pieces.some(p=>slug(p.name)===slug(name))){
+      $('feedback').textContent='Use a unique name with 3–45 letters, spaces, digits or hyphens.';return;
+    }
+    if(!$('style-price').reportValidity()||!$('style-stock').reportValidity())return;
+    const stock=icmRows[template][4].map(()=>+$('style-stock').value);
+    practice.items.push({name,template,price:+$('style-price').value,stock,active:true});
+    persistICM();
+    location.assign('?page=product/icm-custom-'+practice.items.length);
+    return;
+  }
   if(b.id==='simulate'){
     const {eligible,valid}=demoReview();
     if(!valid)return;

@@ -167,3 +167,7 @@ button,select,input,.piece{scroll-margin-block:110px 24px}
  .metrics a:hover{transform:translateY(-4px)}
  .ticket,.stock-row{animation:arrive .24s ease-out}
 }
+.create{background:#eee6db;padding:14px;margin-bottom:20px}
+.create summary{font-weight:600}
+.create select{max-width:100%;min-width:0}
+.stock-row h3,.info,.line,.ticket,#page-title{overflow-wrap:anywhere}

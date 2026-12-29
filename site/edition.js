@@ -9,7 +9,7 @@ const pieces = [
   ['Painted silk stole','Accessories',5800,'campaign-accessories.jpg','Ochre · Pure silk',['Free size']]
 ].map(([name,category,price,img,detail,sizes],id)=>({name,category,price,img,detail,sizes,id}));
 icmRows.forEach(([name,category,price,detail,sizes],i)=>{
-  pieces.push({name,category,price,detail,sizes,id:i+7,img:'icm-'+i+'.webp'});
+  pieces.push({name,category,price,detail,sizes,id:i+7,img:'icm-'+(practice.items[i].template??i)+'.webp'});
 });
 applyICM();
 const covers = [
@@ -70,7 +70,7 @@ const stores=[icm,
 ];
 const categories=['All',...new Set(pieces.map(p=>p.category))];
 const categoryPath=name=>name==='All'?'shop':'category/'+slug(name);
-const productPath=p=>'product/'+slug(p.name);
+const productPath=p=>'product/'+(p.id>=7+baseCount?'icm-custom-'+(p.id-6):slug(p.name));
 const storePath=store=>'store/'+slug(store.name);
 const storeFor=p=>stores.find(store=>store.ids.includes(p.id));
 const routeLink=(path,title)=>`<a href="?page=${path}">${title}</a>`;
@@ -199,6 +199,7 @@ function renderProduct(p){
       opt.textContent+=qty?' · '+qty+' left':' · Sold out';
       opt.disabled=!qty;
     }
+    size.onchange=()=>$('add').textContent='Add to preview bag';
     size.selectedIndex=p.sizes.findIndex((_,i)=>available(p,i)>0);
     $('add').disabled=size.selectedIndex<0;
     if($('add').disabled)$('add').textContent='Unavailable';
@@ -211,7 +212,9 @@ function renderProduct(p){
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
-    if((bag.get(code)||0)>=available(p,+$('size').value))return;
+    if((bag.get(code)||0)>=Math.min(9,available(p,+$('size').value))){
+      $('add').textContent='Limit reached · See bag';return;
+    }
     bag.set(code,Math.min(9,(bag.get(code)||0)+1));save();go('cart');
   };
 }
@@ -293,7 +296,7 @@ $('density').onclick=()=>{
 $('reset').onclick=()=>go(shop?storePath(shop):'shop');
 $('clear-local').onclick=()=>{
   if(!confirm('Reset all demo orders, stock, prices, saved pieces, bag and history here?'))return;
-  saved.clear(); bag.clear(); recentIds=[];practice=seedICM();persistICM();applyICM();
+  saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
   try{ localStorage.removeItem(key) }catch{}
   renderRecent();badges();renderRoute();
 };
@@ -376,7 +379,7 @@ function renderRoute(){
   else if(route==='wishlist')showSaved();
   else if(route==='cart')showBag();
   else if(route==='stores')page('The stores',`<p>Four sample stores from the IKIO lookbook.</p>
-    <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.length} pieces</a>`).join('')}</div>`);
+    <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.filter(id=>!isICM(pieces[id])||item(pieces[id]).active).length} pieces</a>`).join('')}</div>`);
   else if(route==='account')page('My space','<p>Guest preview · Saved pieces and bag stay in this browser.</p>'+
     ['wishlist','cart','orders','returns','seller'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns','Seller workspace'][i]+' ↗')).join(''));
   else if(route==='orders'||route==='returns')buyerOrders();
