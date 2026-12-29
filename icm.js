@@ -60,6 +60,10 @@ const available=(p,i)=>isICM(p)?(item(p).active?item(p).stock[i]:0):9;
 const totalStock=p=>item(p).stock.reduce((a,b)=>a+b,0);
 const amount=o=>o.lines.reduce((a,l)=>a+l.qty*l.price,0);
 const icmRoute='store/icm-madhubani';
+function nextDemoOrderId(){
+  const max=practice.orders.reduce((n,o)=>Math.max(n,o.id),0);
+  return practice.orders.length<5000&&max<99999999?max+1:null;
+}
 function persistICM(){
   try{localStorage.setItem(icmKey,JSON.stringify(practice))}catch{alert('Storage unavailable. Changes last until reload.')}
 }
@@ -176,12 +180,14 @@ function practiceClick(e){
     if(route!=='checkout'||b.disabled||!b.isConnected)return;
     const {eligible,valid}=demoReview();
     if(!valid){renderRoute();return;}
+    const id=nextDemoOrderId();
+    if(id===null||eligible.length>200){alert('Demo order limit reached. Clear demo data before placing more orders.');return;}
     b.disabled=true;
     for(const l of eligible){
       item(pieces[l.id]).stock[l.size]-=l.qty;
       bag.delete(l.id+'-'+l.size);
     }
-    practice.orders.unshift({id:practice.orders[0].id+1,stage:0,lines:eligible});
+    practice.orders.unshift({id,stage:0,lines:eligible});
     persistICM();save();go('orders');return;
   }
   if(d.next||d.cancel){
