@@ -339,3 +339,10 @@ body { --edition-ink:#2f1922; --edition-border:#d9cdc1; --edition-paper:#faf7f2;
   .page-view .product-card:hover .product-card-img-wrap img { transform:none }
   .page-view .product-card-img-wrap img,.ik-progress::before,.ik-story-copy,.ik-hero-message { animation:none!important; transition:none!important }
 }
+#view-home .ik-refine label{max-width:100%;min-width:0}
+#view-home .ik-refine select{min-width:0;max-width:min(200px,58vw)}
+#ik-reset-options{color:var(--ik-wine);background:none;border:0;text-decoration:underline;text-underline-offset:4px;cursor:pointer;min-height:44px}
+@media(prefers-reduced-motion:no-preference){
+ #homepage-new-arrivals-grid > *{animation:ikSelection .24s ease-out}
+ @keyframes ikSelection{from{opacity:.35;transform:translateY(5px)}}
+}

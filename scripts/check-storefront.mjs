@@ -80,3 +80,19 @@ test('Seller inventory labels the low-stock boundary without writing stock',()=>
   ctx.renderSellerInventory([item('a',100,0),item('b',100,3),item('c',100,4)]);
   for(const key of ['empty','low','available']) assert.ok(body.innerHTML.includes('data-priority="'+key+'"'));
 });
+test('Discovery combines occasion, fabric and colour with stock and prices without dropping variants',()=>{
+  const {ctx}=setup(),a=item('a',100),b=item('b',500),c=item('c',50);
+  for(const row of [a,b,c]){
+    row.product.occasion='Wedding';
+    row.product.fabricMaterial='Silk';
+    row.variants[0].colorName='Gold';
+  }
+  c.product.fabricMaterial='Cotton';
+  a.variants.unshift({availableStock:1,colorName:'Blue',price:1});
+  const options={occasion:'Wedding',fabric:'Silk',colour:'Gold'};
+  assert.deepEqual(Array.from(ctx.homeMatches([a,b,c],options,true,'high')),[b,a]);
+  a.variants[1].availableStock=0;
+  assert.deepEqual(Array.from(ctx.homeMatches([a,b,c],options,true,'low')),[b]);
+  assert.equal(ctx.homeMatches([a,b,c],{...options,occasion:'Party'},false,'edit').length,0);
+  assert.equal(a.variants.length,2);
+});
