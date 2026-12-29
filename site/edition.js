@@ -8,6 +8,10 @@ const pieces = [
   ['Madhubani saree','Sarees',15200,'campaign-main-hero.jpg','Madder red · Tussar silk',['Free size']],
   ['Painted silk stole','Accessories',5800,'campaign-accessories.jpg','Ochre · Pure silk',['Free size']]
 ].map(([name,category,price,img,detail,sizes],id)=>({name,category,price,img,detail,sizes,id}));
+icmRows.forEach(([name,category,price,detail,sizes],i)=>{
+  pieces.push({name,category,price,detail,sizes,id:i+7,img:'icm-'+(practice.items[i].template??i)+'.webp'});
+});
+applyICM();
 const covers = [
   [0,'The silk','edit','Crimson silk, gold motifs and a border that catches the light.','#451726'],
   [3,'The bridal','edit','A ruby lehenga framed by the warm glow of a palace courtyard.','#5e271d'],
@@ -59,14 +63,14 @@ $('photo').addEventListener('touchend',e=>{
   start=null;
 },{passive:false});
 const slug=name=>name.toLowerCase().replaceAll(' ','-');
-const stores=[
+const stores=[icm,
   {name:'Tana Studio',ids:[0,5,6],line:'Silk drapes and painted accents'},
   {name:'Meher Atelier',ids:[1,3],line:'Occasionwear in ivory and ruby'},
   {name:'Dusk House',ids:[2,4],line:'Tailoring and finishing touches'}
 ];
-const categories=['All',...new Set(pieces.map(p=>p.category)),'Jewellery','Kids'];
+const categories=['All',...new Set(pieces.map(p=>p.category))];
 const categoryPath=name=>name==='All'?'shop':'category/'+slug(name);
-const productPath=p=>'product/'+slug(p.name);
+const productPath=p=>'product/'+(p.id>=7+baseCount?'icm-custom-'+(p.id-6):slug(p.name));
 const storePath=store=>'store/'+slug(store.name);
 const storeFor=p=>stores.find(store=>store.ids.includes(p.id));
 const routeLink=(path,title)=>`<a href="?page=${path}">${title}</a>`;
@@ -76,14 +80,14 @@ function detail(p){go(productPath(p))}
 $('explore').onclick=()=>browse(pieces[covers[slide][0]].category);
 $('story').onclick=()=>browse('Accessories');
 $('search').onclick=()=>go('search');
-$('departments').innerHTML=routeLink('shop','Shop all')+
+$('departments').innerHTML=routeLink(icmRoute,'ICM Madhubani')+routeLink('shop','Shop all')+
   categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('')+
   routeLink('stores','Stores')+routeLink('account','My space');
 $('tabs').innerHTML=categories.map(name=>routeLink(categoryPath(name),name)).join('');
 function matches(term,category,order,limit=0){
   const words=term.trim().toLowerCase().split(/\s+/);
-  return pieces.filter(p=>(!limit||p.price<=limit)&&(category==='All'||category===p.category)&&words.every(w=>
-    [p.name,p.detail,p.category,...p.occasion].join(' ').toLowerCase().includes(w)))
+  return pieces.filter(p=>(!isICM(p)||item(p).active)&&(!limit||p.price<=limit)&&(category==='All'||category===p.category)&&words.every(w=>
+    [p.name,p.detail,p.category,storeFor(p).name,...p.occasion].join(' ').toLowerCase().includes(w)))
     .sort((a,b)=>order*(a.price-b.price));
 }
 
@@ -93,9 +97,9 @@ const styling=[
   [0,1],[1,2],[0,2],[0],[0,1,2],[1,0],[1,2]
 ];
 pieces.forEach((p,i)=>{
-  p.occasion=styling[i].map(n=>events[n]);
+  p.occasion=(styling[i]||icmRows[i-7][6]).map(n=>events[n]);
   p.fabric=p.detail.split(' · ')[1];
-  p.colour=['Red','Ivory','Navy','Red','Gold','Red','Ochre'][i];
+  p.colour=['Red','Ivory','Navy','Red','Gold','Red','Ochre'][i]||p.detail.split(' · ')[0];
 });
 for(const key of facets){
   const values=[...new Set(pieces.flatMap(p=>p[key]))];
@@ -117,7 +121,7 @@ $('campaigns').onclick=e=>{
 function related(p){
   const score=q=>4*(q.category===p.category)+2*(q.fabric===p.fabric)+
     Number(q.colour===p.colour)+q.occasion.filter(x=>p.occasion.includes(x)).length;
-  return pieces.filter(q=>q!==p && score(q)>0).sort((a,b)=>score(b)-score(a)||
+  return pieces.filter(q=>q!==p && (!isICM(q)||item(q).active) && score(q)>0).sort((a,b)=>score(b)-score(a)||
     Math.abs(a.price-p.price)-Math.abs(b.price-p.price)).slice(0,3);
 }
 function compare(p){
@@ -149,7 +153,8 @@ function draw(){
   for(const tab of $('tabs').children)tab.setAttribute('aria-current',tab.textContent===category?'page':'false');
   $('count').textContent=filtered.length+(filtered.length===1?' piece':' pieces');
   $('grid').innerHTML=filtered.map(p=>`<article>
-  <a class="piece" href="?page=${productPath(p)}"><span><img src="${p.img}" loading="lazy" decoding="async" alt=""></span><h3>${p.name}</h3><small>${money(p.price)}</small></a>
+  <a class="piece" href="?page=${productPath(p)}"><span><img src="${p.img}" loading="lazy" decoding="async" alt=""></span><h3>${p.name}</h3><small>${money(p.price)}</small>
+  ${isICM(p)?`<small class="seller-label">ICM Madhubani · ${!totalStock(p)?'Sold out':practice.sale?'10% off':totalStock(p)+' in stock'}</small>`:''}</a>
   <button class="match" data-compare="${p.id}" aria-label="View similar pieces to ${p.name}">View similar ↗</button>
   <button class="heart" data-save="${p.id}" aria-pressed="${saved.has(p.id)}" aria-label="Save ${p.name}">${saved.has(p.id)?'♥':'♡'}</button></article>`).join('')||
   '<div style="grid-column:1/-1">No sample pieces here yet. <button data-reset>View all pieces ↗</button></div>';
@@ -183,9 +188,22 @@ function renderProduct(p){
   <strong>${money(p.price)}</strong><br><label>Size<select id="size">${p.sizes.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')}</select></label>
   <button class="primary" id="add">Add to preview bag</button><button id="keep">${saved.has(p.id)?'Remove from saved':'Save for later'}</button>
   <button class="match" data-compare="${p.id}">Compare similar pieces ↗</button>
-  <details><summary>Size & fit</summary><p>${fitNotes[p.id]}</p></details>
+  <details><summary>Size & fit</summary><p>${fitNotes[p.id]||'Sample sizes · '+p.sizes.join(' / ')}</p></details>
   <details><summary>About this preview</summary><p>Sample prices and sizes. The campaign images illustrate the collection. No orders or returns are processed here.</p></details>
-  <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]])}</div></div>`);
+  ${isICM(p)?`<p>Sample dispatch in ${practice.dispatch} day(s) · ${practice.returns}-day return window</p>`:''}
+  <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]??icmRows[p.id-7][7]])}</div></div>`);
+  if(isICM(p)){
+    const size=$('size');
+    for(const opt of size.options){
+      const qty=available(p,+opt.value);
+      opt.textContent+=qty?' · '+qty+' left':' · Sold out';
+      opt.disabled=!qty;
+    }
+    size.onchange=()=>$('add').textContent='Add to preview bag';
+    size.selectedIndex=p.sizes.findIndex((_,i)=>available(p,i)>0);
+    $('add').disabled=size.selectedIndex<0;
+    if($('add').disabled)$('add').textContent='Unavailable';
+  }
   $('zoom').onclick=()=>{
     const enlarged=$('zoom').classList.toggle('expanded');
     $('zoom').setAttribute('aria-pressed',String(enlarged));
@@ -194,6 +212,9 @@ function renderProduct(p){
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
+    if((bag.get(code)||0)>=Math.min(9,available(p,+$('size').value))){
+      $('add').textContent='Limit reached · See bag';return;
+    }
     bag.set(code,Math.min(9,(bag.get(code)||0)+1));save();go('cart');
   };
 }
@@ -209,12 +230,12 @@ function showBag(){
     const [id,i]=code.split('-'),p=pieces[id];total+=p.price*n;
     return `<div class="row"><img src="${p.img}" alt=""><div>${routeLink(productPath(p),p.name)} · ${p.sizes[i]}<p>${money(p.price*n)}</p>
       <button data-delta="-1" data-code="${code}" aria-label="Decrease quantity">−</button> ${n}
-      <button data-delta="1" data-code="${code}" aria-label="Increase quantity" ${n>=9?'disabled':''}>+</button></div>
+      <button data-delta="1" data-code="${code}" aria-label="Increase quantity" ${n>=Math.min(9,available(p,+i))?'disabled':''}>+</button></div>
       <button data-delta="0" data-code="${code}">Remove</button></div>`;
   }).join('');
   page('Preview bag',(rows?rows+'<p class="total">Sample total &nbsp; '+money(total)+'</p>':'<p>Your preview bag is empty.</p>')+
-    (rows?routeLink('checkout','Review bag ↗'):'')+
-    '<p>This preview cannot place orders or accept payments.</p><button class="primary" data-browse>Continue exploring</button>');
+    (rows?routeLink('checkout','Demo checkout ↗'):'')+
+    '<p>Only ICM pieces support simulated orders. No real payments.</p><button class="primary" data-browse>Continue exploring</button>');
 }
 $('saved').onclick=()=>go('wishlist');$('bag').onclick=()=>go('cart');
 $('body-copy').addEventListener('click',handleAction);
@@ -274,8 +295,8 @@ $('density').onclick=()=>{
 };
 $('reset').onclick=()=>go(shop?storePath(shop):'shop');
 $('clear-local').onclick=()=>{
-  if(!confirm('Clear saved items, the preview bag and viewing history on this device?'))return;
-  saved.clear(); bag.clear(); recentIds=[];
+  if(!confirm('Reset all demo orders, stock, prices, saved pieces, bag and history here?'))return;
+  saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
   try{ localStorage.removeItem(key) }catch{}
   renderRecent();badges();renderRoute();
 };
@@ -319,6 +340,10 @@ function renderRoute(){
   shop=stores.find(s=>storePath(s)===route);
   const piece=pieces.find(p=>productPath(p)===route);
   const department=categories.find(c=>categoryPath(c)===route);
+  $('spotlight').hidden=!(home||shop===icm);
+  $('spotlight').innerHTML=$('spotlight').hidden?'':icmBanner();
+  $('store-filter').hidden=shop!==icm;
+  if(shop===icm)$('store-filter').innerHTML=categories.map(c=>routeLink(icmRoute+'&dept='+slug(c),c)).join('');
   const listing=home||department||shop||route==='search';
   for(const id of ['cover','edits','outfit','journal'])$(id).hidden=!home;
   $('history').hidden=!home||!recentIds.length;
@@ -330,11 +355,12 @@ function renderRoute(){
   for(const link of $('departments').children)
     link.setAttribute('aria-current',link.getAttribute('href')==='?page='+route?'page':'false');
   if(listing){
-    category=department||'All';
+    category=department||(shop===icm&&categories.find(c=>slug(c)===params.get('dept')))||'All';
+    if(shop===icm)for(const a of $('store-filter').children)a.setAttribute('aria-current',a.textContent===category?'page':'false');
     $('tabs').hidden=!!shop;
-    const name=shop?shop.name:route==='search'?'Search':category==='All'?'Collection':category;
+    const name=shop===icm?(category==='All'?'The collection':category):shop?shop.name:route==='search'?'Search':category==='All'?'Collection':category;
     $('listing-title').textContent=name;
-    document.title=home?homeTitle:name+' — IKIO';
+    document.title=home?homeTitle:(shop===icm?'ICM Madhubani · ':'')+name+' — IKIO';
     $('collection').querySelector('.kicker').textContent=shop?'Sample store · '+shop.line:'01 / The selection';
     for(const key of controls){
       const field=$(key);
@@ -347,24 +373,19 @@ function renderRoute(){
       const active=$('tabs').querySelector('[aria-current=page]');
       if(active)$('tabs').scrollLeft=active.offsetLeft-$('tabs').offsetLeft;
     }
-  }else if(piece)renderProduct(piece);
+  }else if(piece&&isICM(piece)&&!item(piece).active)page('Listing paused',routeLink(icmRoute,'Back to ICM Madhubani'));
+  else if(piece)renderProduct(piece);
+  else if(sellerPage())return;
   else if(route==='wishlist')showSaved();
   else if(route==='cart')showBag();
-  else if(route==='stores')page('The stores',`<p>Three sample collections from the IKIO lookbook.</p>
-    <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.length} pieces</a>`).join('')}</div>`);
+  else if(route==='stores')page('The stores',`<p>Four sample stores from the IKIO lookbook.</p>
+    <div class="houses">${stores.map(s=>`<a href="?page=${storePath(s)}"><img src="${pieces[s.ids[0]].img}" alt=""><h3>${s.name} ↗</h3>${s.line} · ${s.ids.filter(id=>!isICM(pieces[id])||item(pieces[id]).active).length} pieces</a>`).join('')}</div>`);
   else if(route==='account')page('My space','<p>Guest preview · Saved pieces and bag stay in this browser.</p>'+
-    ['wishlist','cart','orders','returns'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns'][i]+' ↗')).join(''));
-  else if(route==='orders'||route==='returns')page(route==='orders'?'Orders':'Returns',
-    '<p>No transactions in this preview. Orders and returns are closed.</p>'+routeLink('account','My space ↗'));
-  else if(route==='checkout'){
-    let total=0;
-    const lines=[...bag].map(([key,n])=>{
-      const [id,size]=key.split('-'),p=pieces[id];
-      total+=p.price*n;
-      return `<div class="row"><img alt="" src="${p.img}">${p.name} · ${p.sizes[size]} × ${n}<strong>${money(p.price*n)}</strong></div>`;
-    });
-    page('Bag review',lines.join('')+`<p class="total">Sample total ${money(total)}</p><p>Checkout is closed. No personal or payment details are collected.</p>`+routeLink('cart','Edit bag ↗'));
-  }else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));
+    ['wishlist','cart','orders','returns','seller'].map((path,i)=>routeLink(path,['Saved pieces','Preview bag','Orders','Returns','Seller workspace'][i]+' ↗')).join(''));
+  else if(route==='orders'||route==='returns')buyerOrders();
+  else if(route==='checkout')page('Bag review',demoReview().html);
+  else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));
 }
 window.addEventListener('popstate',renderRoute);
+$('body-copy').addEventListener('click',practiceClick);
 choosePair(0);badges();renderRoute();

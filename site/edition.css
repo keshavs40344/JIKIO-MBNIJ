@@ -113,3 +113,61 @@ details p{margin-top:10px;font-size:14px}.also{margin:24px 0 12px;font-size:26px
 @media(max-width:760px){.product-layout,.houses{grid-template-columns:minmax(0,1fr)}.product-layout .detail{height:56svh}.info{padding:0 2px}.houses img{aspect-ratio:1.2}}
 @media(prefers-reduced-motion:no-preference){#body-copy>*{animation:arrive .3s ease-out}}
 button,select,input,.piece{scroll-margin-block:110px 24px}
+.notice a{text-decoration:underline;text-underline-offset:3px}
+#departments{justify-content:flex-start}
+.icm-banner{background:#163d34;color:#fff4d9;display:grid;grid-template-columns:1.55fr 1fr;align-items:stretch}
+.icm-banner>div{padding:clamp(30px,5vw,86px) var(--g);align-self:center}
+.icm-banner h2{margin-block:24px;font-size:clamp(44px,6vw,98px)}
+.icm-banner p+p{font-size:14px;color:#e3ddc9;margin-top:8px}
+.icm-banner img{height:100%;object-position:center 25%;min-height:320px;max-height:550px}
+.icm-banner a{display:inline-flex;align-items:center;margin:22px 18px 0 0;min-height:48px;border-bottom:1px solid}
+.icm-banner a:first-of-type{background:#fff0d5;color:#194137;padding:0 20px}
+.seller-label{display:block;color:#644038;font-size:12px!important;margin-top:6px}
+#store-filter,.workspace nav{display:flex;gap:22px;overflow:auto;white-space:nowrap;border-bottom:1px solid #d5c6b8}
+#store-filter a,.workspace nav a,.shop-head a,.work-columns a{padding:13px 0;display:block}
+#store-filter [aria-current=page],.workspace [aria-current=page]{border-bottom:3px solid #451726;font-weight:600}
+#body-copy:has(.workspace,.tickets){max-width:none}
+.workspace,.work-columns>div,.stock-row>div,.ticket{min-width:0}
+.shop-head,.line,.stock-row{display:flex;align-items:center;gap:14px}
+.shop-head{justify-content:space-between;flex-wrap:wrap}
+.shop-head a,.work-columns a,.stock-row h3 a{text-decoration:underline;text-underline-offset:4px}
+.workspace nav{margin-bottom:26px}
+.workspace h3{font-size:30px;margin-bottom:12px}
+.metrics,.work-columns,.tickets{display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr));margin:22px 0 38px}
+.metrics a{padding:22px;background:#eee6db;font-size:14px}
+.metrics a:first-child{color:#fff3dc;background:#194137}
+.metrics b{display:block;font:clamp(26px,3vw,50px) Georgia;letter-spacing:-.04em;margin-top:14px}
+.work-columns{grid-template-columns:1.25fr 1fr;gap:5vw}
+.tickets{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.ticket{background:#f2ece3;padding:18px;margin-block:8px}
+.ticket .shop-head{font-size:13px}
+.line{margin-block:14px}
+.line img,.stock-row img{width:72px;height:80px}
+.ticket strong{display:block;margin-bottom:8px}
+.workspace button,.ticket button{padding:8px 18px;background:#451726;color:white;font-size:14px;margin:6px 6px 6px 0}
+.workspace label{display:inline-flex;align-items:center;gap:8px;margin:8px 12px 8px 0;flex-wrap:wrap;max-width:100%}
+.workspace input{background:#fff;border:1px solid #bca998;padding:6px 8px;max-width:100%;min-width:0}
+.workspace input[type=number]{width:94px}
+.workspace input[type=checkbox]{width:20px;accent-color:#451726}
+.stock-row{border-top:1px solid #ddcfc4;padding-block:18px}
+.stock-row>div{flex:1}
+.stock-row h3{font-size:23px;margin:6px 0}
+#feedback{color:#194137}
+@media(max-width:850px){
+.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.metrics a{padding:14px}
+.work-columns,.icm-banner{grid-template-columns:1fr}
+.icm-banner img{order:-1;min-height:0;height:300px;object-position:50% 30%}
+.stock-row{display:grid;grid-template-columns:56px 1fr;align-items:start}
+.stock-row img{width:56px}
+.stock-row button{grid-column:2}
+}
+@media(prefers-reduced-motion:no-preference){
+ .metrics a{transition:transform .23s ease}
+ .metrics a:hover{transform:translateY(-4px)}
+ .ticket,.stock-row{animation:arrive .24s ease-out}
+}
+.create{background:#eee6db;padding:14px;margin-bottom:20px}
+.create summary{font-weight:600}
+.create select{max-width:100%;min-width:0}
+.stock-row h3,.info,.line,.ticket,#page-title{overflow-wrap:anywhere}

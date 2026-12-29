@@ -6,10 +6,10 @@
 <meta name="description" content="An interactive design preview of IKIO by ICM Madhubani. Sample pieces only.">
 <title>IKIO — The occasion edit • Design preview</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="ikio-icon-192.png">
-<link rel="stylesheet" href="edition.css"><script defer src="edition.js"></script>
+<link rel="stylesheet" href="edition.css"><script defer src="icm.js"></script><script defer src="edition.js"></script>
 </head>
 <body id="top">
-<div class="notice">Design preview &nbsp; · &nbsp; Sample pieces only &nbsp; · &nbsp; Orders are closed</div>
+<div class="notice">Demo · Orders are closed &nbsp; | &nbsp; <a href="?page=seller">ICM seller workspace ↗</a></div>
 <header>
 <nav aria-label="Main"><a href="?page=shop">Collection</a><a href="./#edits">Occasions</a><a href="?page=stores">Stores</a></nav>
 <a class="mark" href="./">IKIO<small>ICM MADHUBANI</small></a>
@@ -27,7 +27,7 @@
 <div class="controls"><button id="prev" aria-label="Previous look">←</button><span id="progress">01 &nbsp; / &nbsp; 03</span><button id="next" aria-label="Next look">→</button></div></div>
 <button class="portrait" id="photo" aria-label="View featured piece"><img width="896" height="1200" src="sarees-896.webp" alt="Red and gold saree in an arched courtyard" fetchpriority="high"><span>View piece &nbsp; ↗</span></button>
 </section>
-<section id="edits" aria-label="Shop by occasion">
+<section id="spotlight" aria-label="Featured seller"></section><section id="edits" aria-label="Shop by occasion">
 <div class="kicker">Curated collections</div>
 <h2>Dress for the <i>occasion</i></h2>
 <div id="campaigns"></div>
@@ -37,9 +37,9 @@
 <div class="bar"><h2 id="listing-title" tabindex="-1">Collection</h2><select id="sort" aria-label="Sort pieces"><option value="0">Featured</option><option value="1">Price ↑</option><option value="-1">Price ↓</option></select></div>
 <div id="tabs" role="group" aria-label="Categories"></div>
 <div class="tools"><input id="query" type="search" placeholder="Search by piece, fabric or colour" aria-label="Search by piece, fabric or colour"><span id="count" role="status"></span></div>
-<div class="refine">
+<div id="store-filter" hidden></div><div class="refine">
 <label>Occasion <select id="occasion"></select></label>
-<label>Fabric <select id="fabric"></select></label>
+<label>Material <select id="fabric"></select></label>
 <label>Colour <select id="colour"></select></label><label>Budget <select id="budget"><option value="0">All prices</option><option value="5000">Up to ₹5,000</option><option value="10000">Up to ₹10,000</option><option value="20000">Up to ₹20,000</option></select></label>
 <button id="density" aria-pressed="false">Large photos</button><button id="reset">Clear filters</button></div>
 <div id="selected" aria-label="Applied filters"></div><div id="grid"></div>
@@ -53,6 +53,6 @@
 <section id="journal"><img src="campaign-craft-storytelling.jpg" alt="Artisan working with cloth beside a window" loading="lazy" width="900" height="560">
 <div><div class="kicker">03 &nbsp; / &nbsp; The journal</div><h2>A closer look<br><i>at the weave</i></h2><p>Follow the gold detail from the edge of a silk drape to a hand-painted stole. A single accent can tie a whole look together.</p><button id="story">See the accessories &nbsp; ↗</button></div></section>
 </main>
-<footer><div class="mark">IKIO</div><p>Interactive portfolio demo. No purchases, payments or account details are collected. Saved pieces and bag selections stay in this browser.</p><a href="?page=account">My space</a><a href="?page=stores">Stores</a><a href="./#journal">Journal</a><button id="clear-local">Clear demo data</button><a href="#top">Back to top ↑</a></footer>
+<footer><div class="mark">IKIO</div><p>Sample catalogue · Includes AI-generated product images. Seller changes and simulated orders stay in this browser. No purchases, payments or account details are collected. Saved pieces and bag selections stay in this browser.</p><a href="?page=account">My space</a><a href="?page=stores">Stores</a><a href="./#journal">Journal</a><button id="clear-local">Clear demo data</button><a href="#top">Back to top ↑</a></footer>
 <dialog aria-labelledby="heading"><div class="bar"><h2 id="heading" tabindex="-1">Piece</h2><button id="close" aria-label="Close">×</button></div><div id="content"></div></dialog>
 <noscript>Enable JavaScript to explore the sample collection.</noscript></body></html>

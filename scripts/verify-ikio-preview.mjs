@@ -32,7 +32,7 @@ export async function verifyPreview(browser) {
       await page.setViewport({width,height:880});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'preview overflow '+width);
     }
-    assert.equal(await page.$$eval('.piece',els=>els.length),7);
+    assert.equal(await page.$$eval('.piece',els=>els.length),19);
     await page.click('[data-event="0"]');
     await page.select('#colour','Red');
     await page.select('#fabric','Pure silk');
@@ -52,7 +52,7 @@ export async function verifyPreview(browser) {
     await page.click('#reset');
     assert.equal(await page.$eval('#colour',el=>el.value),'');
     await page.select('#budget','5000');
-    assert.equal(await page.$$eval('.piece',els=>els.length),1);
+    assert.equal(await page.$$eval('.piece',els=>els.length),11);
     await page.click('#reset');
     await page.click('#density');
     assert.equal(await page.$eval('#grid',el=>el.classList.contains('large')),true);
@@ -70,11 +70,11 @@ export async function verifyPreview(browser) {
     await page.click('[data-delta="0"]');
     assert.equal(await page.$eval('#bag span',e=>e.textContent),'0');
     const base=origin+'/JIKIO-MBNIJ/?page=';
-    for(const [path,count] of [['category/sarees',2],['category/men',1],['category/kids',0],['store/tana-studio',3],['store/meher-atelier',2],['store/dusk-house',2],['search&query=navy',1]]){
+    for(const [path,count] of [['category/sarees',4],['category/men',3],['category/kids',2],['store/icm-madhubani',12],['store/icm-madhubani&dept=kids',2],['store/tana-studio',3],['store/meher-atelier',2],['store/dusk-house',2],['search&query=navy',1]]){
       await page.goto(base+path);
       assert.equal(await page.$$eval('.piece',els=>els.length),count,path);
     }
-    for(const path of ['stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
+    for(const path of ['seller','seller/orders','seller/inventory','seller/catalogue','seller/returns','seller/settlements','seller/offers','seller/profile','stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
       await page.goto(base+path);
       assert.notEqual(await page.$eval('#page-title',e=>e.textContent),'Page unavailable');
       for(const width of [320,390,768,1024,1440]){
@@ -82,6 +82,42 @@ export async function verifyPreview(browser) {
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),path+' overflow '+width);
       }
     }
+    const activate=selector=>page.$eval(selector,el=>el.click());
+    await page.goto(base+'seller/inventory');
+    await page.$eval('[data-id="7"] input',input=>input.value='2');
+    await activate('[data-edit="7"]');
+    await page.goto(base+'seller/offers');
+    await activate('#sale');
+    await page.goto(base+'product/neer-emerald-saree');
+    assert.match(await page.$eval('.info strong',el=>el.textContent),/5,661/);
+    await activate('#add');
+    await activate('a[href="?page=checkout"]');
+    await activate('#simulate');
+    assert.match(page.url(),/page=orders/);
+    await page.goto(base+'seller/inventory');
+    assert.equal(await page.$eval('[data-id="7"] input',el=>el.value),'1');
+    await page.goto(base+'seller/orders');
+    for(let i=0;i<4;i++)await activate('[data-next="1009"]');
+    await page.goto(base+'orders');
+    await activate('[data-next="1009"]');
+    await page.goto(base+'seller/returns');
+    await activate('[data-next="1009"]');
+    await activate('[data-next="1009"]');
+    await page.goto(base+'seller/inventory');
+    assert.equal(await page.$eval('[data-id="7"] input',el=>el.value),'2');
+    await page.goto(base+'seller/catalogue');
+    await activate('.create summary');
+    await page.type('#style-name','Demo weave');
+    await page.type('#style-price','2400');
+    await Promise.all([page.waitForNavigation(),activate('#create-piece')]);
+    assert.equal(await page.$eval('#page-title',e=>e.textContent),'Demo weave');
+    await activate('#add');
+    await activate('a[href="?page=checkout"]');
+    await activate('#simulate');
+    await activate('[data-cancel="1010"]');
+    await page.goto(base+'seller/inventory');
+    assert.equal(await page.$eval('[data-id="19"] input',el=>el.value),'1');
+    console.log('ICM seller stock, sale, checkout, dispatch and return verified');
     assert.deepEqual(errors,[]);
     console.log('IKIO preview verified on five widths with local bag, saved looks and filters.');
   } finally {await page.close();server.close()}

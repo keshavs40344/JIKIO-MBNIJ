@@ -57,13 +57,14 @@ for name in files:
     p = site/name
     require(p.is_file() and not p.is_symlink(), "Unsafe preview entry " + name)
 html = read("site/index.html")
-js = read("site/edition.js")
+js = read("site/edition.js") + "\n" + read("site/icm.js")
 manifest = json.loads(read("site/manifest.webmanifest"))
 require(manifest["start_url"] == manifest["scope"] == "./", "Keep app paths relative")
 refs = set(re.findall(r'(?:src|href)="([^"#]+)"',html))
-refs -= {"./", "?page=shop", "?page=stores", "?page=account"}  # Same-document preview routes
+refs -= {"./", "?page=seller", "?page=shop", "?page=stores", "?page=account"}  # Same-document preview routes
 refs.update(icon["src"] for icon in manifest["icons"])
 refs.update(re.findall(r"'([\w.-]+\.(?:jpg|webp|png))'",js))
+refs.update(f"icm-{i}.webp" for i in range(12))
 require(refs <= files, "Unpublished reference " + str(refs-files))
 require('Orders are closed' in html and '<form' not in html and not re.search(r'fetch\s*\(|XMLHttpRequest|sendBeacon|/api/',js), "Review static-only deployment")
 require("prefers-reduced-motion" in read("site/edition.css"), "Missing motion fallback")
