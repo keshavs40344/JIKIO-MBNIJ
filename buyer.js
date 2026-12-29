@@ -59,7 +59,11 @@
       if(id===null){$('buy-status').textContent='Demo order limit reached. Clear demo data before placing more orders.';return;}
       item(p).stock[size]--;
       practice.orders.unshift({id,stage:0,lines:[line]});
-      persistICM();
+      if(!persistICM()){
+        practice.orders.shift();item(p).stock[size]++;
+        $('buy-confirm').disabled=false;
+        $('buy-status').textContent='Order not saved. Inventory restored. Try again.';return;
+      }
       go('orders');
     };
   }
