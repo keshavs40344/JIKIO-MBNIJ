@@ -380,6 +380,23 @@ function renderRoute(){
     }
     $('fabric-edit').hidden=!grid.children.length;
   }
+  $('signature-edit').hidden=!home;
+  $('studio-services').hidden=!home;
+  if(home){
+    const grid=$('signature-grid');grid.replaceChildren();
+    const selected=new Set();
+    for(const p of pieces){
+      if(selected.has(p.category)||(isICM(p)&&!item(p).active))continue;
+      selected.add(p.category);
+      const a=document.createElement('a');a.href='?page='+productPath(p);
+      const img=new Image();img.src=p.img;img.alt='';img.loading='lazy';img.decoding='async';
+      const title=document.createElement('strong');title.textContent=p.name;
+      const meta=document.createElement('small');meta.textContent=p.category+' · '+money(p.price);
+      a.append(img,title,meta);grid.append(a);
+      if(grid.children.length===8)break;
+    }
+    $('signature-edit').hidden=!grid.children.length;
+  }
   $('designer-edit').hidden=!home;
   if(home){
     const grid=$('designer-grid');grid.replaceChildren();
