@@ -310,3 +310,18 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
 #campaign-index button[aria-pressed=true]{border-bottom:2px solid #e8cda3;font-weight:700}
 @media(prefers-reduced-motion:no-preference){#campaign-index button{transition:border-color .2s,opacity .2s}#campaign-index button:hover{border-color:#fff}}
 @media(max-width:700px){#campaign-index{margin-top:12px;gap:16px}#cover .controls{margin-top:12px}}
+
+/* Editorial mega navigation */
+#market-menu{background:#f8f2e8;border-color:#cdbda9}
+#market-menu summary{font-size:12px;letter-spacing:.13em;text-transform:uppercase}
+#market-menu[open] summary{border-bottom:1px solid #cdbda9}
+.market-menu-grid{grid-template-columns:1fr 1fr .9fr 1.7fr;gap:clamp(16px,3vw,42px);padding-block:28px 36px}
+.market-menu-grid h2{font-size:clamp(22px,2vw,30px)}
+.market-menu-grid a{color:#451726}
+#menu-looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#menu-looks a{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;overflow:hidden;border:0}
+#menu-looks img{aspect-ratio:3/4;object-fit:cover}
+#menu-looks span{font:17px/1.2 Georgia,serif;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){#market-menu[open] .market-menu-grid{animation:ikioEditorialEnter .3s ease both}#menu-looks img{transition:transform .4s ease}#menu-looks a:hover img{transform:scale(1.04)}}
+@media(max-width:1000px){.market-menu-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.menu-editorial{grid-column:1/-1}#menu-looks img{aspect-ratio:4/3}}
+@media(max-width:700px){.market-menu-grid{grid-template-columns:1fr 1fr}.market-menu-grid section:first-child{grid-column:1/-1}#menu-looks span{font-size:15px}}
