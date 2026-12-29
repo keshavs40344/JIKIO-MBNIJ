@@ -208,3 +208,30 @@ header nav:last-child{min-width:0;gap:clamp(8px,1.2vw,22px)}
  header #saved{grid-column:3}
  header #bag{grid-column:4}
 }
+/* Occasion edition */
+#cover .lead{overflow:hidden;isolation:isolate}
+.loom{position:absolute;z-index:-1;right:-38%;bottom:-21%;width:92%;height:auto;opacity:.19;stroke-width:.6;stroke:#f4cd8a;pointer-events:none}
+#studio-strip{padding:20px var(--g);background:#203e34;color:#fff6e6;display:flex;align-items:center;justify-content:space-between;gap:24px}
+#studio-strip>a{display:flex;align-items:center;gap:clamp(12px,2vw,32px)}
+#studio-strip b{font:clamp(28px,2.6vw,42px)/1.15 Georgia,serif;letter-spacing:-.04em}
+#studio-strip small{display:block;color:#e9dabc;font-size:13px}
+#studio-strip>a>span:last-child{font-size:24px}
+.studio-monogram{font:46px Georgia;color:#dfbb80}
+#studio-strip nav a{display:grid;place-items:center;border:1px solid #f3e6c888;border-radius:30px;min-height:44px;padding:0 1.6vw}
+#studio-strip nav a:is(:hover,:focus-visible){background:#f8ebcf;color:#203e34;text-decoration:none}
+#departments a[href="?page=studio"]{font-weight:650;color:#7c2d41}
+#departments{justify-content:safe center}
+#palette{margin:0 var(--g) 32px;border-block:1px solid #d9cabb;padding:18px 0;display:flex;gap:24px;align-items:center}
+#palette .kicker{flex:none}
+#palette nav{overflow-x:auto;flex:1;justify-content:space-between;gap:20px;font-size:12px;padding:5px;scrollbar-width:thin}
+#palette a{display:grid;justify-items:center;gap:7px}
+#palette span{width:34px;height:34px;border-radius:50%;background:linear-gradient(125deg,#ffffff38,transparent 38%,#0001 60%,#ffffff30),var(--tone);outline:1px solid #d7c5a8;outline-offset:2px}
+#body-copy .planning-entry{display:inline-block;color:#fff9ec;background:#203e34;padding:12px 18px;margin-bottom:16px}
+@media(max-width:850px){#studio-strip,#palette{display:grid;grid-template-columns:minmax(0,1fr);gap:15px}#studio-strip nav{justify-content:start;gap:8px}#studio-strip nav a{font-size:13px;flex:1}#studio-strip>a>span:last-child{margin-left:auto}.studio-monogram{font-size:30px}#studio-strip small{font-size:12px}}
+@media(prefers-reduced-motion:no-preference){
+.loom{animation:unfold 1.6s ease-out both}
+@keyframes unfold{from{transform:rotate(-24deg) scale(.9);opacity:0}}
+#palette span,.studio-monogram,#studio-strip nav a{transition:transform .4s,background-color .3s}
+#palette a:hover span{transform:scale(1.12)}
+#studio-strip>a:hover .studio-monogram{transform:rotate(45deg)}
+}

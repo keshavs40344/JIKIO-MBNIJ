@@ -42,6 +42,10 @@ export async function verifyPreview(browser) {
     await page.click('.duo button');
     await page.click('#zoom');
     assert.equal(await page.$eval('#zoom',el=>el.getAttribute('aria-pressed')),'true');
+    await page.click('#lens-in');
+    assert.equal(await page.$eval('#lens-level',el=>el.textContent),'150%');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!document.querySelector('#lens-viewer').open && document.activeElement.id==='zoom');
     assert.match(page.url(),/page=product\/katan-silk-saree/);
     await page.reload({waitUntil:'load'});
     assert.equal(await page.$eval('#page-title',e=>e.textContent),'Katan silk saree');
@@ -74,7 +78,7 @@ export async function verifyPreview(browser) {
       await page.goto(base+path);
       assert.equal(await page.$$eval('.piece',els=>els.length),count,path);
     }
-    for(const path of ['seller','seller/orders','seller/inventory','seller/catalogue','seller/returns','seller/settlements','seller/offers','seller/profile','stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
+    for(const path of ['studio','planning','seller','seller/orders','seller/inventory','seller/catalogue','seller/returns','seller/settlements','seller/offers','seller/profile','stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
       await page.goto(base+path);
       assert.notEqual(await page.$eval('#page-title',e=>e.textContent),'Page unavailable');
       for(const width of [320,390,768,1024,1440]){
@@ -83,6 +87,25 @@ export async function verifyPreview(browser) {
       }
     }
     const activate=selector=>page.$eval(selector,el=>el.click());
+    await page.goto(base+'planning');
+    const figures=()=>page.$$eval('#plan-summary strong',els=>els.map(e=>Number(e.textContent)));
+    assert.deepEqual(await figures(),[12,19,19,0]);
+    await page.select('#plan-limit','5');
+    assert.deepEqual(await figures(),[12,19,5,14]);
+    await page.type('#plan-search','ICM-110');
+    assert.equal(await page.$$eval('#plan-lines article',els=>els.length),1);
+    await page.goto(base+'studio&occasion=Evening&budget=4000');
+    assert.equal(await page.$$eval('#atelier-looks article',els=>els.length),1);
+    assert.match(await page.$eval('#atelier-looks',el=>el.textContent),/3,770/);
+    await page.select('#atelier-event','Wedding');
+    await activate('[data-clear-looks]');
+    assert.equal(await page.$$eval('#atelier-looks article',els=>els.length),6);
+    await activate('[data-look-save="0"]');
+    await page.reload();
+    assert.match(await page.$eval('[data-look-save="0"]',el=>el.textContent),/View saved/);
+    await page.goto(base+'home');
+    await activate('#palette a');
+    assert.equal(await page.$eval('#colour',el=>el.value),'Emerald');
     await page.goto(base+'seller/inventory');
     await page.$eval('[data-id="7"] input',input=>input.value='2');
     await activate('[data-edit="7"]');

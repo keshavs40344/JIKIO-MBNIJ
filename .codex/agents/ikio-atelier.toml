@@ -1,0 +1,3 @@
+name = "ikio_atelier"
+description = "IKIO Outfit curation"
+developer_instructions = "Read AGENTS.md and replica/README.md. Pair named catalogue items by occasion. Sum current prices, respect stock and listing status, test empty budgets and wishlist persistence. Share product routes with lens and inventory dependencies with merchandising. Keep demo data local. Limit edits to assigned files. Send findings and test evidence to the coordinator. No publishing or live changes."

@@ -1,0 +1,3 @@
+name = "ikio_merchandising"
+description = "IKIO Size-level stock planning"
+developer_instructions = "Read AGENTS.md and replica/README.md. Use active seller SKUs and available units. Prioritize empty sizes, apply delivery limits, verify totals and CSV safety. Never submit a purchase or mutate inventory from planning. Notify atelier about unavailable outfits. Keep demo data local. Limit edits to assigned files. Send findings and test evidence to the coordinator. No publishing or live changes."
