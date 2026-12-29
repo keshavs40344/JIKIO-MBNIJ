@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
+
+export async function verifyPreview(browser) {
+  execFileSync(process.execPath,['--test','scripts/check-storefront.mjs'],{stdio:'inherit'});
+  execFileSync('python3',['scripts/replica.py','--ci'],{stdio:'inherit'});
+  const types={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg',webp:'image/webp',png:'image/png',webmanifest:'application/manifest+json'};
+  const server=createServer((req,res)=>{
+    const name=req.url.split('?')[0].slice('/JIKIO-MBNIJ/'.length)||'index.html';
+    const mime=types[name.split('.').pop()];
+    if(req.url.startsWith('/JIKIO-MBNIJ/')&&/^[\w-]+\.[\w]+$/.test(name)&&mime){
+      try {
+        const bytes=readFileSync('site/'+name);
+        res.writeHead(200,{'Content-Type':mime}); res.end(bytes);return;
+      } catch {}
+    }
+    res.writeHead(404);res.end();
+  }).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const page=await browser.newPage();
+  const origin='http://127.0.0.1:'+server.address().port;
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  page.on('request',req=>{if(!req.url().startsWith(origin+'/JIKIO-MBNIJ/')||req.method()!=='GET')errors.push(req.url())});
+  try {
+    await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+    await page.goto(origin+'/JIKIO-MBNIJ/',{waitUntil:'load'});
+    for(const width of [320,390,768,1024,1440]){
+      await page.setViewport({width,height:880});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'preview overflow '+width);
+    }
+    assert.equal(await page.$$eval('.piece',els=>els.length),7);
+    await page.select('#budget','5000');
+    assert.equal(await page.$$eval('.piece',els=>els.length),1);
+    await page.click('#reset');
+    await page.click('#density');
+    assert.equal(await page.$eval('#grid',el=>el.classList.contains('large')),true);
+    await page.click('#pair-tabs button:nth-child(2)');
+    await page.click('#pair-list button');
+    await page.waitForSelector('dialog[open]');
+    await page.click('#keep');
+    await page.click('#add');
+    assert.match(await page.$eval('.total',el=>el.textContent),/14,500/);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]',{hidden:true});
+    await page.reload({waitUntil:'load'});
+    for(const sel of ['#saved span','#bag span']) assert.equal(await page.$eval(sel,e=>e.textContent),'1');
+    await page.click('#bag');
+    await page.click('[data-delta="0"]');
+    assert.equal(await page.$eval('#bag span',e=>e.textContent),'0');
+    assert.deepEqual(errors,[]);
+    console.log('IKIO preview verified on five widths with local bag, saved looks and filters.');
+  } finally {await page.close();server.close()}
+}
