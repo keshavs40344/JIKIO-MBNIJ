@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#401625"><meta name="robots" content="noindex">
+<meta name="description" content="An interactive design preview of IKIO by ICM Madhubani. Sample pieces only.">
+<title>IKIO — The occasion edit • Design preview</title>
+<link rel="stylesheet" href="edition.css"><script defer src="edition.js"></script>
+</head>
+<body id="top">
+<div class="notice">Design preview &nbsp; · &nbsp; Sample pieces only &nbsp; · &nbsp; Orders are closed</div>
+<header>
+<nav aria-label="Main"><a href="#collection">Collection</a><a href="#journal">The journal</a></nav>
+<a class="mark" href="#top">IKIO<small>ICM MADHUBANI</small></a>
+<nav aria-label="Personal"><button id="search" aria-label="Search the collection"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.4"/><path d="m16 16 6 6"/></svg></button>
+<button id="saved" aria-label="Saved pieces"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6 17 0 27 4 21 12Z"/></svg><span>0</span></button>
+<button id="bag" aria-label="Preview bag"><svg viewBox="0 0 24 24"><path d="M4 7h16l1 15H3zM8 10V6a4 4 0 0 1 8 0v4"/></svg><span>0</span></button></nav>
+</header>
+<main>
+<section id="cover" aria-label="Lookbook">
+<div class="lead"><div class="kicker">The occasion issue</div>
+<div id="copy" aria-live="polite"><h1>The silk<br><i>edit</i></h1><p>Crimson silk, gold motifs and a border that catches the light.</p></div>
+<button class="primary" id="explore">Explore sarees <span>↗</span></button>
+<div class="controls"><button id="prev" aria-label="Previous look">←</button><span id="progress">01 &nbsp; / &nbsp; 03</span><button id="next" aria-label="Next look">→</button></div></div>
+<button class="portrait" id="photo" aria-label="View featured piece"><img width="896" height="1200" src="sarees-896.webp" alt="Red and gold saree in an arched courtyard" fetchpriority="high"><span>View piece &nbsp; ↗</span></button>
+</section>
+<section id="collection">
+<div class="kicker">01 &nbsp; / &nbsp; The selection</div>
+<div class="bar"><h2>Collection</h2><select id="sort" aria-label="Sort pieces"><option value="0">Featured</option><option value="1">Price ↑</option><option value="-1">Price ↓</option></select></div>
+<div id="tabs" role="group" aria-label="Categories"></div>
+<div class="tools"><input id="query" type="search" placeholder="Search by piece, fabric or colour" aria-label="Search by piece, fabric or colour"><span id="count" role="status"></span></div>
+<div id="grid"></div>
+</section>
+<section id="journal"><img src="campaign-craft-storytelling.jpg" alt="Artisan working with cloth beside a window" loading="lazy" width="900" height="560">
+<div><div class="kicker">02 &nbsp; / &nbsp; The journal</div><h2>A closer look<br><i>at the weave</i></h2><p>Follow the gold detail from the edge of a silk drape to a hand-painted stole. A single accent can tie a whole look together.</p><button id="story">See the accessories &nbsp; ↗</button></div></section>
+</main>
+<footer><div class="mark">IKIO</div><p>Interactive portfolio demo. No purchases, payments or account details are collected. Saved pieces and bag selections stay in this browser.</p><a href="#top">Back to top ↑</a></footer>
+<dialog aria-labelledby="heading"><div class="bar"><h2 id="heading" tabindex="-1">Piece</h2><button id="close" aria-label="Close">×</button></div><div id="content"></div></dialog>
+<noscript>Enable JavaScript to explore the sample collection.</noscript></body></html>
