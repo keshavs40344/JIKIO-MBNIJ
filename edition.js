@@ -350,6 +350,18 @@ function renderRoute(){
     });
     $('quick-picks').innerHTML='<div class="kicker">Shop by department</div><nav aria-label="Category shortcuts">'+links.join('')+'</nav>';
   }
+  $('curated-edit').hidden=!home;
+  if(home){
+    const grid=$('curated-grid');grid.replaceChildren();
+    const active=pieces.filter(p=>!isICM(p)||item(p).active);
+    const edits=[['The silk selection','fabric','Silk'],['The wedding wardrobe','occasion','Wedding'],['Evening elegance','occasion','Evening']];
+    for(const [title,key,value] of edits){const items=active.filter(p=>[p[key]].flat().includes(value));if(!items.length)continue;
+      const a=document.createElement('a');a.href='?page=shop&'+key+'='+encodeURIComponent(value);
+      const img=new Image();img.src=items[0].img;img.alt='';img.loading='lazy';img.decoding='async';
+      const copy=document.createElement('span');const name=document.createElement('strong');name.textContent=title;const info=document.createElement('small');info.textContent=items.length+' sample pieces · Explore collection ↗';copy.append(name,info);a.append(img,copy);grid.append(a);
+    }
+    $('curated-edit').hidden=!grid.children.length;
+  }
   $('fabric-edit').hidden=!home;
   if(home){
     const grid=$('fabric-grid');grid.replaceChildren();
