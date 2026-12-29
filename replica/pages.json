@@ -26,5 +26,12 @@
   "icm-8.webp",
   "icm-9.webp",
   "icm-10.webp",
-  "icm-11.webp"
+  "icm-11.webp",
+  "operations.js",
+  "discovery.js",
+  "buyer.js",
+  "insights.js",
+  "cart.js",
+  "tracking.js",
+  "access.js"
 ]
