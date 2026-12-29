@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IKIO | Fashion and independent shops</title>
   <meta name="description" content="Browse sarees, occasionwear and accessories from independent shops on IKIO.">
-  <meta name="theme-color" content="#18231d">
+  <meta name="theme-color" content="#391724">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/assets/ikio-icon-180.png">
   <link rel="manifest" href="/ikio.webmanifest">
@@ -25,7 +25,7 @@
         <span>Fashion &amp; textiles</span>
       </div>
       <div class="utility-right">
-        <a href="/brands" class="utility-link">Artisan Guilds (<span class="guilds-live-count">3</span>)</a>
+        <a href="/brands" class="utility-link">Independent shops</a>
         <span class="utility-dot">•</span>
         <a href="/account/orders" class="utility-link">Track Order</a>
         <span class="utility-dot">•</span>
@@ -84,11 +84,11 @@
                   </ul>
                 </div>
                 <div class="megamenu-col megamenu-featured">
-                  <span class="megamenu-col-title">Featured Guild</span>
+                  <span class="megamenu-col-title">Shop by maker</span>
                   <div class="megamenu-guild-card">
-                    <span class="megamenu-guild-name">Banaras Heritage Silks</span>
-                    <span class="megamenu-guild-meta">Varanasi Pit-Looms • Pure Katan Weaves</span>
-                    <a href="/seller/seller_banaras_heritage" class="megamenu-guild-link">View Atelier Profile →</a>
+                    <span class="megamenu-guild-name">Independent shops</span>
+                    <span class="megamenu-guild-meta">Find a shop and explore its full collection.</span>
+                    <a href="/brands" class="megamenu-guild-link">Browse shops →</a>
                   </div>
                 </div>
                 <div class="megamenu-col megamenu-campaign">
@@ -128,11 +128,11 @@
                   </ul>
                 </div>
                 <div class="megamenu-col megamenu-featured">
-                  <span class="megamenu-col-title">Master Atelier</span>
+                  <span class="megamenu-col-title">Explore the edit</span>
                   <div class="megamenu-guild-card">
-                    <span class="megamenu-guild-name">Jaipur Royal Weaves</span>
-                    <span class="megamenu-guild-meta">Bespoke Tailoring • Wild Tussar</span>
-                    <a href="/seller/seller_jaipur_royal" class="megamenu-guild-link">View Atelier Profile →</a>
+                    <span class="megamenu-guild-name">Men’s occasionwear</span>
+                    <span class="megamenu-guild-meta">Discover tailored pieces for your next event.</span>
+                    <a href="/category/cat_men" class="megamenu-guild-link">Explore menswear →</a>
                   </div>
                 </div>
                 <div class="megamenu-col megamenu-campaign">
@@ -395,16 +395,16 @@
   </aside>
 
   <!-- Global Toast Feedback -->
-  <div id="atelier-toast" class="atelier-toast" style="display: none;"></div>
+  <div id="atelier-toast" role="status" aria-live="polite" aria-atomic="true" class="atelier-toast" style="display: none;"></div>
 
   <!-- ========================================================================
        PAGE VIEW 1: HOMEPAGE (/)
        ======================================================================== -->
   <main id="view-home" class="page-view active">
 
-    <section class="lookbook ik-hero" aria-labelledby="look-title">
+    <section class="lookbook ik-hero" data-edit="sarees" aria-labelledby="look-title">
       <div class="look-copy ik-hero-copy">
-        <small>IKIO / THE LOOKBOOK</small>
+        <small><span class="ik-rule" aria-hidden="true"></span> IKIO / THE LOOKBOOK</small>
         <div class="ik-hero-message" id="look-copy-content" aria-live="polite" aria-atomic="true">
           <h1 id="look-title">The saree edit</h1>
           <p id="look-description">Tussar textures, rich Katan silk and the drapes you’ll wear again.</p>
@@ -427,7 +427,10 @@
         </div>
       </div>
       <figure class="ik-hero-frame">
+        <a class="ik-cover" href="/category/cat_ethnic" aria-label="Shop sarees">
         <img id="look-photo" src="/assets/lookbook/sarees-640.webp" srcset="/assets/lookbook/sarees-640.webp 640w, /assets/lookbook/sarees-896.webp 896w" sizes="(max-width:700px) 100vw, (max-width:1440px) 56vw, 815px" alt="Saree collection campaign" width="896" height="1200" fetchpriority="high">
+        </a>
+        <div class="ik-progress" aria-hidden="true"></div>
         <figcaption id="ik-look-caption">01 / SAREES</figcaption>
       </figure>
     </section>
@@ -439,7 +442,7 @@
     </nav>
     <section class="category-discovery" id="category-discovery" aria-labelledby="category-discovery-title">
       <header class="category-discovery-head">
-        <div><small>IKIO / DIRECTORY</small><h2 id="category-discovery-title">Shop by category</h2></div>
+        <div><small>01 / DIRECTORY</small><h2 id="category-discovery-title">Shop by category</h2></div>
         <a href="/shop">Browse all products <span aria-hidden="true">↗</span></a>
       </header>
       <div class="category-discovery-grid" id="category-discovery-grid" aria-busy="true">
@@ -448,13 +451,13 @@
     </section>
     <section class="ik-editorial" id="ik-style-edits" aria-labelledby="ik-style-title">
       <header class="ik-home-heading">
-        <div><p class="ik-section-kicker">02 / THE STYLE EDITS</p><h2 id="ik-style-title">What are you dressing for?</h2></div>
-        <p>Start with the occasion, then find a piece that feels like you.</p>
+        <div><p class="ik-section-kicker">02 / THE STYLE EDITS</p><h2 id="ik-style-title">Dress for the occasion</h2></div>
+        <p>Three edits, from the first invitation to the wedding day.</p>
       </header>
       <div class="ik-editorial-grid">
         <a class="ik-story-card ik-story-lead" href="/category/cat_wedding">
           <img src="/assets/lookbook/bridal-640.webp" srcset="/assets/lookbook/bridal-640.webp 640w, /assets/lookbook/bridal-896.webp 896w" sizes="(max-width: 760px) 100vw, 55vw" width="896" height="1200" loading="lazy" decoding="async" alt="">
-          <div class="ik-story-copy"><span class="ik-section-kicker">01 / THE WEDDING EDIT</span><h3>Wedding dressing</h3><span>Shop bridal <b aria-hidden="true">↗</b></span></div>
+          <div class="ik-story-copy"><span class="ik-section-kicker">01 / THE WEDDING EDIT</span><h3>The wedding edit</h3><span>Shop bridal <b aria-hidden="true">↗</b></span></div>
         </a>
         <a class="ik-story-card" href="/category/cat_ethnic">
           <img src="/assets/lookbook/sarees-640.webp" width="640" height="857" loading="lazy" decoding="async" alt="">
@@ -480,6 +483,11 @@
         <button class="mp-tab active" onclick="filterHomepageCatalog('all', this)">All Collections</button>
       </div>
 
+      <div class="ik-refine">
+        <label><input type="checkbox" id="ik-in-stock"> In stock only</label>
+        <label>Sort by <select id="ik-order"><option value="edit">Featured</option><option value="low">Price, low to high</option><option value="high">Price, high to low</option></select></label>
+        <span id="ik-result-note" role="status"></span>
+      </div>
       <!-- Live Product Grid with Real Multi-Seller Cards -->
       <div class="product-cards-grid product-grid" id="homepage-new-arrivals-grid">
         <!-- Rendered dynamically via JS from /api/v1/products -->
@@ -493,9 +501,9 @@
         <div>
           <span class="section-badge"></span>
           <h2 class="section-title">Recently viewed</h2>
-          <p class="section-subtitle">Creations you explored during your current browsing session.</p>
+          <p class="section-subtitle">Return to pieces you’ve already seen.</p>
         </div>
-        <button type="button" class="btn-link-gold desktop-only" onclick="clearRecentlyViewed()" style="background: none; border: none; cursor: pointer;">Clear History</button>
+        <button type="button" class="btn-link-gold" onclick="clearRecentlyViewed()" style="background: none; border: none; cursor: pointer;">Clear History</button>
       </div>
       <div class="product-cards-grid product-grid" id="recently-viewed-grid"></div>
     </section>

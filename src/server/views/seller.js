@@ -76,7 +76,9 @@ async function submitSellerApplication(event) {
 
 
 
+let sellerOrdersVersion = 0;
 async function loadSellerOrders() {
+  const version = ++sellerOrdersVersion, token = state.sellerToken;
   const tbody = document.getElementById('seller-orders-table-body');
   if (!tbody || !state.sellerToken) return;
   try {
@@ -85,6 +87,7 @@ async function loadSellerOrders() {
     });
     const json = await res.json();
     if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load orders.');
+    if (version !== sellerOrdersVersion || token !== state.sellerToken) return;
     tbody.innerHTML = json.data.map(order => {
       const label = orderStatusLabel(order.status);
       const next = { PLACED: ['PROCESSING', 'Start processing'], PROCESSING: ['DISPATCHED', 'Mark dispatched'],
@@ -93,13 +96,16 @@ async function loadSellerOrders() {
         ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
         <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
       </form>` : '—';
-      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
+      return `<tr data-priority="${order.paymentStatus !== 'PAID' ? 'payment' : next ? 'action' : 'other'}"><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
         <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
         <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
         ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
         <td>${formatPrice(order.netSellerAmount)}</td><td>${form}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="text-center">No orders assigned.</td></tr>';
+    mountWorklist(tbody, 'Search orders', {action:'Ready for action', payment:'Payment not confirmed', other:'Other paid orders'});
   } catch (error) {
+    if (version !== sellerOrdersVersion || token !== state.sellerToken) return;
+    document.getElementById(tbody.id + '-filters')?.remove();
     tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
   }
 }
@@ -264,6 +270,7 @@ function renderSellerInventory(products) {
   });
 
   if (allVariants.length === 0) {
+    document.getElementById(tbody.id + '-filters')?.remove();
     tbody.innerHTML = '<tr><td colspan="7" class="text-center">No inventory variants found.</td></tr>';
     return;
   }
@@ -271,19 +278,19 @@ function renderSellerInventory(products) {
   tbody.innerHTML = allVariants
     .map(
       (v) => `
-    <tr>
-      <td><code>${escapeHtml(v.sku)}</code></td>
+    <tr data-priority="${v.availableStock <= 0 ? 'empty' : v.availableStock <= 3 ? 'low' : 'available'}">
+      <td><strong>${escapeHtml(v.productTitle)}</strong><br><code>${escapeHtml(v.sku)}</code></td>
       <td>${escapeHtml(v.colorName)}</td>
       <td><strong>${escapeHtml(v.sizeName)}</strong></td>
       <td>₹${v.price.toLocaleString('en-IN')}</td>
       <td>
         <span class="${v.availableStock > 0 ? 'text-success' : 'text-danger'}" style="font-weight: 600;">
-          ${v.availableStock} units
+          ${v.availableStock} units${v.availableStock <= 0 ? " · Sold out" : v.availableStock <= 3 ? " · Low stock" : ""}
         </span>
       </td>
       <td>${v.reservedStock || 0}</td>
       <td>
-        <button class="btn btn-outline-dark btn-sm" onclick="promptUpdateStock('${v.id}', ${v.availableStock})">
+        <button class="btn btn-outline-dark btn-sm" data-variant="${escapeHtml(v.id)}" onclick="promptUpdateStock(this.dataset.variant, ${Number(v.availableStock)})">
           Update Stock
         </button>
       </td>
@@ -291,6 +298,7 @@ function renderSellerInventory(products) {
   `
     )
     .join('');
+  mountWorklist(tbody, 'Search product or SKU', {empty:'Sold out', low:'Low stock (1–3)', available:'4+ units'});
 }
 
 function openAddProductModal() {
