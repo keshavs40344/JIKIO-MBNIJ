@@ -305,6 +305,44 @@ try {
   const peer = connect().repo;
   try {
     await peer.initialize();
+
+    // Two independent repositories must preserve the final active channel.
+    // The workflow's existing localhost-only fixture guard applies here.
+    const bothChannels = { marketplaceListed: true, storeListed: true };
+    const marketChannel = { marketplaceListed: true, storeListed: false };
+    const shopChannel = { marketplaceListed: false, storeListed: true };
+    const channelFlags = () => peer.prisma.product.findUniqueOrThrow({
+      where: { id: listing.id },
+      select: { marketplaceListed: true, storeListed: true },
+    });
+
+    // Force the stale-read ordering: the peer observed a shop-enabled listing
+    // before another client removed that channel.
+    assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, true), bothChannels);
+    assert.deepEqual(await channelFlags(), bothChannels);
+    assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, false), marketChannel);
+    assert.equal(await peer.updateProductChannels(listing.id, storeSellerId, false), null);
+    assert.deepEqual(await channelFlags(), marketChannel);
+    assert.deepEqual(await peer.updateProductChannels(listing.id, storeSellerId, true), marketChannel);
+    assert.equal(await peer.updateProductChannels(listing.id, secondId, true, true), null);
+    assert.deepEqual(await channelFlags(), marketChannel);
+
+    // Exercise concurrent writes from both connections. Either ordering is
+    // valid, but disabling the last active channel is never valid.
+    for (let round = 0; round < 3; round++) {
+      assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, true), bothChannels);
+      const [explicit, legacy] = await Promise.all([
+        repo.updateProductChannels(listing.id, storeSellerId, true, false),
+        peer.updateProductChannels(listing.id, storeSellerId, false),
+      ]);
+      assert.deepEqual(explicit, marketChannel);
+      if (legacy !== null) assert.deepEqual(legacy, shopChannel);
+      assert.deepEqual(await channelFlags(), marketChannel);
+    }
+    assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, true), bothChannels);
+    assert.deepEqual(await channelFlags(), bothChannels);
+    console.log("Two-client PostgreSQL channel edits preserved seller ownership and the final active channel.");
+
     const buyers = await Promise.all(ordersForTrending.map(async (_, index) => {
       const buyer = await repo.findUserByEmail(`trend-${index}-${id}@example.test`);
       assert.ok(buyer);

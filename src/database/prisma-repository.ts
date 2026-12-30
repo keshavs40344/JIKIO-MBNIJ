@@ -1140,6 +1140,31 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     };
   }
 
+  public async updateProductChannels(
+    productId: string, sellerId: string, marketplaceListed: boolean, requestedStore?: boolean
+  ): Promise<{ marketplaceListed: boolean; storeListed: boolean } | null> {
+    if (!marketplaceListed && requestedStore === false) return null;
+    try {
+      // A marketplace-only legacy edit must not remove the final channel after a
+      // concurrent change. Put the precondition and seller scope in the UPDATE.
+      return await this.prisma.product.update({
+        where: {
+          id: productId, sellerId,
+          ...(!marketplaceListed && requestedStore === undefined ? { storeListed: true } : {}),
+        },
+        data: {
+          marketplaceListed,
+          ...(requestedStore === undefined ? {} : { storeListed: requestedStore }),
+          updatedAt: new Date(),
+        },
+        select: { marketplaceListed: true, storeListed: true },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === "P2025") return null;
+      throw error;
+    }
+  }
+
   public async updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,

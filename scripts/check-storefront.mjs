@@ -177,6 +177,116 @@ test('Seller orders classify sales origin independently of payment and fulfillme
   assert.equal((body.innerHTML.match(/Start processing/g)||[]).length,1);
 });
 
+function listingFixture() {
+  const fixture=overviewFixture();
+  const {ctx,nodes}=fixture;
+  ctx.mountWorklist=()=>{};
+  ctx.showToast=()=>{};
+  fixture.catalog=nodes['seller-catalog-table-body']={};
+  fixture.inventory=nodes['seller-inventory-table-body']={};
+  fixture.response=(storeOnly=false)=>{
+    const listing=item('s',100,2);
+    listing.product.marketplaceListed=!storeOnly;
+    return {ok:true,json:async()=>({success:true,data:[listing]})};
+  };
+  return fixture;
+}
+
+test('Switching to inventory during a channel save cannot restore stale shared stock',async()=>{
+  const {ctx,inventory,catalog,response}=listingFixture();
+  let finishSave,finishOldRead,reads=0;
+  ctx.fetch=async(url,options)=>{
+    if(options.method==='PATCH') return new Promise(resolve=>{finishSave=resolve});
+    if(++reads===1) return new Promise(resolve=>{finishOldRead=resolve});
+    return response(true);
+  };
+  const select={dataset:{saved:'both',listingChannel:'s'},value:'store'};
+  const save=ctx.updateListingChannel(select);
+  const stale=ctx.loadSellerListings();
+  finishSave({ok:true});
+  await save;
+  finishOldRead(response());
+  await stale;
+  assert.match(inventory.innerHTML,/data-channel="store"/);
+  assert.match(catalog.innerHTML,/data-saved="store"/);
+  assert.equal(select.disabled,false);
+});
+
+test('Late seller listing successes and errors cannot overwrite a new session',async()=>{
+  for(const fails of [false,true]){
+    const {ctx,state,inventory,catalog,response}=listingFixture();
+    ctx.fetch=async()=>{if(fails) throw new Error('old session');return response()};
+    const request=ctx.loadSellerListings();
+    state.sellerToken='second';
+    await request;
+    assert.equal(inventory.innerHTML,undefined);
+    assert.equal(catalog.innerHTML,undefined);
+  }
+});
+
+test('Rejected channel update restores the selection without reloading stock',async()=>{
+  const {ctx}=listingFixture();
+  let calls=0;
+  ctx.fetch=async()=>{calls++;return {ok:false}};
+  const select={dataset:{saved:'both',listingChannel:'s'},value:'store'};
+  await ctx.updateListingChannel(select);
+  assert.equal(calls,1);
+  assert.equal(select.value,'both');
+  assert.equal(select.disabled,false);
+});
+
+test('A remounted channel control cannot start another save for the same listing',async()=>{
+  const {ctx,catalog,response}=listingFixture();
+  let release;
+  const patches=[];
+  ctx.fetch=async(url,options)=>{
+    if(options.method!=='PATCH') return response();
+    patches.push(url);
+    if(url.includes('/s/channel')) return new Promise(resolve=>{release=resolve});
+    return {ok:true};
+  };
+  const first={dataset:{saved:'both',listingChannel:'s'},value:'store'};
+  const save=ctx.updateListingChannel(first);
+  await ctx.loadSellerListings();
+  assert.match(catalog.innerHTML,/data-listing-channel="s" data-saved="both" disabled/);
+  const remounted={dataset:{saved:'both',listingChannel:'s'},value:'marketplace'};
+  ctx.document.querySelectorAll=()=>[remounted];
+  await ctx.updateListingChannel(remounted);
+  assert.deepEqual(patches,['/api/v1/seller/products/s/channel']);
+  assert.equal(remounted.value,'store');
+  assert.equal(remounted.disabled,true);
+  await ctx.updateListingChannel({dataset:{saved:'both',listingChannel:'other'},value:'marketplace'});
+  assert.equal(patches.length,2);
+  release({ok:false});
+  await save;
+  assert.equal(remounted.disabled,false);
+  assert.equal(remounted.value,'both');
+  assert.equal(first.value,'both');
+  ctx.fetch=async(url,options)=>{
+    if(options.method==='PATCH') patches.push(url);
+    return {ok:true};
+  };
+  remounted.value='marketplace';
+  await ctx.updateListingChannel(remounted);
+  assert.equal(patches.length,3);
+  assert.equal(remounted.dataset.saved,'marketplace');
+});
+
+test('Conflicting channel update reloads the current listing before retry',async()=>{
+  const {ctx,inventory,catalog,response}=listingFixture();
+  let calls=0;
+  ctx.fetch=async(url,options)=>{
+    calls++;
+    return options.method==='PATCH'?{ok:false,status:409}:response(true);
+  };
+  const select={dataset:{saved:'both',listingChannel:'s'},value:'marketplace'};
+  await ctx.updateListingChannel(select);
+  assert.equal(calls,2);
+  assert.match(inventory.innerHTML,/data-channel="store"/);
+  assert.match(catalog.innerHTML,/data-saved="store"/);
+  assert.equal(select.disabled,false);
+});
+
 test('Shop export limits public listings, escapes text and preserves channel links',()=>{
   const {ctx}=overviewFixture();
   const seller={id:'one',storeName:'A & B',storeSlug:'loom'};

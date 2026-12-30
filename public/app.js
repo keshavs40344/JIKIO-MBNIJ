@@ -3699,41 +3699,60 @@ function mountWorklist(body, label, groups = {}, channels = {}) {
   if (!anchor) return;
   const id = body.id + '-filters';
   const previous = document.getElementById(id);
-  const bar = document.createElement('div');
-  bar.className = 'ik-worklist';
-  bar.id = id;
-  const search = document.createElement('input');
-  search.type = 'search';
-  search.autocomplete = 'off';
-  search.placeholder = label;
-  search.setAttribute('aria-label', label);
-  search.setAttribute('aria-controls', body.id);
-  search.value = previous?.querySelector('input')?.value || '';
-  const select = document.createElement('select');
-  select.setAttribute('aria-label', 'Filter ' + label.toLowerCase());
-  select.setAttribute('aria-controls', body.id);
   const rows = Array.from(body.rows).filter(row => row.cells.length > 1);
-  select.add(new Option('All (' + rows.length + ')', ''));
-  for (const [key, name] of Object.entries(groups)) {
-    const count = rows.filter(row => row.dataset.priority === key).length;
-    select.add(new Option(name + ' (' + count + ')', key));
+  if (!rows.length) {
+    previous?.remove();
+    return;
   }
-  select.value = previous?.querySelector('select')?.value || '';
-  const channel = document.createElement('select');
-  channel.name = 'sales-channel';
-  channel.setAttribute('aria-label', 'Sales channel');
-  channel.setAttribute('aria-controls', body.id);
-  channel.add(new Option('All channels (' + rows.length + ')', ''));
-  for (const [key, name] of Object.entries(channels)) {
-    const total = rows.filter(row => row.dataset.channel === key).length;
-    channel.add(new Option(name + ' (' + total + ')', key));
+  // Keep the actual controls mounted so refresh preserves focus, caret and composition.
+  const bar = previous || document.createElement('div');
+  const search = bar.querySelector('input') || document.createElement('input');
+  const select = bar.querySelector('[name="priority"]') || document.createElement('select');
+  const channel = bar.querySelector('[name="sales-channel"]') || document.createElement('select');
+  const count = bar.querySelector('output') || document.createElement('output');
+  const clear = bar.querySelector('button') || document.createElement('button');
+  const hasChannels = Object.keys(channels).length > 0;
+  const hint = bar.querySelector('.ik-worklist-hint') || document.createElement('p');
+  if (!previous) {
+    bar.className = hasChannels ? 'ik-worklist ik-channel-tools' : 'ik-worklist';
+    bar.id = id;
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', label);
+    search.type = 'search';
+    search.autocomplete = 'off';
+    search.placeholder = label;
+    search.setAttribute('aria-label', label);
+    select.name = 'priority';
+    select.setAttribute('aria-label', 'Filter ' + label.toLowerCase());
+    channel.name = 'sales-channel';
+    channel.setAttribute('aria-label', 'Sales channel');
+    for (const control of [search, select, channel]) control.setAttribute('aria-controls', body.id);
+    count.setAttribute('aria-live', 'polite');
+    clear.type = 'button';
+    clear.textContent = 'Reset';
+    bar.append(search);
+    if (Object.keys(groups).length) bar.append(select);
+    if (hasChannels) bar.append(channel);
+    bar.append(count, clear);
+    if (hasChannels) {
+      hint.className = 'ik-worklist-hint';
+      hint.textContent = 'No matches. Try another channel or reset the filters.';
+      hint.hidden = true;
+      bar.append(hint);
+    }
+    anchor.before(bar);
   }
-  channel.value = previous?.querySelector('[name="sales-channel"]')?.value || '';
-  const count = document.createElement('output');
-  count.setAttribute('aria-live','polite');
-  const clear = document.createElement('button');
-  clear.type = 'button';
-  clear.textContent = 'Reset';
+  function updateOptions(control, field, all, choices) {
+    const value = control.value;
+    control.replaceChildren(new Option(all + ' (' + rows.length + ')', ''));
+    for (const [key, name] of Object.entries(choices)) {
+      const total = rows.filter(row => row.dataset[field] === key).length;
+      control.add(new Option(name + ' (' + total + ')', key));
+    }
+    control.value = value;
+  }
+  updateOptions(select, 'priority', 'All', groups);
+  updateOptions(channel, 'channel', 'All channels', channels);
   const index = rows.map(row => [row, row.textContent.toLowerCase().replace(/\s+/g,' ')]);
   const refresh = () => {
     const term = search.value.trim().toLowerCase();
@@ -3744,16 +3763,11 @@ function mountWorklist(body, label, groups = {}, channels = {}) {
         (!!channel.value && row.dataset.channel !== channel.value) || !text.includes(term);
       if (!row.hidden) shown++;
     }
+    hint.hidden = shown !== 0;
     count.textContent = shown + ' of ' + rows.length + ' shown';
   };
   clear.onclick = () => { search.value = ''; select.value = ''; channel.value = ''; refresh(); search.focus(); };
   channel.onchange = select.onchange = search.oninput = refresh;
-  bar.append(search);
-  if (Object.keys(groups).length) bar.append(select);
-  if (Object.keys(channels).length) bar.append(channel);
-  bar.append(count, clear);
-  previous?.remove();
-  if (rows.length) anchor.before(bar);
   refresh();
 }
 

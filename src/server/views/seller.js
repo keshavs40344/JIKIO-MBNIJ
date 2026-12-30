@@ -139,17 +139,29 @@ async function fulfillOrder(event) {
   }
 }
 
+let sellerListingRevision = 0;
+let sellerListingPending = false;
+const sellerListingWrites = new Map();
 async function loadSellerListings() {
-  if (!state.sellerToken) return;
+  const token = state.sellerToken;
+  if (!token) return;
+  const revision = ++sellerListingRevision;
+  const current = () => revision === sellerListingRevision && token === state.sellerToken;
+  sellerListingPending = true;
   try {
-    const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${state.sellerToken}` } });
+    const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${token}` } });
     const json = await res.json();
+    if (!current()) return;
     if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load seller listings.');
     renderSellerCatalog(json.data);
     renderSellerInventory(json.data);
   } catch (error) {
+    if (!current()) return;
+    document.getElementById('seller-inventory-table-body-filters')?.remove();
     document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
     document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
+  } finally {
+    if (revision === sellerListingRevision) sellerListingPending = false;
   }
 }
 
@@ -306,20 +318,58 @@ async function loadSellerStoreAddress() {
 }
 
 async function updateListingChannel(select) {
+  const token = state.sellerToken;
+  if (!token || select.disabled) return;
+  const productId = select.dataset.listingChannel;
+  const pending = sellerListingWrites.get(token) || new Map();
+  if (pending.has(productId)) {
+    select.value = pending.get(productId);
+    select.disabled = true;
+    return;
+  }
+  const choice = select.value;
+  pending.set(productId, choice);
+  sellerListingWrites.set(token, pending);
+  const revision = sellerListingRevision;
+  const overlappingRead = sellerListingPending;
   const previous = select.dataset.saved;
   select.disabled = true;
   try {
-    const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(select.dataset.listingChannel) + '/channel', {
+    const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(productId) + '/channel', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
-      body: JSON.stringify({ marketplaceListed: select.value !== 'store', storeListed: select.value !== 'marketplace' }),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ marketplaceListed: choice !== 'store', storeListed: choice !== 'marketplace' }),
     });
+    if (token !== state.sellerToken) return;
+    if (response.status === 409) {
+      select.value = previous;
+      await loadSellerListings();
+      if (token === state.sellerToken) showToast('Listing channels changed. Review the latest selection.');
+      return;
+    }
     if (!response.ok) throw new Error('Channel could not be saved');
-    select.dataset.saved = select.value;
+    select.dataset.saved = choice;
     showToast('Listing channel saved.');
     state.products = [];
-  } catch { select.value = previous; showToast('Channel could not be saved. Try again.'); }
-  finally { select.disabled = false; }
+    // A tab switch may have read the old channel while the save was pending.
+    if (overlappingRead || revision !== sellerListingRevision) await loadSellerListings();
+  } catch {
+    select.value = previous;
+    if (token === state.sellerToken) showToast('Channel could not be saved. Try again.');
+  }
+  finally {
+    pending.delete(productId);
+    if (!pending.size) sellerListingWrites.delete(token);
+    select.disabled = false;
+    if (token === state.sellerToken) {
+      for (const control of document.querySelectorAll('[data-listing-channel]')) {
+        if (control.dataset.listingChannel === productId) {
+          control.value = control.dataset.saved;
+          control.disabled = false;
+        }
+      }
+    }
+  }
 }
 document.addEventListener('change', event => {
   if (event.target.matches('[data-listing-channel]')) updateListingChannel(event.target);
@@ -333,17 +383,21 @@ function renderSellerCatalog(products) {
       catMap[c.id] = c.name;
     });
 
+    const pending = sellerListingWrites.get(state.sellerToken);
     tbody.innerHTML = products.map(
-        (p) => `
+        (p) => {
+          const saved = p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both';
+          const selected = pending?.get(p.product.id) || saved;
+          return `
       <tr>
         <td><strong>${escapeHtml(p.product.title)}</strong></td>
         <td>${escapeHtml(catMap[p.product.categoryId] || p.product.categoryId)}</td>
         <td>${escapeHtml(p.product.fabricMaterial)}</td>
         <td><span class="status-pill paid">${escapeHtml(p.product.moderationStatus)}</span></td>
-        <td><select data-listing-channel="${escapeHtml(p.product.id)}" data-saved="${p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both'}" aria-label="Sales channel for ${escapeHtml(p.product.title)}">
-          <option value="both" ${p.product.marketplaceListed !== false && p.product.storeListed !== false ? 'selected' : ''}>My shop + marketplace</option>
-          <option value="marketplace" ${p.product.storeListed === false ? 'selected' : ''}>Marketplace only</option>
-          <option value="store" ${p.product.marketplaceListed === false ? 'selected' : ''}>My shop only</option>
+        <td><select data-listing-channel="${escapeHtml(p.product.id)}" data-saved="${saved}" ${pending?.has(p.product.id) ? 'disabled' : ''} aria-label="Sales channel for ${escapeHtml(p.product.title)}">
+          <option value="both" ${selected === 'both' ? 'selected' : ''}>My shop + marketplace</option>
+          <option value="marketplace" ${selected === 'marketplace' ? 'selected' : ''}>Marketplace only</option>
+          <option value="store" ${selected === 'store' ? 'selected' : ''}>My shop only</option>
         </select><small>${p.product.isActive ? 'Active' : 'Unpublished'}</small></td>
         <td>
           <button class="btn btn-outline-dark btn-sm" onclick="toggleProductActive('${p.product.id}', ${!p.product.isActive})">
@@ -351,7 +405,7 @@ function renderSellerCatalog(products) {
           </button>
         </td>
       </tr>
-    `
+    `}
       )
       .join('') || '<tr><td colspan="6" class="text-center">No seller listings yet.</td></tr>';
   }

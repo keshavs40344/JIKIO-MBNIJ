@@ -1217,8 +1217,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.patch("/api/v1/seller/products/:id/channel", authenticate, async (req, res) => {
     RbacGuard.assertApprovedSeller(req.user!);
-    const { marketplaceListed, storeListed = true } = req.body ?? {};
-    if (typeof marketplaceListed !== "boolean" || typeof storeListed !== "boolean" || (!marketplaceListed && !storeListed)) {
+    const { marketplaceListed, storeListed: requestedStore } = req.body ?? {};
+    if (typeof marketplaceListed !== "boolean" || (requestedStore !== undefined && typeof requestedStore !== "boolean") || (!marketplaceListed && requestedStore === false)) {
       res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
       return;
     }
@@ -1228,7 +1228,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if (profile?.verificationStatus !== VerificationStatus.APPROVED || item?.sellerId !== profile.id) {
       throw new ResourceNotFoundError("Listing not found.");
     }
-    await repo.updateProduct(id, { marketplaceListed, storeListed });
+    // Legacy clients send only marketplaceListed. Never opt a seller into a shop implicitly.
+    if (!marketplaceListed && requestedStore === undefined && item.storeListed === false) {
+      res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
+      return;
+    }
+    const channels = await repo.updateProductChannels(id, profile.id, marketplaceListed, requestedStore);
+    if (!channels) {
+      res.status(409).json({ success: false, error: { message: "Listing channels changed. Reload before trying again." } });
+      return;
+    }
+    const { storeListed } = channels;
     await auditLogger.logSecurityEvent({
       actorId: req.user!.userId, actorRole: req.user!.role, action: "SELLER_LISTING_CHANNEL_CHANGED",
       targetType: "Product", targetId: id, clientIp: req.ip, details: { marketplaceListed, storeListed },
