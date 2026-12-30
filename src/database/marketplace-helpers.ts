@@ -22,11 +22,7 @@ import { MarketplacePolicyConfig } from "./repository.interface.js";
 
 export const ALLOWED_FULFILMENT_TRANSITIONS: Record<FulfilmentStatus, FulfilmentStatus[]> = {
   [FulfilmentStatus.PLACED]: [FulfilmentStatus.PROCESSING, FulfilmentStatus.DISPATCHED],
-  [FulfilmentStatus.PROCESSING]: [
-    FulfilmentStatus.DISPATCHED,
-    FulfilmentStatus.IN_TRANSIT,
-    FulfilmentStatus.DELIVERED,
-  ],
+  [FulfilmentStatus.PROCESSING]: [FulfilmentStatus.DISPATCHED],
   [FulfilmentStatus.DISPATCHED]: [FulfilmentStatus.IN_TRANSIT, FulfilmentStatus.DELIVERED],
   [FulfilmentStatus.IN_TRANSIT]: [FulfilmentStatus.DELIVERED],
   [FulfilmentStatus.DELIVERED]: [],
@@ -162,6 +158,31 @@ export interface VariantResolutionLookup {
   sellerStoreName?: string;
 }
 
+export function allocateShipping(items: RepricedCartItem[], policyConfig: MarketplacePolicyConfig) {
+    const fees = new Map<string, { managedPaise: number; platformPaise: number }>();
+    const platformSellers = new Set<string>();
+    let platformSubtotal = 0;
+    for (const item of items) {
+      const seller = fees.get(item.sellerId) ?? { managedPaise: 0, platformPaise: 0 };
+      if (item.shippingMethod === ShippingMethod.SELLER_MANAGED) {
+        seller.managedPaise = Math.max(seller.managedPaise, Math.round((item.sellerDeliveryCharge ?? 0) * 100));
+      } else {
+        platformSellers.add(item.sellerId);
+        platformSubtotal += item.lineTotal;
+      }
+      fees.set(item.sellerId, seller);
+    }
+    if (platformSellers.size && platformSubtotal < policyConfig.freeShippingThreshold) {
+      const platformPaise = Math.round(policyConfig.standardShippingFee * 100);
+      const base = Math.floor(platformPaise / platformSellers.size);
+      let remainder = platformPaise % platformSellers.size;
+      for (const sellerId of platformSellers) {
+        fees.get(sellerId)!.platformPaise = base + (remainder-- > 0 ? 1 : 0);
+      }
+    }
+    return fees;
+  }
+
 export function computeRepricedCartFromLookup(
   rawItems: { variantId: string; quantity: number }[],
   resolvedMap: Map<string, VariantResolutionLookup>,
@@ -171,11 +192,6 @@ export function computeRepricedCartFromLookup(
   const validationErrors: string[] = [];
   let subtotal = 0;
   let totalTaxAmount = 0;
-
-  const sellerShippingGroups = new Map<
-    string,
-    { method: ShippingMethod; charge: number; itemsSubtotal: number }
-  >();
 
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return {
@@ -190,27 +206,23 @@ export function computeRepricedCartFromLookup(
     };
   }
 
-  if (rawItems.length > 50) {
-    throw new Error("Invalid cart payload: Maximum 50 line items allowed per request.");
+  const quantities = new Map<string, number>();
+  for (const item of rawItems) {
+    if (!item || typeof item.variantId !== "string" || !item.variantId.trim() ||
+      !Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+      validationErrors.push("Each item requires a variant and a positive whole quantity.");
+      continue;
+    }
+    const quantity = (quantities.get(item.variantId) ?? 0) + item.quantity;
+    if (!Number.isSafeInteger(quantity)) {
+      validationErrors.push("The requested quantity is too large.");
+      continue;
+    }
+    quantities.set(item.variantId, quantity);
   }
 
-  for (const item of rawItems) {
-    if (!item || typeof item.variantId !== "string" || !item.variantId.trim()) {
-      validationErrors.push("Each cart item must include a valid variantId.");
-      continue;
-    }
-    if (
-      typeof item.quantity !== "number" ||
-      !Number.isInteger(item.quantity) ||
-      item.quantity < 1 ||
-      item.quantity > 20
-    ) {
-      validationErrors.push(
-        `Invalid quantity for variant '${item.variantId}': Quantity must be an integer between 1 and 20.`
-      );
-      continue;
-    }
-
+  for (const [variantId, quantity] of quantities) {
+    const item = { variantId, quantity };
     const found = resolvedMap.get(item.variantId);
     if (!found) {
       validationErrors.push(`Item variant ID '${item.variantId}' is no longer available.`);
@@ -255,20 +267,6 @@ export function computeRepricedCartFromLookup(
     const shippingMethod = product.shippingMethod || ShippingMethod.PLATFORM_STANDARD;
     const sellerDeliveryCharge = product.sellerDeliveryCharge || 0;
 
-    if (!sellerShippingGroups.has(product.sellerId)) {
-      sellerShippingGroups.set(product.sellerId, {
-        method: shippingMethod,
-        charge: sellerDeliveryCharge,
-        itemsSubtotal: lineTotal,
-      });
-    } else {
-      const group = sellerShippingGroups.get(product.sellerId)!;
-      group.itemsSubtotal += lineTotal;
-      if (shippingMethod === ShippingMethod.SELLER_MANAGED && sellerDeliveryCharge > group.charge) {
-        group.charge = sellerDeliveryCharge;
-      }
-    }
-
     repricedItems.push({
       variantId: variant.id,
       productId: product.id,
@@ -292,32 +290,8 @@ export function computeRepricedCartFromLookup(
     });
   }
 
-  let sellerManagedShippingFee = 0;
-  let standardItemsSubtotal = 0;
-  let hasStandardItems = false;
-
-  for (const item of repricedItems) {
-    if (item.shippingMethod === ShippingMethod.PLATFORM_STANDARD) {
-      standardItemsSubtotal += item.lineTotal;
-      hasStandardItems = true;
-    }
-  }
-
-  for (const [, group] of sellerShippingGroups.entries()) {
-    if (group.method === ShippingMethod.SELLER_MANAGED && group.charge > 0) {
-      sellerManagedShippingFee += group.charge;
-    }
-  }
-
-  let platformShippingFee = 0;
-  if (hasStandardItems) {
-    platformShippingFee =
-      standardItemsSubtotal >= policyConfig.freeShippingThreshold
-        ? 0
-        : policyConfig.standardShippingFee;
-  }
-
-  const shippingFee = sellerManagedShippingFee + platformShippingFee;
+  const shippingFee = [...allocateShipping(repricedItems, policyConfig).values()]
+    .reduce((sum, fee) => sum + fee.managedPaise + fee.platformPaise, 0) / 100;
   const totalAmount = subtotal + totalTaxAmount + shippingFee;
 
   return {
@@ -493,6 +467,19 @@ export function buildDefaultCategoriesList(): CategoryRecord[] {
       subcategories: [
         { id: "sub_stoles", name: "Handpainted Silk Stoles", slug: "handpainted-silk-stoles" },
         { id: "sub_potlis", name: "Embroidered Potli Bags", slug: "embroidered-potli-bags" },
+      ],
+    },
+    {
+      id: "cat_royal_jewelry",
+      name: "Jewellery",
+      slug: "jewellery",
+      description: "Browse jewellery from approved IKIO sellers.",
+      displayOrder: 8,
+      isActive: true,
+      showOnHomepage: true,
+      subcategories: [
+        { id: "sub_jadau", name: "Jadau", slug: "jadau" },
+        { id: "sub_polki", name: "Polki", slug: "polki" },
       ],
     },
   ];

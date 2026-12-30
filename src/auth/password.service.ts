@@ -22,8 +22,12 @@ export class PasswordService {
    * Privileged accounts (Owner/Admin) require min 12 characters and complexity.
    */
   public static validateComplexity(password: string, isPrivileged: boolean = false): { valid: boolean; message?: string } {
-    if (!password || password.length < 8) {
+    if (typeof password !== "string" || password.length < 8) {
       return { valid: false, message: "Password must be at least 8 characters long." };
+    }
+
+    if (Buffer.byteLength(password, "utf8") > 72) {
+      return { valid: false, message: "Password exceeds the bcrypt 72-byte limit." };
     }
 
     if (isPrivileged) {

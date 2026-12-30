@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { verifyPreview } from './verify-ikio-preview.mjs';
+import puppeteer from 'puppeteer';
+import { createApp } from '../dist/src/server/app.js';
+import { FoundationRepository } from '../dist/src/database/repository.js';
+
+const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH ||
+  ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(path => existsSync(path));
+if (!executablePath) throw new Error('Install Chrome or set PUPPETEER_EXECUTABLE_PATH.');
+const repo = new FoundationRepository(undefined, { seedDemoCatalog: true });
+const categories = await repo.listCategories();
+const paths = categories.map(item => '/category/' + item.id);
+process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
+process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
+process.env.IKIO_EDITORIAL_PICK_SLUGS = 'katan-silk-handloom-sari';
+const app = createApp({ repo });
+let connectionAvailable = true;
+const server = createServer((request, response) => {
+  if (connectionAvailable) app(request, response);
+  else request.socket.destroy();
+}).listen(0, '127.0.0.1');
+await once(server, 'listening');
+let browser;
+try {
+  browser = await puppeteer.launch({ executablePath, headless: true, pipe: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  await verifyPreview(browser);
+  await verifySellerWorkspace(browser);
+  await verifyChannelFilters(browser);
+  const page = await browser.newPage();
+  const consoleErrors = [];
+  page.on('pageerror', error => consoleErrors.push(error.message));
+  page.setDefaultTimeout(12000);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const visit = path => page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+  const noScript = await browser.newPage();
+  await noScript.setJavaScriptEnabled(false);
+  await noScript.setViewport({width:390,height:844});
+  await noScript.goto(origin + '/', {waitUntil:'domcontentloaded'});
+  await noScript.click('noscript a[href="/browse"]');
+  await noScript.waitForSelector('form[action="/browse"]');
+  await noScript.type('input[name="q"]','katan');
+  await Promise.all([noScript.waitForNavigation({waitUntil:'domcontentloaded'}),noScript.click('button[type="submit"]')]);
+  await noScript.waitForSelector('a.product');
+  await Promise.all([noScript.waitForNavigation({waitUntil:'domcontentloaded'}),noScript.click('a.product')]);
+  assert.ok(noScript.url().includes('/browse/product/'));
+  assert.equal(await noScript.$('script'),null);
+  await noScript.close();
+  const directory = '#category-discovery-grid .category-discovery-card';
+  const fits = async (where) => assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth + 1), where + ': horizontal overflow');
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewport({ width, height: 880 });
+    await visit('/');
+    await page.waitForSelector(directory, { visible: true });
+    assert.equal(await page.$('#view-admin'), null);
+    assert.equal(await page.$('#view-shop'), null);
+    assert.deepEqual(await page.$$eval(directory, links => links.map(link => link.pathname)), paths);
+    await fits('Home at ' + width);
+    await page.click(directory + '[href="/category/cat_royal_jewelry"]');
+    await page.waitForFunction(() => location.pathname === '/category/cat_royal_jewelry' &&
+      document.querySelector('#shop-title')?.textContent.includes('Jewellery'));
+    assert.equal(await page.$eval('#filter-category', input => input.value), 'cat_royal_jewelry');
+    await fits('Jewellery at ' + width);
+  }
+  await visit('/');
+  await page.waitForFunction(() => document.getElementById('ik-discovery-title')?.textContent === 'Editor’s picks');
+  assert.equal(await page.$$eval('#homepage-new-arrivals-grid .product-card', cards => cards.length), 1);
+  assert.equal(await page.$eval('#homepage-new-arrivals-grid .product-card', card => card.dataset.productId), 'prod_katan_sari');
+  await page.click('#homepage-category-tabs-strip button:nth-child(2)');
+  assert.equal(await page.$eval('#ik-discovery-title', heading => heading.textContent), 'Shop the collection');
+  await page.evaluate(() => {
+    const input = document.getElementById('search-overlay-input');
+    input.value = 'katan';
+    handleSearchOverlayInput({ target: input });
+  });
+  await page.waitForFunction(() => document.querySelector('#search-live-results .search-live-item'));
+  const searchPath = await page.$eval('#search-live-results .search-live-item', link => link.pathname);
+  assert.equal(searchPath, '/product/katan-silk-handloom-sari');
+  // Dedicated browser coverage for actual seeded product variants and gallery controls.
+  const productPage=await browser.newPage();
+  productPage.on('pageerror',error=>consoleErrors.push(error.message));
+  await productPage.goto(origin+searchPath,{waitUntil:'domcontentloaded'});
+  await productPage.waitForFunction(()=>document.querySelector('#pdp-title')?.textContent==='Katan Silk Handloom Sari');
+  assert.equal(await productPage.$eval('#pdp-seller-link',a=>a.pathname),'/shops/banaras-heritage');
+  await productPage.evaluate(()=>{state.pdpQuantity=6;renderPdpVariants();});
+  await productPage.click('#pdp-color-swatches button:nth-child(2)');
+  assert.equal(await productPage.$eval('#pdp-qty-val',el=>el.textContent),'4');
+  assert.equal(await productPage.$eval('#pdp-qty-plus',el=>el.disabled),true);
+  await productPage.click('.pdp-thumb:nth-child(2)');
+  assert.equal(await productPage.$eval('.pdp-thumb:nth-child(2)',el=>el.getAttribute('aria-pressed')),'true');
+  await productPage.evaluate(()=>openQuickView('katan-silk-handloom-sari'));
+  await productPage.waitForSelector('#quick-view-title',{visible:true});
+  assert.equal(await productPage.$eval('#quick-view-title',el=>el.textContent),'Katan Silk Handloom Sari');
+  assert.equal(await productPage.$('#quick-view-content [data-variant-id]'),null);
+  await productPage.close();
+
+  assert.equal(await page.evaluate(() => productImage(undefined)), '/assets/product-image-unavailable.svg');
+  assert.equal(await page.evaluate(() => productImage('javascript:alert(1)')), '/assets/product-image-unavailable.svg');
+  assert.equal(await page.evaluate(() => {
+    const card = renderProductCardHtml({ product: { id: 'fixture', slug: 'fixture', title: 'Fixture', images: [] }, variants: [{ id: 'v', availableStock: 0, price: 100 }], sellerStoreName: 'Seller' });
+    const node = document.createElement('div'); node.innerHTML = card;
+    return node.querySelector('.btn-card-quick-add').disabled && node.querySelector('img').getAttribute('src') === '/assets/product-image-unavailable.svg' && !node.querySelector('.card-badge-top-left');
+  }), true);
+  await page.waitForSelector('#ik-style-edits .ik-story-card', { visible: true });
+  assert.equal(await page.$$eval('.ik-story-card', links => links.length), 3);
+  await page.click('[data-look-step="1"]');
+  await page.waitForFunction(() => document.querySelector('#look-title')?.textContent === 'The bridal edit');
+  assert.equal(await page.$eval('#look-link', link => link.pathname), '/category/cat_wedding');
+  assert.equal(await page.$eval('[data-look="1"]', button => button.getAttribute('aria-pressed')), 'true');
+  await page.click('[data-look-step="-1"]');
+  await page.waitForFunction(() => document.querySelector('#look-title')?.textContent === 'The saree edit');
+  await page.click('.ik-story-lead');
+  await page.waitForFunction(() => location.pathname === '/category/cat_wedding' && document.querySelector('#view-shop')?.classList.contains('active'));
+  await visit('/');
+  await page.$eval('#ik-seller-showcase', section => section.scrollIntoView());
+  await page.waitForSelector('#ik-seller-grid .ik-store-card', { visible: true });
+  const sellerPaths = await page.$$eval('#ik-seller-grid .ik-store-card', links => links.map(link => link.pathname));
+  assert.equal(sellerPaths.length, 3);
+  assert.ok(sellerPaths.every(path => path.startsWith('/shops/')));
+  await page.click('#ik-seller-grid .ik-store-card');
+  await page.waitForFunction(() => location.pathname.startsWith('/shops/') && document.querySelector('#seller-products-grid .product-card'));
+  await fits('Seller reached from homepage');
+  await visit('/');
+  await page.waitForSelector('#ikio-watch-play', { visible: true });
+  assert.equal(await page.$('#ikio-watch iframe'), null);
+  await page.setRequestInterception(true);
+  page.on('request', request => request.url().startsWith('https://www.youtube-nocookie.com/')
+    ? request.respond({ status: 200, contentType: 'text/html', body: 'Demo video fixture' })
+    : request.continue());
+  await page.click('#ikio-watch-play');
+  assert.equal(await page.$eval('#ikio-watch iframe', frame => new URL(frame.src).hostname), 'www.youtube-nocookie.com');
+  await page.click('#ikio-watch-collection');
+  await page.waitForFunction(() => location.pathname === '/shop');
+  assert.equal(await page.$('#ikio-watch iframe'), null);
+  await page.evaluate(() => navigateTo('/'));
+  await page.waitForSelector('#ikio-watch-play', { visible: true });
+  await page.click('#ikio-watch-play');
+  await page.waitForSelector('#ikio-watch iframe');
+
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await visit('/');
+  await page.waitForSelector(directory, { visible: true });
+  assert.ok(await page.$eval(directory, card => getComputedStyle(card).transitionDuration.split(',').every(time => parseFloat(time) <= .001)));
+  await visit('/category/cat_royal_jewelry/jadau');
+  await page.waitForFunction(() => document.querySelector('#filter-category')?.value === 'cat_royal_jewelry');
+  assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), true);
+  await page.setViewport({ width: 390, height: 880 });
+  await page.click('#mobile-menu-toggle');
+  assert.equal(await page.$eval('#mobile-drawer', drawer => drawer.inert), false);
+  await page.locator('#btn-close-drawer').click();
+  await page.waitForFunction(() => document.getElementById('mobile-drawer')?.inert === true);
+  const appPage = await browser.newPage();
+  appPage.on('pageerror', error => consoleErrors.push(error.message));
+  await appPage.setViewport({ width: 390, height: 844 });
+  await appPage.evaluateOnNewDocument(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      get() { throw new DOMException('Storage disabled for test', 'SecurityError'); },
+    });
+  });
+  await appPage.goto(origin, { waitUntil: 'domcontentloaded' });
+  await appPage.waitForSelector(directory, { visible: true, timeout: 12000 });
+  await appPage.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith('/ikio-worker.js'));
+  assert.equal(await appPage.evaluate(async () => (await navigator.serviceWorker.ready).updateViaCache), 'none');
+  const online = await appPage.goto(origin + '/shop', { waitUntil: 'domcontentloaded' });
+  assert.equal(online.status(), 200);
+  assert.equal(online.fromServiceWorker(), true);
+  assert.equal(await appPage.evaluate(async () => {
+    const response = await fetch('/api/v1/customer/profile');
+    return response.status === 401 && response.headers.get('cache-control') === 'no-store';
+  }), true);
+  connectionAvailable = false;
+  assert.equal(await appPage.evaluate(() => fetch('/api/v1/categories').then(() => false, () => true)), true);
+  const offline = await appPage.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(offline.status(), 503);
+  assert.equal(await appPage.$eval('h1', heading => heading.textContent), 'Connection unavailable');
+  connectionAvailable = true;
+  await Promise.all([appPage.waitForNavigation({ waitUntil: 'domcontentloaded' }), appPage.click('main a')]);
+  await appPage.waitForSelector(directory, { visible: true, timeout: 12000 });
+  await appPage.close();
+  assert.deepEqual(consoleErrors, []);
+  console.log('All ' + paths.length + ' categories, five widths, collection controls, seller storefront links, reduced motion, drawer, installed app, offline recovery and blocked-storage checks passed.');
+} finally {
+  await browser?.close();
+  server.close();
+}
+
+// Isolated template smoke test. No credentials, network or actual identity files.
+async function verifySellerWorkspace(browser) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.setContent(readFileSync('src/server/views/view-seller.html', 'utf8'));
+    await page.evaluate(() => {
+      window.state = { sellerRole: 'APPROVED_SELLER', sellerToken: 'fixture' };
+      window.formatPrice = value => '₹' + value;
+      const docs = [];
+      window.fetch = async (url, options) => {
+        if (options.headers.Authorization !== 'Bearer fixture') throw Error('Missing seller session');
+        if (url.endsWith('/documents/upload')) {
+          const file = JSON.parse(options.body);
+          if (file.fileName !== 'sample.pdf' || !file.base64Content) throw Error('Missing file');
+          docs.push({documentType:file.documentType, originalFileName:file.fileName,
+            verificationStatus:'PENDING', documentId:'sample'});
+          return Response.json({success:true});
+        }
+        const payload = { orders:[{status:'PLACED',paymentStatus:'PAID'}],
+          products:[{variants:[{availableStock:2}]}], settlements:{currency:'INR', currentBalance:430},
+          documents:docs };
+        return Response.json({success:true,data:payload[url.split('/').pop()]});
+      };
+    });
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    await page.click('[data-seller-tab="overview"]');
+    await page.waitForFunction(() => document.querySelector('#hq-status').textContent.startsWith('Updated'));
+    assert.equal(await page.$eval('#hq-orders', e=>e.textContent),'0 storefront · 1 marketplace');
+    assert.equal(await page.$eval('#hq-inventory', e=>e.textContent),'1 low · 0 sold out');
+    assert.equal(await page.$eval('#hq-settlements', e=>e.textContent),'₹430');
+    await page.click('[data-seller-tab="documents"]');
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['%PDF-1.4 fixture'], 'sample.pdf', {type:'application/pdf'}));
+      document.querySelector('#seller-document-file').files = transfer.files;
+      document.querySelector('#seller-document-type').selectedIndex =
+        Array.from(document.querySelector('#seller-document-type').options).findIndex(o=>o.value && !o.disabled);
+    });
+    await page.click('#seller-tab-documents button[type=submit]');
+    await page.waitForFunction(() => document.querySelector('#seller-documents-list').textContent.includes('sample.pdf'));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
+// Use real table renderers with synthetic rows, without starting the storefront.
+async function verifyChannelFilters(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><main class="portal-view active">
+      <div class="table-responsive"><table class="data-table"><tbody id="seller-inventory-table-body"></tbody></table></div>
+      </main><script>${readFileSync('public/app.js','utf8')}
+      document.removeEventListener('DOMContentLoaded', initApp);
+      </script>`);
+    for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    const draw = () => page.evaluate(() => renderSellerInventory(['both','store','marketplace'].map((channel,i)=>({
+      product:{title:'Shirt '+i, marketplaceListed:channel!=='store', storeListed:channel!=='marketplace'},
+      variants:[{id:'v'+i, sku:'SKU'+i, colorName:'Ink', sizeName:'S', price:500, availableStock:i+1}]
+    }))));
+    const channel = '.ik-worklist [name="sales-channel"]';
+    await draw();
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewport({width,height:880});
+      assert.ok(await page.$eval('.ik-worklist', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1), 'Filter overflow at '+width);
+      await page.select('.ik-worklist select:first-of-type','low');
+      await page.select(channel,'store');
+      await page.type('.ik-worklist input','SKU1');
+      await draw();
+      assert.equal(await page.$eval(".ik-worklist input",el=>el.value),"SKU1");
+      assert.equal(await page.$eval(channel,el=>el.value),'store');
+      assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'1 of 3 shown');
+      assert.match(await page.$eval('tbody tr:not([hidden])',el=>el.textContent),/SKU1/);
+      await page.type('.ik-worklist input','x');
+      assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'0 of 3 shown');
+      await page.focus('.ik-worklist button');
+      await page.keyboard.press('Enter');
+      assert.ok(await page.$('.ik-worklist input:focus'));
+      assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
+    }
+    console.log('Seller inventory channel filters passed at five widths.');
+  } finally { await page.close(); }
+}

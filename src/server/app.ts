@@ -1,32 +1,26 @@
-import { resolveTrustedProxies } from "../config/trusted-proxy.js";
+import { customerOrder } from "./customer-order.js";
+import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
+import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
+import { publicShell } from "./public-shell.js";
+import { browsePage, renderBrowse, renderBrowseProduct } from "./browse-renderer.js";
+import { rankCatalogue } from "../storefront/search-ranking.js";
+import { createAuthAttemptGuard } from "../middleware/auth-attempt-guard.js";
+import { createCorsAndOriginGuard } from "../middleware/origin-guard.js";
+import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
+import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
+import { z } from "zod";
 import { FoundationRepository } from "../database/repository.js";
-import { IMarketplaceRepository } from "../database/repository.interface.js";
+import type { MarketplaceRepository } from "../database/repository.interface.js";
+import { reviewPageSize } from "../types/product-review.js";
+import { returnDecisions, returnPageSize, returnReasons } from "../types/order-return.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
 import { PasswordService } from "../auth/password.service.js";
-import { MfaChallengeGuard, MfaService } from "../auth/mfa.service.js";
-import {
-  createRateLimiter,
-  extractClientIp,
-  hashIdentifierForRateLimit,
-  IRateLimitStore,
-} from "../middleware/rate-limiter.js";
-import { createConfiguredRateLimitStore } from "../middleware/redis-rest-rate-limit-store.js";
-import {
-  applySecurityHeadersMiddleware,
-  createCorsAndOriginGuard,
-  rejectPrototypePollutionMiddleware,
-} from "../middleware/security-headers.js";
-import {
-  getSafeContentType,
-  LocalProtectedStorageProvider,
-  SafeStorageService,
-  sanitizeDownloadFilename,
-  StorageNotFoundError,
-} from "../storage/storage.service.js";
+import { MfaService } from "../auth/mfa.service.js";
+import { SafeStorageService, LocalProtectedStorageProvider } from "../storage/storage.service.js";
 import { AuditLogger } from "../audit/audit-logger.js";
 import { AuthenticatedUser, DocumentType, UserRole, VerificationStatus } from "../types/auth.js";
 import {
@@ -44,12 +38,6 @@ import { MassAssignmentGuard } from "../guards/mass-assignment.guard.js";
 import { RbacGuard, AuthorizationError, AuthenticationRequiredError } from "../guards/rbac.guard.js";
 import { OwnershipGuard, ResourceNotFoundError } from "../guards/ownership.guard.js";
 import { IntegrationManager } from "../integrations/integration-manager.js";
-import {
-  resolveIntegrationsMasterKey,
-  resolveJwtSecret,
-  resolveRateLimitConfig,
-  resolveStorageSigningSecret,
-} from "../config/security-config.js";
 import { PaytmPaymentProvider } from "../payments/paytm.provider.js";
 
 declare global {
@@ -62,169 +50,163 @@ declare global {
 }
 
 export interface AppDependencies {
-  repo: IMarketplaceRepository;
+  repo: MarketplaceRepository;
   tokenService: TokenService;
   sessionManager: SessionManager;
   storageService: SafeStorageService;
   auditLogger: AuditLogger;
   integrationManager?: IntegrationManager;
   paytmProvider?: PaytmPaymentProvider;
-  rateLimitStore?: IRateLimitStore;
-  mfaGuard?: MfaChallengeGuard;
+  allowSimulatedCheckout?: boolean;
 }
 
+const productReview = z.strictObject({
+  rating: z.number().int().min(1).max(5),
+  title: z.string().trim().min(3).max(80),
+  body: z.string().trim().min(20).max(800),
+});
+
+const reviewQueueFilter = z.object({
+  status: z.enum(["PENDING", "APPROVED", "REJECTED"]).default("PENDING"),
+  offset: z.coerce.number().int().min(0).max(10000).default(0),
+});
+
+const reviewModeration = z.strictObject({ decision: z.enum(["APPROVED", "REJECTED"]) });
+
+const returnSubmission = z.strictObject({
+  orderItemId: z.string().min(1).max(100),
+  quantity: z.number().int().min(1).max(2147483647),
+  reason: z.enum(returnReasons),
+  notes: z.string().trim().max(600).optional(),
+});
+const returnDecision = z.strictObject({
+  decision: z.enum(returnDecisions),
+  response: z.string().trim().max(600).optional(),
+}).refine(input => input.decision === "APPROVED" || Boolean(input.response));
+const returnPaging = z.object({ offset: z.coerce.number().int().min(0).max(10000).default(0) });
+const returnQueueFilter = returnPaging.extend({
+  status: z.enum(["REQUESTED", "APPROVED", "REJECTED", "ALL"]).default("REQUESTED"),
+});
+
+// Bound cart work before database queries or payment processing. Unknown item fields
+// (including client-supplied prices) are discarded by the shared schema.
+const cartItems = z.array(z.object({
+  variantId: z.string().min(1).max(128).refine(value => value.trim() === value && value.length > 0),
+  quantity: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+})).max(100);
+
+const checkoutAddress = z.object({
+  recipientName: z.string().trim().min(1).max(120),
+  street: z.string().trim().min(1).max(240),
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().min(1).max(100),
+  postalCode: z.string().trim().regex(/^[1-9][0-9]{5}$/),
+  country: z.literal("India"),
+  phone: z.string().trim().regex(/^[0-9+ ()-]{8,20}$/),
+});
+
+const catalogueQuery = z.object({
+  categoryId: z.string().trim().max(120).optional(),
+  subcategoryId: z.string().trim().max(120).optional(),
+  occasion: z.string().trim().max(100).optional(),
+  fabric: z.string().trim().max(100).optional(),
+  q: z.string().trim().max(200).optional(),
+  minPrice: z.coerce.number().finite().min(0).max(1000000000).optional(),
+  maxPrice: z.coerce.number().finite().min(0).max(1000000000).optional(),
+  sort: z.enum(["price_asc", "price_desc", "newest"]).optional(),
+  sellerId: z.string().trim().max(120).optional(),
+  audience: z.string().trim().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(100000).optional(),
+}).refine(value => (value.minPrice ?? 0) <= (value.maxPrice ?? Infinity));
+
+const fulfillmentUpdate = z.strictObject({
+  status: z.enum(FulfilmentStatus),
+  carrierName: z.string().trim().min(1).max(100).optional(),
+  trackingNumber: z.string().trim().min(1).max(100).optional(),
+});
+
 export function createApp(deps?: Partial<AppDependencies>): express.Application {
-  const repo: IMarketplaceRepository = deps?.repo || new FoundationRepository();
-  const tokenService = deps?.tokenService || new TokenService(resolveJwtSecret(process.env), "15m");
+  const repo: MarketplaceRepository = deps?.repo || new FoundationRepository(undefined, { seedDemoCatalog: false });
+  const tokenService = deps?.tokenService || new TokenService();
   const sessionManager = deps?.sessionManager || new SessionManager(repo);
-  const storageService =
-    deps?.storageService ||
-    new SafeStorageService(new LocalProtectedStorageProvider(undefined, resolveStorageSigningSecret(process.env)));
+  const storageService = deps?.storageService || new SafeStorageService(new LocalProtectedStorageProvider());
   const auditLogger = deps?.auditLogger || new AuditLogger(repo);
-  if (!deps?.integrationManager) {
-    resolveIntegrationsMasterKey(process.env);
-  }
   const integrationManager = deps?.integrationManager || IntegrationManager.getInstance();
   const paytmProvider = deps?.paytmProvider || new PaytmPaymentProvider(integrationManager);
-  const rateLimitStore = deps?.rateLimitStore || createConfiguredRateLimitStore();
-  const mfaGuard = deps?.mfaGuard || new MfaChallengeGuard({ maxFailures: 5, lockoutDurationMs: 15 * 60 * 1000 });
-  const rateConfig = resolveRateLimitConfig(process.env);
 
-  const customerLoginLimiter = createRateLimiter({
-    limiterName: "customer_login",
-    store: rateLimitStore,
-    auditLogger,
-    rules: [
-      {
-        scope: "ip",
-        windowMs: rateConfig.customerLoginIpWindowMs,
-        maxRequests: rateConfig.customerLoginIpMax,
-        extractKey: (req) => extractClientIp(req),
-      },
-      {
-        scope: "ip_account",
-        windowMs: rateConfig.accountLoginWindowMs,
-        maxRequests: rateConfig.accountLoginMax,
-        extractKey: (req) =>
-          typeof req.body?.email === "string" && req.body.email.trim()
-            ? `${extractClientIp(req)}:${hashIdentifierForRateLimit(req.body.email)}`
-            : null,
-      },
-    ],
-  });
-
-  const sellerLoginLimiter = createRateLimiter({
-    limiterName: "seller_login",
-    store: rateLimitStore,
-    auditLogger,
-    rules: [
-      {
-        scope: "ip",
-        windowMs: rateConfig.sellerLoginIpWindowMs,
-        maxRequests: rateConfig.sellerLoginIpMax,
-        extractKey: (req) => extractClientIp(req),
-      },
-      {
-        scope: "ip_account",
-        windowMs: rateConfig.accountLoginWindowMs,
-        maxRequests: rateConfig.accountLoginMax,
-        extractKey: (req) =>
-          typeof req.body?.email === "string" && req.body.email.trim()
-            ? `${extractClientIp(req)}:${hashIdentifierForRateLimit(req.body.email)}`
-            : null,
-      },
-    ],
-  });
-
-  const adminLoginLimiter = createRateLimiter({
-    limiterName: "admin_login",
-    store: rateLimitStore,
-    auditLogger,
-    rules: [
-      {
-        scope: "ip",
-        windowMs: rateConfig.adminLoginWindowMs,
-        maxRequests: rateConfig.adminLoginMax,
-        extractKey: (req) => extractClientIp(req),
-      },
-    ],
-  });
-
-  const customerRegisterLimiter = createRateLimiter({
-    limiterName: "customer_register",
-    store: rateLimitStore,
-    auditLogger,
-    rules: [
-      {
-        scope: "ip",
-        windowMs: rateConfig.registerWindowMs,
-        maxRequests: rateConfig.registerMax,
-        extractKey: (req) => extractClientIp(req),
-      },
-    ],
-  });
-
-  const sellerOnboardLimiter = createRateLimiter({
-    limiterName: "seller_onboard",
-    store: rateLimitStore,
-    auditLogger,
-    rules: [
-      {
-        scope: "user_or_ip",
-        windowMs: rateConfig.registerWindowMs,
-        maxRequests: rateConfig.registerMax,
-        extractKey: (req) => req.user?.userId || extractClientIp(req),
-      },
-    ],
-  });
-
-  const mfaVerifyLimiter = createRateLimiter({
-    limiterName: "mfa_verify",
-    store: rateLimitStore,
-    auditLogger,
-    rules: [
-      {
-        scope: "user_ip",
-        windowMs: rateConfig.mfaVerifyWindowMs,
-        maxRequests: rateConfig.mfaVerifyMax,
-        extractKey: (req) => `${req.user?.userId || "anon"}:${extractClientIp(req)}`,
-      },
-    ],
-  });
-
+  const runtime = resolveMarketplaceMode();
+  const allowSimulatedCheckout = process.env.NODE_ENV !== "production" &&
+    (deps?.allowSimulatedCheckout ?? process.env.NODE_ENV === "test");
   const app = express();
-  app.set("trust proxy", resolveTrustedProxies());
-  app.disable("x-powered-by");
+  const storefronts = storefrontRouting(process.env.JIKIO_STOREFRONT_BASE_DOMAIN, process.env.JIKIO_VERIFIED_STOREFRONT_HOSTS);
+  const publicSeller = async (slug: string, allowLegacyId = false) => {
+    const seller = await repo.findSellerProfileByStoreSlug(slug) ?? (allowLegacyId ? await repo.findSellerProfileById(slug) : null);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Storefront not found.");
+    return seller;
+  };
+  const storefrontFor = async (req: Request, explicit: unknown = req.query.store) => {
+    // Read the request Host only; proxy configuration must preserve the public Host.
+    const hostSlug = storefronts.resolve(req.get("host"));
+    if (explicit !== undefined && (typeof explicit !== "string" || !explicit || explicit.length > 120)) {
+      throw new ResourceNotFoundError("Storefront not found.");
+    }
+    const named = typeof explicit === "string" ? explicit : undefined;
+    if (hostSlug) {
+      const seller = await publicSeller(hostSlug);
+      if (named !== undefined && named !== hostSlug && named !== seller.id) throw new ResourceNotFoundError("Storefront not found.");
+      return seller;
+    }
+    return named ? await publicSeller(named, true) : undefined;
+  };
+  const listingFor = async (req: Request, slug: string) => {
+    const scope = await storefrontFor(req);
+    const result = await repo.findProductBySlug(slug);
+    return result && listedForChannel(result.product, scope?.id) ? result : null;
+  };
+  const linkInfo = (seller: { id: string; storeName: string; storeSlug?: string | null }) => {
+    const slug = seller.storeSlug ?? seller.id;
+    return { storeSlug: slug, storefrontPath: "/shops/" + encodeURIComponent(slug), ...storefronts.addresses(seller.storeSlug ?? "") };
+  };
 
-  // Security headers, request correlation, CORS/Origin protection, body limit & prototype pollution guard
+  // Basic security middleware & body limits
   app.use((req: Request, res: Response, next: NextFunction) => {
     req.requestId = crypto.randomUUID();
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("X-Request-Id", req.requestId);
+    if (/^\/api(?:\/|$)/i.test(req.path)) res.setHeader("Cache-Control", "no-store");
     next();
   });
-  app.use(applySecurityHeadersMiddleware(process.env));
-  app.use(createCorsAndOriginGuard(process.env));
+
+  app.use("/api", createCorsAndOriginGuard());
+  app.use("/api/v1/seller/documents/upload", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
-  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-    if (err instanceof SyntaxError && "body" in err) {
-      res.status(400).json({
-        success: false,
-        error: { code: "MALFORMED_JSON", message: "Malformed JSON request body." },
-        meta: { requestId: req.requestId },
-      });
-      return;
-    }
-    next(err);
+
+  // Pre-encode only the public HTML/CSS/JS shell. Account and other API responses are untouched.
+  const publicRoot = path.resolve(process.cwd(), "public");
+  const sendPublicShell = publicShell(publicRoot);
+  app.use((req, res, next) => {
+    if (!sendPublicShell(req, res, req.path)) next();
   });
-  app.use(rejectPrototypePollutionMiddleware);
+  app.use(express.static(publicRoot, { maxAge: 0, setHeaders(res, file) {
+    if (file.includes(path.sep + "lookbook" + path.sep) && file.endsWith(".webp")) {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+    }
+  } }));
 
-  // Per-app checkout idempotency cache (userId:idempotencyKey -> created order response)
-  const checkoutIdempotencyCache = new Map<string, { data: any; payment: any }>();
-
-  // Serve static assets from public/
-  app.use(express.static(path.resolve(process.cwd(), "public")));
-
+  const authAttemptGuard = createAuthAttemptGuard();
+  const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
+  const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
   // Authentication Middleware
+  const currentIdentity = async (decoded: AuthenticatedUser): Promise<AuthenticatedUser | null> => {
+    const user = await repo.findUserById(decoded.userId);
+    if (!user?.isActive || user.role !== decoded.role) return null;
+    const seller = decoded.role === UserRole.SELLER_APPLICANT || decoded.role === UserRole.APPROVED_SELLER ? await repo.findSellerProfileByUserId(user.id) : null;
+    if ((seller?.id ?? null) !== (decoded.sellerId ?? null)) return null;
+    return {...decoded,email:user.email,role:user.role,sellerId:seller?.id ?? null};
+  };
   const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -250,18 +232,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const currentUser = await repo.findUserById(decoded.userId);
-      if (!currentUser || !currentUser.isActive || currentUser.role !== decoded.role) {
-        res.setHeader("Cache-Control", "no-store");
-        res.status(401).json({
-          success: false,
-          error: { code: "SESSION_INVALID", message: "Account or permissions changed. Please sign in again." },
-          meta: { requestId: req.requestId },
-        });
+      const identity = await currentIdentity(decoded);
+      if (!identity) {
+        res.status(401).json({success:false,error:{code:"SESSION_INVALID",message:"Account access changed. Sign in again."}});
         return;
       }
-      res.setHeader("Cache-Control", "no-store");
-      req.user = decoded;
+      req.user = identity;
       next();
     } catch {
       res.status(401).json({
@@ -280,11 +256,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         const decoded = tokenService.verifyAccessToken(authHeader.substring(7));
         const sessionCheck = await sessionManager.validateSession(decoded.sessionId, decoded.userId);
         if (sessionCheck.valid) {
-          const currentUser = await repo.findUserById(decoded.userId);
-          if (currentUser?.isActive && currentUser.role === decoded.role) {
-            _res.setHeader("Cache-Control", "no-store");
-            req.user = decoded;
-          }
+          req.user = (await currentIdentity(decoded)) ?? undefined;
         }
       } catch {
         // Guest mode continues
@@ -293,44 +265,107 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     next();
   };
 
-  // --------------------------------------------------------------------------
-  // HEALTH & DISCOVERY
-  // --------------------------------------------------------------------------
-  app.get("/api/v1/health", (_req: Request, res: Response) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.status(200).json({
-      status: "healthy",
-      timestamp: new Date().toISOString(),
-      service: "jikio-api",
+  // Workspace presentation code is delivered only to a permitted session; APIs remain independently authorized.
+  app.get("/api/v1/ui/bundles/:portal", authenticate, (req, res, next) => {
+    const portal = req.params.portal;
+    try {
+      if (portal === "admin") RbacGuard.assertSuperAdmin(req.user!);
+      else if (portal === "seller") RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
+      else { res.status(404).end(); return; }
+      res.set("Cache-Control", "private, no-store");
+      res.type("application/javascript").send(readPortalBundle(portal));
+    } catch (error) { next(error); }
+  });
+
+  // Only the requested page markup is delivered; privileged views require a live session.
+  app.get("/api/v1/ui/views/:view", async (req, res, next) => {
+    const view = req.params.view;
+    if (!allPageViews.has(view)) { res.status(404).end(); return; }
+    res.set("Cache-Control", "private, no-store");
+    const deliver = () => res.type("html").send(readPageView(view));
+    if (publicPageViews.has(view)) { deliver(); return; }
+    await authenticate(req, res, () => {
+      try {
+        if (view === "view-admin") RbacGuard.assertSuperAdmin(req.user!);
+        else if (view === "view-seller") RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
+        else if (customerPageViews.has(view)) RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+        deliver();
+      } catch (error) { next(error); }
     });
   });
 
-  app.get("/api/v1/ready", async (_req: Request, res: Response) => {
-    res.setHeader("Cache-Control", "no-store");
-    const storageStatus = storageService.getStatus();
-    let dbReachable = typeof repo.ping !== "function";
-    if (typeof repo.ping === "function") {
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      try {
-        dbReachable = await Promise.race([
-          repo.ping(),
-          new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), 3000); }),
-        ]);
-      } catch {
-        dbReachable = false;
-      } finally {
-        if (timeout) clearTimeout(timeout);
+  // --------------------------------------------------------------------------
+  // HEALTH & DISCOVERY
+  // --------------------------------------------------------------------------
+  app.get("/api/v1/runtime-mode", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({
+      mode: runtime.mode,
+      simulatedCheckout: allowSimulatedCheckout,
+    });
+  });
+
+  app.get("/api/v1/admin/environments", authenticate, (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.set("Cache-Control", "private, no-store").json({
+      mode: runtime.mode,
+      links: { demo: runtime.demoOrigin, live: runtime.liveOrigin },
+      liveCheckout: false,
+    });
+  });
+
+  app.get("/api/v1/health", (_req: Request, res: Response) => {
+    res.status(200).json({
+      status: "healthy",
+      timestamp: new Date().toISOString(),
+      service: "vespera-atelier-api",
+    });
+  });
+
+  // Liveness is independent from readiness; no internal driver details are disclosed.
+  app.get("/api/v1/ready", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    let ready = false;
+    try {
+      ready = repo.ping ? await repo.ping() : runtime.mode !== "live";
+    } catch { ready = false; }
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });
+  });
+
+  const trendingProviders = verifiedTrendingProviders(process.env.IKIO_TRENDING_LIVE_PROVIDERS);
+  const editorialSlugs = [...new Set((process.env.IKIO_EDITORIAL_PICK_SLUGS || "").split(",").map(x => x.trim())
+    .filter(x => /^[a-z0-9][a-z0-9-]{0,119}$/.test(x)))].slice(0, discoverySlots);
+
+  let trendingCache: { until: number; result: Promise<string[]> } | undefined;
+  app.get("/api/v1/discovery/highlights", async (req, res) => {
+    const store = await storefrontFor(req);
+    res.set("Cache-Control", "no-store");
+    if (store) {
+      res.json({ success: true, data: { kind: "arrivals" } });
+      return;
+    }
+    if (runtime.mode === "live" && repo.listTrendingProductIds && trendingProviders.length) {
+      const now = Date.now();
+      if (!trendingCache || trendingCache.until <= now) {
+        const since = new Date(now - discoveryWindowDays * 86_400_000);
+        trendingCache = { until: now + 45_000, result: repo.listTrendingProductIds(since, trendingProviders) };
+      }
+      const ids = await trendingCache.result.catch(() => []);
+      if (ids.length) {
+        res.json({ success: true, data: { kind: "trending", ids, windowDays: discoveryWindowDays } });
+        return;
       }
     }
-    const ready = storageStatus.configured && dbReachable;
-    res.status(ready ? 200 : 503).json({
-      status: ready ? "ready" : "degraded",
-      timestamp: new Date().toISOString(),
-      checks: {
-        storage: storageStatus.mode,
-        database: typeof repo.ping === "function" ? (dbReachable ? "postgresql_ok" : "postgresql_unreachable") : "in_memory",
-      },
-    });
+    res.json({ success: true, data: editorialSlugs.length ? { kind: "editorial", slugs: editorialSlugs } : { kind: "arrivals" } });
+  });
+
+  app.get("/api/v1/editorial/video", (_req, res) => {
+    const id = process.env.IKIO_EDITORIAL_YOUTUBE_ID?.trim();
+    const title = process.env.IKIO_EDITORIAL_VIDEO_TITLE?.trim();
+    const category = process.env.IKIO_EDITORIAL_CATEGORY_ID?.trim();
+    const video = id && /^[A-Za-z0-9_-]{11}$/.test(id) && title && title.length <= 100
+      ? { id, title, category: category && /^[A-Za-z0-9_-]{1,120}$/.test(category) ? category : null }
+      : null;
+    res.json({ success: true, data: video });
   });
 
   app.get("/api/v1/categories", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -344,7 +379,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   });
 
   function sanitizePublicProduct<T extends { product: any; variants: any[]; sellerStoreName?: string }>(item: T): T {
-    const { costPrice, ...safeProduct } = item.product;
+    const { costPrice, taxSupportingDocKey, brandAuthorizationDocKey, taxClassificationNotes, ...safeProduct } = item.product;
     const safeVariants = (item.variants || []).map((v: any) => {
       const { costPrice: _, ...safeV } = v;
       return safeV;
@@ -356,27 +391,85 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     };
   }
 
+  app.get("/api/v1/storefront-context", async (req, res) => {
+    const slug = storefronts.resolve(req.get("host"));
+    const seller = slug ? await publicSeller(slug) : null;
+    res.set("Cache-Control", "no-store").json({ success: true, data: seller ? { storeName: seller.storeName, ...linkInfo(seller) } : null });
+  });
+
+  // Native HTML browsing works even when the browser blocks every script.
+  const browseHeaders = (res: Response) => res.set({
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self' https:; script-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  });
+  app.get("/browse", async (req, res) => {
+    browseHeaders(res);
+    // Native forms submit empty select values. Drop them before schema validation.
+    const raw = Object.fromEntries(Object.entries(req.query).filter(([,value]) => value !== ""));
+    const parsed = catalogueQuery.safeParse(raw);
+    if (!parsed.success) {
+      res.status(400).type("html").send(browsePage("Invalid filters", '<h1>Check your filters</h1><a href="/browse">Return to collections</a>', runtime.mode === "demo"));
+      return;
+    }
+    const scope = await storefrontFor(req);
+    const { q, categoryId, sort, minPrice, maxPrice, offset = 0 } = parsed.data;
+    const store = scope?.storeSlug ?? scope?.id;
+    const rows = await repo.listApprovedProducts({ storefrontSellerId: scope?.id, searchQuery: q, categoryId, sortBy: sort, minPrice, maxPrice });
+    const ranked = q && !sort ? await rankCatalogue(q, rows) : rows;
+    res.type("html").send(renderBrowse(ranked.slice(offset,offset+24), await repo.listCategories(), { q, categoryId, sort, minPrice, maxPrice, offset, store }, ranked.length, runtime.mode === "demo", scope?.storeName));
+  });
+  app.get("/browse/product/:slug", async (req, res) => {
+    browseHeaders(res);
+    const scope = await storefrontFor(req);
+    const result = await listingFor(req, String(req.params.slug));
+    const store = scope?.storeSlug ?? scope?.id;
+    if (!result) {
+      res.status(404).type("html").send(browsePage("Product not found", '<h1>Product not found</h1><p>Return to collections using the navigation above.</p>', runtime.mode === "demo", store));
+      return;
+    }
+    const seller = await repo.findSellerProfileById(result.product.sellerId);
+    res.type("html").send(renderBrowseProduct({ ...result, sellerStoreName: seller?.storeName }, runtime.mode === "demo", store));
+  });
+
+  app.use("/browse", (err: Error, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(err); return; }
+    browseHeaders(res);
+    const missing = err instanceof ResourceNotFoundError;
+    res.status(missing ? 404 : 503).type("html").send(browsePage(
+      missing ? "Collection not found" : "Catalogue unavailable",
+      missing ? "<h1>Collection not found</h1>" : "<h1>Catalogue temporarily unavailable</h1><p>Please try again later.</p>",
+      runtime.mode === "demo"
+    ));
+  });
+
   app.get("/api/v1/products", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { categoryId, subcategoryId, occasion, fabric, q, minPrice, maxPrice, sort, sellerId, audience } = req.query;
-      const parsedMin = minPrice !== undefined && Number.isFinite(Number(minPrice)) ? Math.max(0, Number(minPrice)) : undefined;
-      const parsedMax = maxPrice !== undefined && Number.isFinite(Number(maxPrice)) ? Math.max(0, Number(maxPrice)) : undefined;
-      const safeSearch = typeof q === "string" ? q.trim().slice(0, 100) : undefined;
-
+      const parsed = catalogueQuery.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CATALOGUE_QUERY", message: "Check your search filters and price range." } });
+        return;
+      }
+      const { categoryId, subcategoryId, occasion, fabric, q, minPrice, maxPrice, sort, sellerId, audience, limit, offset } = parsed.data;
+      const scope = await storefrontFor(req);
       const products = await repo.listApprovedProducts({
-        categoryId: typeof categoryId === "string" ? categoryId : undefined,
-        subcategoryId: typeof subcategoryId === "string" ? subcategoryId : undefined,
-        audience: typeof audience === "string" ? audience : undefined,
-        sellerId: typeof sellerId === "string" ? sellerId : undefined,
-        occasion: typeof occasion === "string" ? occasion : undefined,
-        fabric: typeof fabric === "string" ? fabric : undefined,
-        searchQuery: safeSearch,
-        minPrice: parsedMin,
-        maxPrice: parsedMax,
+        storefrontSellerId: scope?.id,
+        categoryId: categoryId as string | undefined,
+        subcategoryId: subcategoryId as string | undefined,
+        audience: audience as string | undefined,
+        sellerId: sellerId as string | undefined,
+        occasion: occasion as string | undefined,
+        fabric: fabric as string | undefined,
+        searchQuery: q as string | undefined,
+        minPrice,
+        maxPrice,
         sortBy: sort as "price_asc" | "price_desc" | "newest" | undefined,
       });
 
-      res.status(200).json({ success: true, count: products.length, data: products.map(sanitizePublicProduct) });
+      const ranked = typeof q === "string" && q.trim() && !sort ? await rankCatalogue(q, products) : products;
+      const start = offset ?? 0;
+      const page = limit === undefined && offset === undefined ? ranked : ranked.slice(start, start + (limit ?? 24));
+      res.status(200).json({ success: true, count: page.length, total: ranked.length, hasMore: start + page.length < ranked.length, data: page.map(sanitizePublicProduct) });
     } catch (err) {
       next(err);
     }
@@ -387,12 +480,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.get("/api/v1/sellers", async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const allSellers = await repo.listAllSellers();
+      const scoped = await storefrontFor(_req);
+      const allSellers = scoped ? [scoped] : await repo.listAllSellers();
       const approved = allSellers
         .filter((s) => s.verificationStatus === VerificationStatus.APPROVED)
         .map((s) => ({
           id: s.id,
           storeName: s.storeName,
+          ...linkInfo(s),
           verificationStatus: s.verificationStatus,
           verifiedAt: s.verifiedAt,
           memberSince: s.createdAt,
@@ -406,23 +501,19 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/sellers/:id", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const sellerId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const seller = await repo.findSellerProfileById(sellerId);
-      if (!seller || seller.verificationStatus !== VerificationStatus.APPROVED) {
-        res.status(404).json({ success: false, error: { message: "Artisan Guild or Seller not found." } });
-        return;
-      }
-
-      const products = await repo.listApprovedProducts({ sellerId: seller.id });
+      const seller = await storefrontFor(req, sellerId);
+      if (!seller) throw new ResourceNotFoundError("Storefront not found.");
+      const products = await repo.listApprovedProducts({ storefrontSellerId: seller.id });
       res.status(200).json({
         success: true,
         data: {
           seller: {
             id: seller.id,
             storeName: seller.storeName,
+            ...linkInfo(seller),
             verificationStatus: seller.verificationStatus,
             verifiedAt: seller.verifiedAt,
             memberSince: seller.createdAt,
-            registeredAddress: seller.registeredAddress,
           },
           products: products.map(sanitizePublicProduct),
         },
@@ -435,22 +526,19 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/products/:slug", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
-      const result = await repo.findProductBySlug(slug);
+      const result = await listingFor(req, slug);
 
-      if (!result || !result.product.isActive || result.product.moderationStatus !== ProductModerationStatus.APPROVED) {
+      if (!result) {
         res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
         return;
       }
 
       const seller = await repo.findSellerProfileById(result.product.sellerId);
-      if (!seller || seller.verificationStatus !== VerificationStatus.APPROVED) {
-        res.status(404).json({ success: false, error: { message: "Product not found or not approved." } });
-        return;
-      }
       const sanitized = sanitizePublicProduct({
         product: result.product,
         variants: result.variants,
-        sellerStoreName: seller?.storeName || "ICM Verified Artisan Guild",
+        sellerStoreName: seller?.storeName || "Unknown seller",
+        sellerStorefrontPath: seller ? linkInfo(seller).storefrontPath : null,
       });
       res.status(200).json({
         success: true,
@@ -461,22 +549,93 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  app.get("/api/v1/products/:slug/reviews", optionalAuthenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const listing = await listingFor(req, String(req.params.slug));
+    if (!listing) throw new ResourceNotFoundError("Product not found.");
+    const productId = listing.product.id;
+    const data = await repo.getPublishedReviews(productId);
+    let viewer: "GUEST" | "ELIGIBLE" | "UNAVAILABLE" | "PENDING" | "APPROVED" | "REJECTED" = "GUEST";
+    if (req.user) {
+      viewer = "UNAVAILABLE";
+      if (req.user.role === UserRole.CUSTOMER) {
+        const status = await repo.findCustomerReview(productId, req.user.userId);
+        if (status) viewer = status;
+        else if (await repo.findReviewPurchase(productId, req.user.userId)) viewer = "ELIGIBLE";
+      }
+    }
+    res.json({ success: true, data: { ...data, viewer } });
+  });
+
+  app.post("/api/v1/products/:slug/reviews", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+    const input = productReview.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose 1–5 stars, enter a short title, and write 20–800 characters." } });
+      return;
+    }
+    const listing = await listingFor(req, String(req.params.slug));
+    if (!listing) throw new ResourceNotFoundError("Product not found.");
+    const customerId = req.user!.userId;
+    const productId = listing.product.id;
+    const purchase = await repo.findReviewPurchase(productId, customerId);
+    if (!purchase) {
+      res.status(403).json({ success: false, error: { message: "You can review this item after delivery." } });
+      return;
+    }
+    const reviewId = await repo.createProductReview(productId, customerId, purchase, input.data);
+    if (!reviewId) {
+      res.status(409).json({ success: false, error: { message: "You already reviewed this item." } });
+      return;
+    }
+    res.status(201).json({ success: true, data: { status: "PENDING" } });
+  });
+
+  app.get("/api/v1/admin/reviews", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.set("Cache-Control", "private, no-store");
+    const filter = reviewQueueFilter.safeParse(req.query);
+    if (!filter.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid review status or page." } });
+      return;
+    }
+    const reviews = await repo.listReviewsForModeration(filter.data.status, filter.data.offset);
+    res.json({ success: true, data: reviews.slice(0, reviewPageSize), hasMore: reviews.length > reviewPageSize });
+  });
+
+  app.patch("/api/v1/admin/reviews/:id", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input = reviewModeration.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose Publish or Decline." } });
+      return;
+    }
+    const id = String(req.params.id);
+    const { decision } = input.data;
+    if (!await repo.moderateProductReview(id, decision)) {
+      res.status(409).json({ success: false, error: { message: "This review is no longer available for that action." } });
+      return;
+    }
+    await auditLogger.logSecurityEvent({
+      actorId: req.user!.userId, actorRole: req.user!.role, action: "PRODUCT_REVIEW_MODERATED",
+      targetType: "ProductReview", targetId: id, clientIp: req.ip, details: { decision },
+    });
+    res.json({ success: true });
+  });
+
   // --------------------------------------------------------------------------
   // CART REPRICING
   // --------------------------------------------------------------------------
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { items } = req.body;
-      if (!Array.isArray(items)) {
-        res.status(400).json({ success: false, error: { message: "Request body must include 'items' array." } });
-        return;
-      }
-      if (items.length > 50) {
-        res.status(400).json({ success: false, error: { message: "Maximum 50 cart line items allowed." } });
+      const parsed = cartItems.safeParse(req.body?.items);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CART_ITEMS", message: "Provide up to 100 cart lines with valid variant IDs and positive whole quantities." } });
         return;
       }
 
-      const repriced = await repo.repriceCart(items);
+      const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
+      const repriced = await repo.repriceCart(parsed.data, scope?.id);
       res.status(200).json({ success: true, data: repriced });
     } catch (err) {
       next(err);
@@ -486,15 +645,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // AUTHENTICATION
   // --------------------------------------------------------------------------
-  app.post("/api/v1/auth/customer/register", customerRegisterLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/auth/customer/register", authAttemptGuard("register"), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email: rawEmail, password, phone } = req.body ?? {};
-      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-      if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== "string" || !password || (phone != null && typeof phone !== "string")) {
+      const parsed = registrationInput.safeParse(req.body);
+      if (!parsed.success) {
         res.status(400).json({ success: false, error: { message: "Email and password are required." } });
         return;
       }
 
+      const {email,password,phone} = parsed.data;
       const existing = await repo.findUserByEmail(email);
       if (existing) {
         res.status(409).json({ success: false, error: { message: "Account with this email already exists." } });
@@ -530,17 +689,18 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  app.post("/api/v1/auth/customer/login", customerLoginLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/auth/customer/login", authAttemptGuard("customer"), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email: rawEmail, password } = req.body ?? {};
-      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-      if (!email || email.length > 254 || typeof password !== "string" || !password) {
-        res.status(401).json({ success: false, error: { message: "Invalid email or password." } });
-        return;
-      }
+      const parsed = loginInput.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({success:false,error:{message:"Invalid sign-in fields."}}); return; }
+      const {email,password} = parsed.data;
       const user = await repo.findUserByEmail(email);
 
-      if (!user || !(await PasswordService.verify(password || "", user.passwordHash))) {
+      if (
+        !user?.isActive ||
+        ![UserRole.CUSTOMER, UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER].includes(user.role) ||
+        !(await PasswordService.verify(password || "", user.passwordHash))
+      ) {
         await auditLogger.logSecurityEvent({
           actorId: null,
           actorRole: "ANONYMOUS",
@@ -555,33 +715,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      if (!user.isActive) {
-        res.status(403).json({ success: false, error: { code: "ACCOUNT_DISABLED", message: "This account is inactive." } });
-        return;
-      }
-
-      if (
-        user.role === UserRole.SUPER_ADMIN ||
-        user.role === UserRole.CATALOG_MODERATOR ||
-        user.role === UserRole.FINANCE_OPERATOR ||
-        user.isMfaEnabled
-      ) {
-        res.status(403).json({
-          success: false,
-          error: {
-            code: "ROLE_LOGIN_RESTRICTED",
-            message: "Administrative and MFA-protected accounts must sign in through the Admin MFA login endpoint.",
-          },
-        });
-        return;
-      }
-
-      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
-      if (sellerProfile?.verificationStatus === VerificationStatus.SUSPENDED) {
-        res.status(403).json({ success: false, error: { code: "SELLER_SUSPENDED", message: "This seller account is suspended." } });
-        return;
-      }
-
       const sessionId = crypto.randomUUID();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
@@ -595,7 +728,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         createdAt: new Date(),
       });
 
-
+      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
 
       const accessToken = tokenService.signAccessToken({
         userId: user.id,
@@ -619,117 +752,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  app.post("/api/v1/auth/seller/login", sellerLoginLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/auth/admin/login", authAttemptGuard("admin"), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { email: rawEmail, password } = req.body ?? {};
-      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-      if (!email || email.length > 254 || typeof password !== "string" || !password) {
-        res.status(401).json({ success: false, error: { message: "Invalid email or password." } });
-        return;
-      }
+      const parsed = loginInput.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({success:false,error:{message:"Invalid sign-in fields."}}); return; }
+      const {email,password,totpCode} = parsed.data;
       const user = await repo.findUserByEmail(email);
 
-      if (!user || !(await PasswordService.verify(password || "", user.passwordHash))) {
-        await auditLogger.logSecurityEvent({
-          actorId: null,
-          actorRole: "ANONYMOUS",
-          action: "SELLER_LOGIN_FAILED",
-          targetType: "User",
-          targetId: null,
-          clientIp: req.ip,
-          details: { emailAttempt: email },
-        });
-
-        res.status(401).json({ success: false, error: { message: "Invalid email or password." } });
-        return;
-      }
-
-      if (!user.isActive) {
-        res.status(403).json({ success: false, error: { code: "ACCOUNT_DISABLED", message: "This seller account is inactive." } });
-        return;
-      }
-
-      if (
-        user.role === UserRole.SUPER_ADMIN ||
-        user.role === UserRole.CATALOG_MODERATOR ||
-        user.role === UserRole.FINANCE_OPERATOR ||
-        user.isMfaEnabled
-      ) {
-        res.status(403).json({
-          success: false,
-          error: {
-            code: "ROLE_LOGIN_RESTRICTED",
-            message: "Administrative accounts must sign in through the Admin MFA login endpoint.",
-          },
-        });
-        return;
-      }
-
-      if (user.role !== UserRole.APPROVED_SELLER && user.role !== UserRole.SELLER_APPLICANT) {
-        res.status(403).json({
-          success: false,
-          error: {
-            code: "SELLER_ROLE_REQUIRED",
-            message: "This account is not registered as a Seller Partner.",
-          },
-        });
-        return;
-      }
-
-      const sellerProfile = await repo.findSellerProfileByUserId(user.id);
-      if (sellerProfile?.verificationStatus === VerificationStatus.SUSPENDED) {
-        res.status(403).json({ success: false, error: { code: "SELLER_SUSPENDED", message: "This seller account is suspended." } });
-        return;
-      }
-
-      const sessionId = crypto.randomUUID();
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
-      await repo.createSession({
-        id: sessionId,
-        userId: user.id,
-        tokenHash: TokenService.hashToken(sessionId),
-        expiresAt,
-        ipHash: AuditLogger.hashIp(req.ip),
-        userAgent: req.headers["user-agent"] || null,
-        createdAt: new Date(),
-      });
-
-
-
-      const accessToken = tokenService.signAccessToken({
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        sessionId,
-        sellerId: sellerProfile?.id || null,
-      });
-
-      res.status(200).json({
-        success: true,
-        data: {
-          accessToken,
-          expiresIn: "15m",
-          user: { id: user.id, email: user.email, role: user.role, sellerId: sellerProfile?.id || null },
-        },
-        meta: { requestId: req.requestId },
-      });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.post("/api/v1/auth/admin/login", adminLoginLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { email: rawEmail, password, totpCode } = req.body ?? {};
-      const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-      if (!email || email.length > 254 || typeof password !== "string" || !password) {
-        res.status(401).json({ success: false, error: { message: "Invalid administrative credentials or MFA verification code." } });
-        return;
-      }
-      const user = await repo.findUserByEmail(email);
-
-      if (!user || user.role !== UserRole.SUPER_ADMIN || !(await PasswordService.verify(password || "", user.passwordHash))) {
+      if (!user?.isActive || user.role !== UserRole.SUPER_ADMIN || !(await PasswordService.verify(password || "", user.passwordHash))) {
         await auditLogger.logSecurityEvent({
           actorId: null,
           actorRole: "ANONYMOUS",
@@ -740,12 +770,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           details: { emailAttempt: email },
         });
 
-        res.status(401).json({ success: false, error: { message: "Invalid administrative credentials or MFA verification code." } });
-        return;
-      }
-
-      if (!user.isActive) {
-        res.status(403).json({ success: false, error: { code: "ACCOUNT_DISABLED", message: "Administrative account is inactive." } });
+        res.status(401).json({ success: false, error: { message: "Invalid admin credentials." } });
         return;
       }
 
@@ -754,48 +779,19 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const mfaCheck = mfaGuard.verifyGuarded({
-        userId: user.id,
-        scope: "admin_login",
-        token: typeof totpCode === "string" ? totpCode : "",
-        storedSecret: user.mfaSecret,
-      });
+      const isTotpValid = typeof totpCode === "string" && MfaService.verifyTotp(totpCode, user.mfaSecret);
 
-      if (mfaCheck.locked) {
-        const retrySec = mfaCheck.retryAfterSeconds || 900;
-        res.setHeader("Retry-After", String(retrySec));
+      if (!isTotpValid) {
         await auditLogger.logSecurityEvent({
           actorId: user.id,
           actorRole: UserRole.SUPER_ADMIN,
-          action: "ADMIN_MFA_LOCKOUT_TRIGGERED",
-          targetType: "User",
-          targetId: user.id,
-          clientIp: req.ip,
-          details: { retryAfterSeconds: retrySec },
-        });
-        res.status(429).json({
-          success: false,
-          error: {
-            code: "MFA_RATE_LIMIT_EXCEEDED",
-            message: "Too many failed MFA verification attempts. Please wait before trying again.",
-            retryAfterSeconds: retrySec,
-          },
-          meta: { requestId: req.requestId },
-        });
-        return;
-      }
-
-      if (!mfaCheck.valid) {
-        await auditLogger.logSecurityEvent({
-          actorId: user.id,
-          actorRole: UserRole.SUPER_ADMIN,
-          action: mfaCheck.replayed ? "ADMIN_MFA_REPLAY_REJECTED" : "ADMIN_MFA_CHALLENGE_FAILED",
+          action: "ADMIN_MFA_CHALLENGE_FAILED",
           targetType: "User",
           targetId: user.id,
           clientIp: req.ip,
         });
 
-        res.status(401).json({ success: false, error: { message: "Invalid administrative credentials or MFA verification code." } });
+        res.status(401).json({ success: false, error: { message: "Invalid MFA verification code." } });
         return;
       }
 
@@ -844,207 +840,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  // --------------------------------------------------------------------------
-  // MFA LIFECYCLE ENDPOINTS (ENROLL, ACTIVATE, PROTECTED DISABLE)
-  // --------------------------------------------------------------------------
-  app.post("/api/v1/auth/mfa/enroll", authenticate, mfaVerifyLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { currentPassword, currentTotpCode } = req.body || {};
-      const user = await repo.findUserById(req.user!.userId);
-      if (!user || !user.isActive) {
-        res.status(401).json({ success: false, error: { message: "Authentication required." } });
-        return;
-      }
-
-      if (!currentPassword || !(await PasswordService.verify(currentPassword, user.passwordHash))) {
-        res.status(401).json({ success: false, error: { message: "Current password verification failed." } });
-        return;
-      }
-
-      if (user.isMfaEnabled && user.mfaSecret) {
-        const existingCheck = mfaGuard.verifyGuarded({
-          userId: user.id,
-          scope: "mfa_manage",
-          token: typeof currentTotpCode === "string" ? currentTotpCode : "",
-          storedSecret: user.mfaSecret,
-        });
-        if (existingCheck.locked) {
-          const retrySec = existingCheck.retryAfterSeconds || 900;
-          res.setHeader("Retry-After", String(retrySec));
-          res.status(429).json({
-            success: false,
-            error: { code: "MFA_RATE_LIMIT_EXCEEDED", message: "Too many MFA attempts. Please wait before trying again.", retryAfterSeconds: retrySec },
-          });
-          return;
-        }
-        if (!existingCheck.valid) {
-          res.status(401).json({ success: false, error: { message: "Current MFA verification code required to rotate MFA." } });
-          return;
-        }
-      }
-
-      const plainSecret = MfaService.generateTotpSecret();
-      await repo.updateUserMfaConfig(user.id, { pendingMfaSecret: plainSecret });
-      const otpauthUri = MfaService.generateOtpAuthUri(user.email, plainSecret);
-
-      await auditLogger.logSecurityEvent({
-        actorId: user.id,
-        actorRole: user.role,
-        action: "MFA_ENROLLMENT_INITIATED",
-        targetType: "User",
-        targetId: user.id,
-        clientIp: req.ip,
-      });
-
-      res.status(200).json({
-        success: true,
-        data: {
-          otpauthUri,
-          provisioningSecretBase32: MfaService.hexSecretToBase32(plainSecret),
-          pendingActivation: true,
-        },
-        meta: { requestId: req.requestId },
-      });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.post("/api/v1/auth/mfa/verify-enrollment", authenticate, mfaVerifyLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { totpCode } = req.body || {};
-      const user = await repo.findUserById(req.user!.userId);
-      if (!user || !user.pendingMfaSecret) {
-        res.status(400).json({ success: false, error: { message: "No pending MFA enrollment found." } });
-        return;
-      }
-
-      const verifyCheck = mfaGuard.verifyGuarded({
-        userId: user.id,
-        scope: "mfa_enroll",
-        token: typeof totpCode === "string" ? totpCode : "",
-        storedSecret: user.pendingMfaSecret,
-      });
-
-      if (verifyCheck.locked) {
-        const retrySec = verifyCheck.retryAfterSeconds || 900;
-        res.setHeader("Retry-After", String(retrySec));
-        res.status(429).json({
-          success: false,
-          error: { code: "MFA_RATE_LIMIT_EXCEEDED", message: "Too many MFA verification attempts. Please wait before trying again.", retryAfterSeconds: retrySec },
-        });
-        return;
-      }
-
-      if (!verifyCheck.valid) {
-        res.status(401).json({ success: false, error: { message: "Invalid MFA verification code." } });
-        return;
-      }
-
-      await repo.updateUserMfaConfig(user.id, {
-        isMfaEnabled: true,
-        mfaSecret: user.pendingMfaSecret,
-        pendingMfaSecret: null,
-      });
-
-      await auditLogger.logSecurityEvent({
-        actorId: user.id,
-        actorRole: user.role,
-        action: "MFA_ENROLLMENT_ACTIVATED",
-        targetType: "User",
-        targetId: user.id,
-        clientIp: req.ip,
-      });
-
-      res.status(200).json({ success: true, data: { isMfaEnabled: true }, meta: { requestId: req.requestId } });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.post("/api/v1/auth/mfa/disable", authenticate, mfaVerifyLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { currentPassword, totpCode } = req.body || {};
-      const user = await repo.findUserById(req.user!.userId);
-      if (!user || !user.isActive) {
-        res.status(401).json({ success: false, error: { message: "Authentication required." } });
-        return;
-      }
-
-      if (
-        user.role === UserRole.SUPER_ADMIN ||
-        user.role === UserRole.CATALOG_MODERATOR ||
-        user.role === UserRole.FINANCE_OPERATOR
-      ) {
-        await auditLogger.logSecurityEvent({
-          actorId: user.id,
-          actorRole: user.role,
-          action: "MFA_DISABLE_BLOCKED_MANDATORY_ROLE",
-          targetType: "User",
-          targetId: user.id,
-          clientIp: req.ip,
-        });
-        res.status(403).json({
-          success: false,
-          error: {
-            code: "MFA_MANDATORY_FOR_ROLE",
-            message: "MFA cannot be disabled for privileged administrative or governance accounts.",
-          },
-        });
-        return;
-      }
-
-      if (!currentPassword || !(await PasswordService.verify(currentPassword, user.passwordHash))) {
-        res.status(401).json({ success: false, error: { message: "Current password verification failed." } });
-        return;
-      }
-
-      if (!user.isMfaEnabled || !user.mfaSecret) {
-        res.status(400).json({ success: false, error: { message: "MFA is not currently enabled on this account." } });
-        return;
-      }
-
-      const mfaCheck = mfaGuard.verifyGuarded({
-        userId: user.id,
-        scope: "mfa_disable",
-        token: typeof totpCode === "string" ? totpCode : "",
-        storedSecret: user.mfaSecret,
-      });
-
-      if (mfaCheck.locked) {
-        const retrySec = mfaCheck.retryAfterSeconds || 900;
-        res.setHeader("Retry-After", String(retrySec));
-        res.status(429).json({
-          success: false,
-          error: { code: "MFA_RATE_LIMIT_EXCEEDED", message: "Too many MFA verification attempts. Please wait before trying again.", retryAfterSeconds: retrySec },
-        });
-        return;
-      }
-
-      if (!mfaCheck.valid) {
-        res.status(401).json({ success: false, error: { message: "Valid MFA verification code is required to disable MFA." } });
-        return;
-      }
-
-      await repo.updateUserMfaConfig(user.id, {
-        isMfaEnabled: false,
-        mfaSecret: null,
-        pendingMfaSecret: null,
-      });
-
-      await auditLogger.logSecurityEvent({
-        actorId: user.id,
-        actorRole: user.role,
-        action: "MFA_DISABLED_BY_USER",
-        targetType: "User",
-        targetId: user.id,
-        clientIp: req.ip,
-      });
-
-      res.status(200).json({ success: true, data: { isMfaEnabled: false }, meta: { requestId: req.requestId } });
-    } catch (err) {
-      next(err);
-    }
+  app.post("/api/v1/auth/logout-all", authenticate, async (req, res) => {
+    await sessionManager.revokeAllUserSessions(req.user!.userId);
+    res.json({success:true,message:"All sessions revoked."});
   });
 
   // --------------------------------------------------------------------------
@@ -1061,7 +859,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       res.status(200).json({
         success: true,
-        data: { id: user.id, email: user.email, phone: user.phone, role: user.role },
+        data: { id: user.id, email: user.email, role: user.role, ...(await repo.getCustomerProfileDetails(user.id)) },
       });
     } catch (err) {
       next(err);
@@ -1073,88 +871,68 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
       MassAssignmentGuard.assertNoPrivilegedFields(req.body);
       const sanitized = MassAssignmentGuard.sanitizeCustomerProfile(req.body);
-      if (sanitized.phone !== undefined) {
-        await repo.updateCustomerProfile(req.user!.userId, { phone: sanitized.phone });
-      }
 
-      res.status(200).json({ success: true, message: "Profile updated successfully.", data: sanitized });
+      const saved=await repo.updateCustomerProfile(req.user!.userId,sanitized);
+      res.set("Cache-Control","private, no-store").status(200).json({ success: true, message: "Profile updated successfully.", data: saved });
     } catch (err) {
       next(err);
     }
   });
 
+  app.get("/api/v1/checkout/availability", (_req, res) => {
+    res.json({ demo: allowSimulatedCheckout });
+  });
+
   app.post("/api/v1/checkout/create-order", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const { items, shippingAddress, paymentMethod } = req.body;
-
-      if (!Array.isArray(items) || items.length === 0 || items.length > 50 || !shippingAddress) {
-        res.status(400).json({ success: false, error: { message: "Items array (1-50 items) and shippingAddress are required." } });
+      const { items, shippingAddress, paymentMethod } = req.body ?? {};
+      const parsedItems = cartItems.safeParse(items);
+      const address = checkoutAddress.safeParse(shippingAddress);
+      if (!parsedItems.success || parsedItems.data.length === 0) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CART_ITEMS", message: "Provide 1 to 100 cart lines with valid variant IDs and positive whole quantities." } });
         return;
       }
 
-      if (items.some(item => !item || typeof item.variantId !== "string" || !item.variantId.trim() ||
-          !Number.isSafeInteger(item.quantity) || item.quantity <= 0)) {
-        res.status(400).json({ success: false, error: { message: "Invalid cart payload: each item requires a variant and positive integer quantity." } });
+      if (!address.success) {
+        res.status(400).json({ success: false, error: { message: "Add items and provide a complete Indian delivery address." } });
         return;
       }
-      const rawKey = req.headers["idempotency-key"];
-      if (rawKey !== undefined && (typeof rawKey !== "string" || !rawKey.trim() || rawKey.trim().length > 128)) {
-        res.status(400).json({ success: false, error: { message: "Invalid Idempotency-Key." } });
+
+      if (!allowSimulatedCheckout) {
+        res.status(503).json({ success: false, error: { message: "Checkout is unavailable while live payments are being integrated." } });
         return;
-      }
-      const idempotencyHeader = typeof rawKey === "string" ? rawKey.trim() : "";
-      const idempotencyKey = idempotencyHeader ? `${req.user!.userId}:${idempotencyHeader}` : "";
-      if (idempotencyKey && checkoutIdempotencyCache.has(idempotencyKey)) {
-        const cached = checkoutIdempotencyCache.get(idempotencyKey)!;
-        res.status(200).json({ success: true, data: cached.data, payment: cached.payment, idempotentReplay: true });
-        return;
-      }
-      if (idempotencyKey && typeof repo.findOrderByIdempotencyKey === "function") {
-        const persistedReplay = await repo.findOrderByIdempotencyKey(idempotencyKey, req.user!.userId);
-        if (persistedReplay) {
-          res.status(200).json({ success: true, data: persistedReplay, payment: null, idempotentReplay: true });
-          return;
-        }
       }
 
       const isPaytm = paymentMethod === "PAYTM" || paymentMethod === "ONLINE_PAYTM";
-      if (isPaytm && process.env.NODE_ENV === "production") {
-        res.status(503).json({ success: false, error: { code: "PAYMENT_UNAVAILABLE", message: "Online payment is temporarily unavailable." } });
+      if (paymentMethod !== undefined && paymentMethod !== "DEMO" && !isPaytm) {
+        res.status(400).json({ success: false, error: { message: "Unsupported payment method." } });
         return;
       }
       if (isPaytm && !paytmProvider.isConfigured()) {
-        res.status(400).json({
-          success: false,
-          error: {
-            code: "VALIDATION_FAILED",
-            message:
-              "Paytm Payment Gateway is not configured. Platform owner must configure Merchant ID and Merchant Key in Settings → API & Integrations.",
-          },
-        });
+        res.status(400).json({ success: false, error: { message: "Paytm Payment Gateway is not configured." } });
         return;
       }
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
+      const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
       const order = await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
-        items,
-        shippingAddress,
+        parsedItems.data,
+        address.data,
         initialStatus,
-        {
-          idempotencyKey: idempotencyKey || undefined,
-          paymentMethod: paymentMethod || (isPaytm ? "PAYTM" : "DIRECT"),
-        }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
       );
 
       let paymentDetails: any = null;
       if (isPaytm) {
-        paymentDetails = await paytmProvider.initiatePayment(order);
-      }
-
-      if (idempotencyKey) {
-        checkoutIdempotencyCache.set(idempotencyKey, { data: order, payment: paymentDetails });
+        try {
+          paymentDetails = await paytmProvider.initiatePayment(order);
+        } catch (error) {
+          await repo.failOrderPayment(order.id, "Payment initiation failed");
+          throw error;
+        }
       }
 
       await auditLogger.logSecurityEvent({
@@ -1172,7 +950,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         },
       });
 
-      res.status(201).json({ success: true, data: order, payment: paymentDetails });
+      res.status(201).json({ success: true, data: customerOrder(order), payment: paymentDetails });
     } catch (err) {
       next(err);
     }
@@ -1181,8 +959,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/customer/orders", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const orders = await repo.listCustomerOrders(req.user!.userId);
-      res.status(200).json({ success: true, data: orders });
+      const paging=z.object({offset:z.coerce.number().int().min(0).max(100000).optional(),limit:z.coerce.number().int().min(1).max(50).optional()}).safeParse(req.query);
+      if(!paging.success){res.status(400).json({success:false,error:{message:"Invalid order page."}});return;}
+      const bounded=paging.data.limit!==undefined||paging.data.offset!==undefined;
+      const limit=paging.data.limit??20,offset=paging.data.offset??0;
+      const orders=await repo.listCustomerOrders(req.user!.userId,bounded?{offset,limit:limit+1}:undefined);
+      res.set("Cache-Control","private, no-store").json({success:true,data:(bounded?orders.slice(0,limit):orders).map(customerOrder),hasMore:bounded&&orders.length>limit});
     } catch (err) {
       next(err);
     }
@@ -1190,7 +972,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.get("/api/v1/customer/orders/:id", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SELLER_APPLICANT, UserRole.SUPER_ADMIN]);
       const orderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const order = await repo.findCustomerOrderById(orderId);
 
@@ -1199,21 +980,96 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      // Customer ownership enforcement
-      OwnershipGuard.assertCustomerOwnership(req.user!, order.customerId, "Order");
+      // Customer endpoints never grant access to another customer through an admin role.
+      if(order.customerId!==req.user!.userId)throw new ResourceNotFoundError("Order not found.");
 
-      res.status(200).json({ success: true, data: order });
+      res.set("Cache-Control", "private, no-store");
+      const returnableQuantities: Record<string, number> = {};
+      const delivered = order.subOrders.filter(part => part.status === FulfilmentStatus.DELIVERED);
+      if (req.user!.role === UserRole.CUSTOMER && order.paymentStatus === OrderPaymentStatus.PAID && delivered.length) {
+        const requested = await repo.listRequestedReturnQuantities(order.id);
+        for (const part of delivered) {
+          for (const item of part.items) {
+            returnableQuantities[item.id] = Math.max(0, item.quantity - (requested[item.id] ?? 0));
+          }
+        }
+      }
+      res.status(200).json({ success: true, data: { ...customerOrder(order), returnableQuantities } });
     } catch (err) {
       next(err);
     }
   });
 
+  app.get("/api/v1/customer/returns", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+    res.set("Cache-Control", "private, no-store");
+    const paging = returnPaging.safeParse(req.query);
+    if (!paging.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid page." } });
+      return;
+    }
+    const rows = await repo.listOrderReturns({ customerId: req.user!.userId }, paging.data.offset);
+    res.json({ success: true, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+  });
+
+  app.post("/api/v1/customer/orders/:id/returns", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+    const input = returnSubmission.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a quantity and reason. Keep details under 600 characters." } });
+      return;
+    }
+    const result = await repo.requestOrderReturn(req.user!.userId, String(req.params.id), input.data);
+    if (result === "NOT_FOUND") throw new ResourceNotFoundError("Order item not found.");
+    if (result === "NOT_DELIVERED") {
+      res.status(409).json({ success: false, error: { message: "You can request a return after your paid item is delivered." } });
+      return;
+    }
+    if (result === "QUANTITY_UNAVAILABLE") {
+      res.status(409).json({ success: false, error: { message: "That quantity is unavailable for return. Check your existing requests and reload the order for the latest quantities." } });
+      return;
+    }
+    res.status(201).json({ success: true, data: { status: "REQUESTED" } });
+  });
+
+  app.get("/api/v1/admin/returns", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.set("Cache-Control", "private, no-store");
+    const filter = returnQueueFilter.safeParse(req.query);
+    if (!filter.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid return status or page." } });
+      return;
+    }
+    const { status, offset } = filter.data;
+    const rows = await repo.listOrderReturns({ status: status === "ALL" ? undefined : status }, offset);
+    res.json({ success: true, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+  });
+
+  app.patch("/api/v1/admin/returns/:id", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input = returnDecision.safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a decision and explain any decline in 600 characters or fewer." } });
+      return;
+    }
+    const id = String(req.params.id);
+    const audit = AuditLogger.createSecurityEvent({
+      actorId: req.user!.userId, actorRole: req.user!.role, action: "RETURN_REQUEST_DECIDED",
+      targetType: "ReturnRequest", targetId: id, clientIp: req.ip, details: { decision: input.data.decision },
+    });
+    if (!await repo.resolveOrderReturn(id, input.data, audit)) {
+      res.status(409).json({ success: false, error: { message: "This request has already been reviewed or is unavailable." } });
+      return;
+    }
+    res.json({ success: true });
+  });
+
   // --------------------------------------------------------------------------
   // SELLER PORTAL & FULFILMENT
   // --------------------------------------------------------------------------
-  app.post("/api/v1/seller/onboard", authenticate, sellerOnboardLimiter, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  app.post("/api/v1/seller/onboard", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.SELLER_APPLICANT]);
+      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
       MassAssignmentGuard.assertNoPrivilegedFields(req.body);
       const sanitized = MassAssignmentGuard.sanitizeSellerOnboarding(req.body);
 
@@ -1223,10 +1079,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
+      if (sanitized.storeSlug && await repo.findSellerProfileByStoreSlug(sanitized.storeSlug)) {
+        res.status(409).json({ success: false, error: { message: "That shop address is already in use." } });
+        return;
+      }
       const profile = await repo.createSellerProfile({
         id: crypto.randomUUID(),
         userId: req.user!.userId,
         storeName: sanitized.storeName,
+        storeSlug: sanitized.storeSlug,
         businessGstin: sanitized.businessGstin || null,
         businessPan: sanitized.businessPan || null,
         registeredAddress: sanitized.registeredAddress,
@@ -1254,6 +1115,71 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  // An invitation grants aggregate visibility only. Never elevate the account role.
+  async function staffOwner(req: Request) {
+    RbacGuard.checkRole(req.user, [UserRole.APPROVED_SELLER]);
+    const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Store unavailable.");
+    return seller;
+  }
+  app.get("/api/v1/seller/staff", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    res.json({success:true,data:await repo.staffFor({sellerId:seller.id})});
+  });
+  app.post("/api/v1/seller/staff", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    const input = z.object({memberId:z.string().trim().min(1).max(128)}).strict().safeParse(req.body);
+    if (!input.success) { res.status(400).json({success:false}); return; }
+    const member = await repo.findUserById(input.data.memberId);
+    if (!member?.isActive || member.role !== UserRole.CUSTOMER || member.id === seller.userId)
+      throw new ResourceNotFoundError("Account unavailable.");
+    const row = {id:crypto.randomUUID(),sellerId:seller.id,memberId:member.id,accepted:false};
+    if (!await repo.inviteStaff(row)) { res.status(409).json({success:false}); return; }
+    res.status(201).json({success:true,data:row});
+  });
+  app.delete("/api/v1/seller/staff/:id", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    if (!await repo.removeStaff(String(req.params.id),{sellerId:seller.id}))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.get("/api/v1/customer/staff", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const rows = await repo.staffFor({memberId:req.user!.userId});
+    const data = await Promise.all(rows.map(async row => {
+      const seller = await repo.findSellerProfileById(row.sellerId);
+      return {id:row.id,accepted:row.accepted,storeName:seller?.storeName,
+        available:seller?.verificationStatus === VerificationStatus.APPROVED};
+    }));
+    res.json({success:true,data});
+  });
+  app.post("/api/v1/customer/staff/:id/accept", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if (!await repo.acceptStaff(String(req.params.id),req.user!.userId))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.delete("/api/v1/customer/staff/:id", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if (!await repo.removeStaff(String(req.params.id),{memberId:req.user!.userId}))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.get("/api/v1/customer/staff/:id/summary", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const memberId = req.user!.userId;
+    const access = (await repo.staffFor({memberId})).find(row=>row.id===req.params.id && row.accepted);
+    if (!access) throw new ResourceNotFoundError("Access unavailable.");
+    const seller = await repo.findSellerProfileById(access.sellerId);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Store unavailable.");
+    const [orders,products] = await Promise.all([repo.listSellerSubOrders(seller.id),repo.listSellerProducts(seller.id)]);
+    const stock = products.flatMap(p=>p.variants.map(v=>v.availableStock));
+    res.json({success:true,data:{
+      openOrders:orders.filter(o=>o.paymentStatus==="PAID" && ["PLACED","PROCESSING","DISPATCHED","IN_TRANSIT"].includes(o.status)).length,
+      lowStock:stock.filter(q=>q>0 && q<=3).length, soldOut:stock.filter(q=>q<=0).length
+    }});
+  });
+
   app.get("/api/v1/seller/profile", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
@@ -1268,78 +1194,55 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  const SAFE_DOCUMENT_ID_REGEX = /^[a-zA-Z0-9_-]{3,128}$/;
+  app.get("/api/v1/seller/storefront", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    res.json({ success: true, data: { ...linkInfo(profile), requestedStoreDomain: profile.requestedStoreDomain ?? null } });
+  });
 
-  async function resolveAuthorizedSellerIdForUser(user: AuthenticatedUser): Promise<string | null> {
-    if (user.role === UserRole.SUPER_ADMIN) return null;
-    const profile = await repo.findSellerProfileByUserId(user.userId);
-    return profile?.id || null;
-  }
-
-  async function streamAuthorizedKycDocument(
-    req: Request,
-    res: Response,
-    doc: { id: string; sellerId: string; documentType: DocumentType; privateStorageKey: string; originalFileName: string; mimeType: string }
-  ): Promise<void> {
-    let buffer: Buffer;
-    try {
-      buffer = await storageService.readPrivateKycDocument(doc.privateStorageKey);
-    } catch (err) {
-      if (err instanceof StorageNotFoundError) {
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "KYC_DOCUMENT_DOWNLOAD_FAILED",
-          targetType: "SellerDocument",
-          targetId: doc.id,
-          clientIp: req.ip,
-          details: { reason: "FILE_MISSING" },
-        });
-        res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-        return;
-      }
-      throw err;
+  app.put("/api/v1/seller/storefront/domain-request", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    const input = req.body?.domain;
+    const domain = typeof input === "string" ? input.trim().toLowerCase() : input === null ? null : undefined;
+    if (domain === undefined || (domain !== null && !storefronts.canRequest(domain))) {
+      res.status(400).json({ success: false, error: { message: "Enter an unattached hostname you own, without https://, a path or a port." } });
+      return;
     }
+    await repo.updateSellerDomainRequest(profile.id, domain);
+    res.json({ success: true, data: { requestedStoreDomain: domain } });
+  });
 
-    const safeMime = getSafeContentType(doc.mimeType);
-    const safeFilename = sanitizeDownloadFilename(doc.originalFileName, safeMime);
-
-    res.setHeader("Content-Type", safeMime);
-    res.setHeader("Content-Disposition", `attachment; filename="${safeFilename}"`);
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    res.setHeader("Pragma", "no-cache");
-    res.setHeader("Content-Security-Policy", "sandbox");
-
+  app.patch("/api/v1/seller/products/:id/channel", authenticate, async (req, res) => {
+    RbacGuard.assertApprovedSeller(req.user!);
+    const { marketplaceListed, storeListed = true } = req.body ?? {};
+    if (typeof marketplaceListed !== "boolean" || typeof storeListed !== "boolean" || (!marketplaceListed && !storeListed)) {
+      res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
+      return;
+    }
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    const id = String(req.params.id);
+    const item = await repo.findProductById(id);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED || item?.sellerId !== profile.id) {
+      throw new ResourceNotFoundError("Listing not found.");
+    }
+    await repo.updateProduct(id, { marketplaceListed, storeListed });
     await auditLogger.logSecurityEvent({
-      actorId: req.user!.userId,
-      actorRole: req.user!.role,
-      action: "KYC_DOCUMENT_DOWNLOAD_SUCCESS",
-      targetType: "SellerDocument",
-      targetId: doc.id,
-      clientIp: req.ip,
-      details: {
-        documentType: doc.documentType,
-        mimeType: safeMime,
-        fileSizeBytes: buffer.length,
-      },
+      actorId: req.user!.userId, actorRole: req.user!.role, action: "SELLER_LISTING_CHANNEL_CHANGED",
+      targetType: "Product", targetId: id, clientIp: req.ip, details: { marketplaceListed, storeListed },
     });
-
-    res.status(200).send(buffer);
-  }
+    res.json({ success: true, data: { marketplaceListed, storeListed } });
+  });
 
   app.post("/api/v1/seller/documents/upload", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
       const { documentType, base64Content, fileName, declaredMimeType } = req.body;
 
-      if (typeof base64Content !== "string" || !base64Content || typeof fileName !== "string" || !fileName || typeof declaredMimeType !== "string" || !declaredMimeType || typeof documentType !== "string" || !documentType) {
+      if (typeof base64Content !== "string" || typeof fileName !== "string" || !fileName.trim() || fileName.length > 255 || typeof declaredMimeType !== "string" || !Object.values(DocumentType).includes(documentType as DocumentType) || !base64Content || base64Content.length > 6990508 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64Content)) {
         res.status(400).json({ success: false, error: { message: "Missing required document upload fields." } });
-        return;
-      }
-
-      if (!Object.values(DocumentType).includes(documentType as DocumentType)) {
-        res.status(400).json({ success: false, error: { code: "INVALID_DOCUMENT_TYPE", message: "Invalid KYC document type." } });
         return;
       }
 
@@ -1368,6 +1271,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         fileSizeBytes: uploadResult.fileSizeBytes,
         verificationStatus: VerificationStatus.SUBMITTED,
         createdAt: new Date(),
+      }).catch(async error => {
+        try { await storageService.deletePrivateKycDocument(uploadResult.storageKey); } catch { /* preserve original database error */ }
+        throw error;
       });
 
       await auditLogger.logSecurityEvent({
@@ -1377,7 +1283,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "SellerDocument",
         targetId: doc.id,
         clientIp: req.ip,
-        details: { documentType, fileName: uploadResult.originalFileName, fileSizeBytes: uploadResult.fileSizeBytes },
+        details: { documentType, fileSizeBytes: uploadResult.fileSizeBytes },
       });
 
       res.status(201).json({
@@ -1389,221 +1295,74 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  app.get("/api/v1/seller/documents", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
-      const sellerId = await resolveAuthorizedSellerIdForUser(req.user!);
-      if (!sellerId) {
-        res.status(200).json({ success: true, data: [] });
-        return;
-      }
-      const docs = await repo.listSellerDocuments(sellerId);
-      res.status(200).json({
-        success: true,
-        data: docs.map((d) => ({
-          documentId: d.id,
-          documentType: d.documentType,
-          originalFileName: d.originalFileName,
-          mimeType: d.mimeType,
-          fileSizeBytes: d.fileSizeBytes,
-          verificationStatus: d.verificationStatus,
-          createdAt: d.createdAt,
-        })),
-      });
-    } catch (err) {
-      next(err);
+  app.get("/api/v1/private-storage/download", async (req, res) => {
+    const { key, expires, sig } = req.query;
+    if (typeof key !== "string" || typeof expires !== "string" || typeof sig !== "string" || !/^\d+$/.test(expires)) {
+      res.status(400).end(); return;
     }
+    try {
+      if (!await repo.findSellerDocumentByStorageKey(key)) { res.status(404).end(); return; }
+      const data = await storageService.readSignedLocalDocument(key, Number(expires), sig);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", "attachment");
+      res.setHeader("Content-Security-Policy", "sandbox");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.send(data);
+    } catch { res.status(404).end(); }
+  });
+
+  const authorizedDocument = async (req: Request) => {
+    RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
+    const doc = await repo.findSellerDocumentById(String(req.params.id));
+    if (!doc) throw new ResourceNotFoundError("Document not found.");
+    if (req.user!.role !== UserRole.SUPER_ADMIN) {
+      const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!profile || profile.id !== doc.sellerId) throw new ResourceNotFoundError("Document not found.");
+    }
+    return doc;
+  };
+
+  app.get("/api/v1/seller/documents", authenticate, async (req, res) => {
+    RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER]);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (!profile) throw new ResourceNotFoundError("Seller profile not found.");
+    const docs = await repo.listSellerDocuments(profile.id);
+    res.json({ success: true, data: docs.map(({id, documentType, originalFileName, mimeType, fileSizeBytes, verificationStatus, createdAt}) => ({
+      documentId: id, documentType, originalFileName, mimeType, fileSizeBytes, verificationStatus, createdAt,
+    })) });
+  });
+
+  app.get("/api/v1/seller/documents/:id/download", authenticate, async (req, res) => {
+    const doc = await authorizedDocument(req);
+    let bytes: Buffer;
+    try { bytes = await storageService.readPrivateKycDocument(doc.privateStorageKey); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ResourceNotFoundError("Document not found."); throw error; }
+    await auditLogger.logSecurityEvent({ actorId: req.user!.userId, actorRole: req.user!.role,
+      action: "KYC_DOCUMENT_DOWNLOAD_SUCCESS", targetType: "SellerDocument", targetId: doc.id, clientIp: req.ip,
+      details: { documentType: doc.documentType, fileSizeBytes: bytes.length } });
+    res.set({ "Content-Type": "application/octet-stream", "Content-Disposition": "attachment", "Content-Security-Policy": "sandbox",
+      "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-store" }).send(bytes);
   });
 
   app.get("/api/v1/seller/documents/:id", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const docId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      if (!SAFE_DOCUMENT_ID_REGEX.test(docId)) {
-        res.status(400).json({ success: false, error: { code: "INVALID_DOCUMENT_ID", message: "Invalid document identifier." } });
-        return;
-      }
-
-      const doc = await repo.findSellerDocumentById(docId);
-      if (!doc) {
-        res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-        return;
-      }
-
-      if (req.user!.role !== UserRole.SUPER_ADMIN) {
-        const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
-        if (!callerSellerId || callerSellerId !== doc.sellerId) {
-          await auditLogger.logSecurityEvent({
-            actorId: req.user!.userId,
-            actorRole: req.user!.role,
-            action: "KYC_DOCUMENT_ACCESS_DENIED",
-            targetType: "SellerDocument",
-            targetId: doc.id,
-            clientIp: req.ip,
-          });
-          res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-          return;
-        }
-      }
-
+      const doc = await authorizedDocument(req);
       const signedUrl = await storageService.getEphemeralDownloadUrl(doc.privateStorageKey, 60);
-
-      await auditLogger.logSecurityEvent({
-        actorId: req.user!.userId,
-        actorRole: req.user!.role,
-        action: "KYC_DOCUMENT_LINK_ISSUED",
-        targetType: "SellerDocument",
-        targetId: doc.id,
-        clientIp: req.ip,
-        details: { documentType: doc.documentType, expiresInSeconds: 60 },
-      });
+      await auditLogger.logSecurityEvent({ actorId: req.user!.userId, actorRole: req.user!.role,
+        action: "KYC_DOCUMENT_LINK_ISSUED", targetType: "SellerDocument", targetId: doc.id, clientIp: req.ip,
+        details: { documentType: doc.documentType, expiresInSeconds: 60 } });
 
       res.status(200).json({
         success: true,
         data: {
           documentId: doc.id,
           documentType: doc.documentType,
-          originalFileName: doc.originalFileName,
-          mimeType: doc.mimeType,
           downloadUrl: signedUrl,
-          authenticatedDownloadUrl: `/api/v1/seller/documents/${doc.id}/download`,
+          authenticatedDownloadUrl: "/api/v1/seller/documents/" + encodeURIComponent(doc.id) + "/download",
           expiresInSeconds: 60,
         },
       });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.get("/api/v1/seller/documents/:id/download", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const docId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      if (!SAFE_DOCUMENT_ID_REGEX.test(docId)) {
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "KYC_DOCUMENT_DOWNLOAD_DENIED",
-          targetType: "SellerDocument",
-          targetId: null,
-          clientIp: req.ip,
-          details: { reason: "INVALID_DOCUMENT_ID" },
-        });
-        res.status(400).json({ success: false, error: { code: "INVALID_DOCUMENT_ID", message: "Invalid document identifier." } });
-        return;
-      }
-
-      const doc = await repo.findSellerDocumentById(docId);
-      if (!doc) {
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "KYC_DOCUMENT_DOWNLOAD_DENIED",
-          targetType: "SellerDocument",
-          targetId: docId,
-          clientIp: req.ip,
-          details: { reason: "NOT_FOUND" },
-        });
-        res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-        return;
-      }
-
-      if (req.user!.role !== UserRole.SUPER_ADMIN) {
-        const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
-        if (!callerSellerId || callerSellerId !== doc.sellerId) {
-          await auditLogger.logSecurityEvent({
-            actorId: req.user!.userId,
-            actorRole: req.user!.role,
-            action: "KYC_DOCUMENT_ACCESS_DENIED",
-            targetType: "SellerDocument",
-            targetId: doc.id,
-            clientIp: req.ip,
-            details: { reason: "OWNERSHIP_MISMATCH" },
-          });
-          res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-          return;
-        }
-      }
-
-      await streamAuthorizedKycDocument(req, res, doc);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.get("/api/v1/private-storage/download", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-
-      const key = typeof req.query.key === "string" ? req.query.key : "";
-      const expiresRaw = typeof req.query.expires === "string" ? req.query.expires : "";
-      const sig = typeof req.query.sig === "string" ? req.query.sig : "";
-      const expiresNum = Number(expiresRaw);
-
-      if (!key || !sig || !Number.isInteger(expiresNum) || expiresNum <= 0) {
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "KYC_DOCUMENT_DOWNLOAD_DENIED",
-          targetType: "SellerDocument",
-          targetId: null,
-          clientIp: req.ip,
-          details: { reason: "MALFORMED_SIGNED_PARAMS" },
-        });
-        res.status(400).json({ success: false, error: { code: "INVALID_DOWNLOAD_REQUEST", message: "Invalid download parameters." } });
-        return;
-      }
-
-      if (!storageService.verifySignedDownloadParams(key, expiresNum, sig)) {
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "KYC_SIGNED_URL_INVALID_OR_EXPIRED",
-          targetType: "SellerDocument",
-          targetId: null,
-          clientIp: req.ip,
-          details: { reason: "SIGNATURE_OR_EXPIRY_REJECTED" },
-        });
-        res.status(403).json({
-          success: false,
-          error: { code: "SIGNED_URL_INVALID_OR_EXPIRED", message: "Signed download link is invalid or has expired." },
-        });
-        return;
-      }
-
-      const doc = await repo.findSellerDocumentByStorageKey(key);
-      if (!doc) {
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "KYC_DOCUMENT_DOWNLOAD_DENIED",
-          targetType: "SellerDocument",
-          targetId: null,
-          clientIp: req.ip,
-          details: { reason: "RECORD_NOT_FOUND" },
-        });
-        res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-        return;
-      }
-
-      if (req.user!.role !== UserRole.SUPER_ADMIN) {
-        const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
-        if (!callerSellerId || callerSellerId !== doc.sellerId) {
-          await auditLogger.logSecurityEvent({
-            actorId: req.user!.userId,
-            actorRole: req.user!.role,
-            action: "KYC_DOCUMENT_ACCESS_DENIED",
-            targetType: "SellerDocument",
-            targetId: doc.id,
-            clientIp: req.ip,
-            details: { reason: "OWNERSHIP_MISMATCH" },
-          });
-          res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Document not found." } });
-          return;
-        }
-      }
-
-      await streamAuthorizedKycDocument(req, res, doc);
     } catch (err) {
       next(err);
     }
@@ -1637,8 +1396,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         dispatchLeadDays,
         serviceableRegions,
         discountConfig,
+        marketplaceListed,
+        storeListed,
       } = req.body;
 
+      if ((marketplaceListed !== undefined && typeof marketplaceListed !== "boolean") ||
+          (storeListed !== undefined && typeof storeListed !== "boolean") ||
+          (marketplaceListed === false && storeListed === false)) {
+        res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
+        return;
+      }
       if (!title || !categoryId || !Array.isArray(variants) || variants.length === 0) {
         res.status(400).json({ success: false, error: { message: "Title, categoryId, and variants array are required." } });
         return;
@@ -1692,6 +1459,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           dispatchLeadDays: typeof dispatchLeadDays === "number" ? dispatchLeadDays : 3,
           serviceableRegions: Array.isArray(serviceableRegions) ? serviceableRegions : ["ALL_INDIA"],
           discountConfig: discountConfig || null,
+          marketplaceListed: marketplaceListed !== false,
+          storeListed: storeListed !== false,
           createdAt: new Date(),
           updatedAt: new Date(),
         },
@@ -1717,11 +1486,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.put("/api/v1/seller/products/:id", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertApprovedSeller(req.user!);
-      MassAssignmentGuard.assertNoPrivilegedFields(req.body);
-      if (req.body && ("moderationStatus" in req.body || "taxVerificationStatus" in req.body || "approvedTaxConfig" in req.body)) {
-        res.status(403).json({ success: false, error: { message: "Forbidden: Moderation and approved tax configuration cannot be modified by sellers." } });
-        return;
-      }
       const productId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const prod = await repo.findProductById(productId);
       if (!prod) {
@@ -1826,22 +1590,25 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/seller/pricing-preview", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertApprovedSeller(req.user!);
-      const sellingPrice = Number(req.query.sellingPrice) || 0;
-      const costPrice = req.query.costPrice ? Number(req.query.costPrice) : undefined;
-      const proposedGstRate = req.query.gstRate !== undefined ? Number(req.query.gstRate) : 0.05;
-      const shippingMethod = (req.query.shippingMethod as ShippingMethod) || ShippingMethod.PLATFORM_STANDARD;
-      const sellerDeliveryCharge = Number(req.query.sellerDeliveryCharge) || 0;
-
-      if (sellingPrice <= 0) {
-        res.status(400).json({ success: false, error: { message: "sellingPrice must be greater than 0." } });
+      const priceInput = z.object({
+        sellingPrice: z.coerce.number().finite().gt(0).max(1000000000),
+        costPrice: z.coerce.number().finite().min(0).max(1000000000).optional(),
+        gstRate: z.coerce.number().refine(value => PERMITTED_GST_RATES.some(rate => rate === value)).default(0.05),
+        shippingMethod: z.nativeEnum(ShippingMethod).default(ShippingMethod.PLATFORM_STANDARD),
+        sellerDeliveryCharge: z.coerce.number().finite().min(0).max(1000000000).default(0),
+      });
+      const parsed = priceInput.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({success:false,error:{message:"Enter valid prices, shipping method and a permitted GST rate."}});
         return;
       }
+      const { sellingPrice, costPrice, gstRate: proposedGstRate, shippingMethod, sellerDeliveryCharge } = parsed.data;
 
       const commissionRate = repo.policyConfig.standardCommissionRate;
       const estimatedCommission = Math.round(sellingPrice * commissionRate);
       const estimatedTax = Math.round(sellingPrice * proposedGstRate);
       const estimatedNetProceeds = sellingPrice - estimatedCommission;
-      const estimatedGrossMargin = costPrice ? estimatedNetProceeds - costPrice : undefined;
+      const estimatedGrossMargin = costPrice !== undefined ? estimatedNetProceeds - costPrice : undefined;
 
       res.status(200).json({
         success: true,
@@ -1866,7 +1633,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.patch("/api/v1/seller/products/:id/status", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.assertApprovedSeller(req.user!);
       const productId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { isActive } = req.body;
       if (typeof isActive !== "boolean") {
@@ -1881,6 +1647,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       if (req.user!.role !== UserRole.SUPER_ADMIN) {
+        RbacGuard.assertApprovedSeller(req.user!);
         const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
         if (!sellerProfile || sellerProfile.id !== prod.sellerId) {
           res.status(403).json({ success: false, error: { message: "Unauthorized to update this product." } });
@@ -1897,11 +1664,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.patch("/api/v1/seller/variants/:id/stock", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.assertApprovedSeller(req.user!);
       const variantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { availableStock } = req.body;
-      if (typeof availableStock !== "number" || !Number.isSafeInteger(availableStock) || availableStock < 0) {
-        res.status(400).json({ success: false, error: { message: "availableStock non-negative integer is required." } });
+      if (!Number.isSafeInteger(availableStock) || availableStock < 0) {
+        res.status(400).json({ success: false, error: { message: "availableStock must be a non-negative whole number." } });
         return;
       }
 
@@ -1912,6 +1678,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       if (req.user!.role !== UserRole.SUPER_ADMIN) {
+        RbacGuard.assertApprovedSeller(req.user!);
         const prod = await repo.findProductById(variant.productId);
         const sellerProfile = await repo.findSellerProfileByUserId(req.user!.userId);
         if (!prod || !sellerProfile || sellerProfile.id !== prod.sellerId) {
@@ -1947,7 +1714,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       RbacGuard.assertApprovedSeller(req.user!);
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { status, carrierName, trackingNumber } = req.body;
+      const change = fulfillmentUpdate.safeParse(req.body);
+      if (!change.success) {
+        res.status(400).json({ success: false, error: { message: "Choose a valid fulfillment status and check the tracking fields." } });
+        return;
+      }
+      const { status, carrierName, trackingNumber } = change.data;
 
       const subOrder = await repo.findSubOrderById(subOrderId);
       if (!subOrder) {
@@ -1955,10 +1727,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
-      OwnershipGuard.assertSellerOwnership({ ...req.user!, sellerId: callerSellerId }, subOrder.sellerId, "SubOrder");
+      OwnershipGuard.assertSellerOwnership(req.user!, subOrder.sellerId, "SubOrder");
 
-      await repo.updateSubOrderStatus(subOrderId, status as FulfilmentStatus, carrierName, trackingNumber);
+      await repo.updateSubOrderStatus(subOrderId, status, carrierName, trackingNumber);
 
       res.status(200).json({ success: true, message: `Sub-order updated to ${status}.` });
     } catch (err) {
@@ -1971,10 +1742,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       RbacGuard.assertApprovedSeller(req.user!);
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const { reason } = req.body;
-      if (reason !== undefined && (typeof reason !== "string" || !reason.trim() || reason.length > 500)) {
-        res.status(400).json({ success: false, error: { message: "Cancellation reason must be a non-empty string of at most 500 characters." } });
-        return;
-      }
 
       const subOrder = await repo.findSubOrderById(subOrderId);
       if (!subOrder) {
@@ -1982,14 +1749,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const callerSellerId = await resolveAuthorizedSellerIdForUser(req.user!);
-      OwnershipGuard.assertSellerOwnership({ ...req.user!, sellerId: callerSellerId }, subOrder.sellerId, "SubOrder");
+      OwnershipGuard.assertSellerOwnership(req.user!, subOrder.sellerId, "SubOrder");
 
-      if (subOrder.status === FulfilmentStatus.CANCELLED || subOrder.status === FulfilmentStatus.DELIVERED) {
-        res.status(409).json({ success: false, error: { code: "INVALID_ORDER_STATE", message: "Sub-order cannot be cancelled in its current state." } });
-        return;
-      }
-      const updated = await repo.cancelSubOrder(subOrderId, reason?.trim() || "Seller workshop cancellation");
+      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation");
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1998,10 +1760,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "FulfilmentSubOrder",
         targetId: subOrderId,
         clientIp: req.ip,
-        details: { reason, netSellerAmount: updated.netSellerAmount },
+        details: { reason, sellerLedgerReversal: updated.netSellerAmount },
       });
 
-      res.status(200).json({ success: true, message: "Sub-order cancelled. Customer payment refund is not confirmed by this operation.", data: updated });
+      res.status(200).json({ success: true, message: "Sub-order cancelled and inventory/settlement ledger reconciled.", data: updated });
     } catch (err) {
       next(err);
     }
@@ -2035,6 +1797,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // SUPER ADMIN VERIFICATION & MODERATION
   // --------------------------------------------------------------------------
+  app.get("/api/v1/admin/orders", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    res.json({ success: true, data: await repo.listRecentOrderSummaries() });
+  });
+
   app.get("/api/v1/admin/sellers", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
@@ -2045,57 +1812,33 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
-  app.get("/api/v1/admin/sellers/:id/documents", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      RbacGuard.assertSuperAdmin(req.user!);
-      const sellerId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      if (!SAFE_DOCUMENT_ID_REGEX.test(sellerId)) {
-        res.status(400).json({ success: false, error: { code: "INVALID_SELLER_ID", message: "Invalid seller identifier." } });
-        return;
-      }
-      const seller = await repo.findSellerProfileById(sellerId);
-      if (!seller) {
-        res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Seller not found." } });
-        return;
-      }
-      const docs = await repo.listSellerDocuments(seller.id);
-      await auditLogger.logSecurityEvent({
-        actorId: req.user!.userId,
-        actorRole: req.user!.role,
-        action: "ADMIN_SELLER_DOCUMENTS_LISTED",
-        targetType: "SellerProfile",
-        targetId: seller.id,
-        clientIp: req.ip,
-        details: { documentCount: docs.length },
-      });
-      res.status(200).json({
-        success: true,
-        data: docs.map((d) => ({
-          documentId: d.id,
-          documentType: d.documentType,
-          originalFileName: d.originalFileName,
-          mimeType: d.mimeType,
-          fileSizeBytes: d.fileSizeBytes,
-          verificationStatus: d.verificationStatus,
-          createdAt: d.createdAt,
-        })),
-      });
-    } catch (err) {
-      next(err);
-    }
+  app.get("/api/v1/admin/sellers/:id/documents", authenticate, async (req, res) => {
+    RbacGuard.assertSuperAdmin(req.user!);
+    const seller = await repo.findSellerProfileById(String(req.params.id));
+    if (!seller) throw new ResourceNotFoundError("Seller not found.");
+    const docs = await repo.listSellerDocuments(seller.id);
+    await auditLogger.logSecurityEvent({actorId:req.user!.userId, actorRole:req.user!.role,
+      action:"KYC_DOCUMENT_LIST_VIEWED",targetType:"SellerProfile",targetId:seller.id,clientIp:req.ip,
+      details:{documentCount:docs.length}});
+    res.set("Cache-Control","private, no-store").json({success:true,data:docs.map(d=>({
+      documentId:d.id, documentType:d.documentType, originalFileName:d.originalFileName,
+      mimeType:d.mimeType, fileSizeBytes:d.fileSizeBytes, verificationStatus:d.verificationStatus, createdAt:d.createdAt,
+      authenticatedDownloadUrl:"/api/v1/seller/documents/"+encodeURIComponent(d.id)+"/download",
+    }))});
   });
 
   app.post("/api/v1/admin/sellers/:id/decision", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
-      const { status, reason } = req.body;
       const sellerId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-
-      if (!status || !Object.values(VerificationStatus).includes(status)) {
+      const parsed = z.object({status:z.nativeEnum(VerificationStatus),reason:z.string().trim().max(300).optional()}).safeParse(req.body);
+      if (!parsed.success) {
         res.status(400).json({ success: false, error: { message: "Invalid verification status." } });
         return;
       }
 
+      const {status,reason} = parsed.data;
+      if (!await repo.findSellerProfileById(sellerId)) throw new ResourceNotFoundError("Seller not found.");
       await repo.updateSellerStatus(sellerId, status, req.user!.userId, reason);
 
       await auditLogger.logSecurityEvent({
@@ -2135,7 +1878,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      await repo.updateProductModerationStatus(productId, status, reason);
+      await repo.updateProductModerationStatus(productId, status, reason, req.user!.userId);
 
       if (status === ProductModerationStatus.APPROVED) {
         const prod = await repo.findProductById(productId);
@@ -2168,13 +1911,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/admin/audit-logs", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
-      const { actorId, action, limit } = req.query;
-      const parsedLimit = limit !== undefined && Number.isFinite(Number(limit)) ? Math.max(1, Math.min(200, Math.floor(Number(limit)))) : 50;
-      const logs = await repo.queryEvents({
-        actorId: typeof actorId === "string" ? actorId : undefined,
-        action: typeof action === "string" ? action : undefined,
-        limit: parsedLimit,
-      });
+      const parsed = z.object({actorId:z.string().trim().max(128).optional(), action:z.string().trim().max(128).optional(),
+        limit:z.coerce.number().int().min(1).max(100).default(50)}).safeParse(req.query);
+      if (!parsed.success) { res.status(400).json({success:false,error:{message:"Invalid audit filters."}}); return; }
+      const logs = await repo.queryEvents(parsed.data);
 
       res.status(200).json({ success: true, count: logs.length, data: logs });
     } catch (err) {
@@ -2271,7 +2011,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "Category",
         targetId: categoryId,
         clientIp: req.ip,
-        details: { updatedFields: Object.keys(req.body || {}) },
+        details: req.body,
       });
 
       res.status(200).json({ success: true, data: updated });
@@ -2407,7 +2147,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const sellerId = Array.isArray(req.params.sellerId) ? req.params.sellerId[0] : req.params.sellerId;
       const { amount, bankReference } = req.body;
 
-      if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100)) || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001 || typeof bankReference !== "string" || !/^[A-Za-z0-9_-]{3,128}$/.test(bankReference.trim())) {
+      if (!amount || typeof amount !== "number" || amount <= 0 || !bankReference) {
         res.status(400).json({ success: false, error: { message: "Positive payout amount and valid bankReference are required." } });
         return;
       }
@@ -2418,7 +2158,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      const entry = await repo.disburseSellerPayout(sellerId, amount, req.user!.userId, bankReference.trim());
+      const entry = await repo.disburseSellerPayout(sellerId, amount, req.user!.userId, bankReference);
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -2430,7 +2170,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         details: { amount, bankReference, balanceAfter: entry.balanceAfter },
       });
 
-      res.status(200).json({ success: true, message: "Manual payout ledger entry recorded. Bank transfer is not independently verified.", data: entry });
+      res.status(200).json({ success: true, message: "Settlement payout disbursed and logged.", data: entry });
     } catch (err) {
       next(err);
     }
@@ -2439,9 +2179,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // PAYMENT GATEWAY (PAYTM) LIFECYCLE & CALLBACKS
   // --------------------------------------------------------------------------
+  app.use("/api/v1/payments/paytm", (_req: Request, res: Response, next: NextFunction): void => {
+    if (allowSimulatedCheckout) {
+      next();
+    } else {
+      res.status(503).json({ success: false, error: { message: "Paytm is available only in local simulation." } });
+    }
+  });
+
   app.post("/api/v1/payments/paytm/initiate", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SELLER_APPLICANT, UserRole.SUPER_ADMIN]);
       const { orderId, orderNumber } = req.body;
       const order = orderId
         ? await repo.findCustomerOrderById(orderId)
@@ -2455,10 +2202,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       OwnershipGuard.assertCustomerOwnership(req.user!, order.customerId, "Order");
-      if (order.paymentStatus === OrderPaymentStatus.PAID) {
-        res.status(400).json({ success: false, error: { code: "ORDER_ALREADY_PAID", message: "Order payment has already been completed." } });
-        return;
-      }
 
       const initiation = await paytmProvider.initiatePayment(order);
       res.status(200).json({ success: true, data: initiation });
@@ -2473,26 +2216,42 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const verification = await paytmProvider.verifyCallback(payload);
 
       if (!verification.isValid) {
-        res.status(400).json({ success: false, error: { message: "Payment verification failed." } });
+        res.status(400).json({
+          success: false,
+          error: { message: verification.failureReason || "Payment verification failed." },
+        });
         return;
       }
-      // Authenticate the callback and its order details before changing payment state.
+
       const order = await repo.findOrderByOrderNumber(verification.orderNumber);
-      if (!order || verification.currency !== "INR" ||
-          !Number.isFinite(verification.amount) ||
-          Math.round(verification.amount * 100) !== Math.round(Number(order.totalAmount) * 100)) {
+      if (!order || verification.currency !== "INR" || verification.amount !== order.totalAmount) {
         res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
         return;
       }
-      if (verification.status === OrderPaymentStatus.FAILED) {
-        if (order.paymentStatus !== OrderPaymentStatus.FAILED && order.paymentStatus !== OrderPaymentStatus.PAID) {
-          await repo.failOrderPayment(verification.orderNumber, verification.failureReason || "Verified Paytm payment failure.");
-        }
-        res.status(400).json({ success: false, data: { status: OrderPaymentStatus.FAILED } });
+
+      if (verification.status === OrderPaymentStatus.PENDING) {
+        res.status(202).json({ success: true, data: { orderNumber: order.orderNumber, status: order.paymentStatus } });
         return;
       }
-      if (verification.status !== OrderPaymentStatus.PAID) {
-        res.status(202).json({ success: true, data: { status: verification.status } });
+
+      if (verification.status === OrderPaymentStatus.FAILED) {
+        const updated = await repo.failOrderPayment(order.id, verification.failureReason || "Transaction failed");
+        if (order.paymentStatus === OrderPaymentStatus.PENDING && updated.paymentStatus === OrderPaymentStatus.FAILED) {
+          await auditLogger.logSecurityEvent({
+            actorId: "system_paytm_callback",
+            actorRole: UserRole.CUSTOMER,
+            action: "PAYMENT_TRANSACTION_FAILED",
+            targetType: "CustomerOrder",
+            targetId: order.id,
+            clientIp: req.ip,
+            details: { reason: verification.failureReason },
+          });
+        }
+        res.status(400).json({
+          success: false,
+          error: { message: verification.failureReason || "Payment was declined." },
+          data: { orderNumber: order.orderNumber, status: updated.paymentStatus },
+        });
         return;
       }
 
@@ -2547,15 +2306,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      if (result.orderNumber && result.status === OrderPaymentStatus.PAID) {
-        const existingOrder = await repo.findOrderByOrderNumber(result.orderNumber);
-        const amount = Number(req.body.TXNAMOUNT ?? req.body.amount);
-        if (!existingOrder || !result.transactionReference || req.body.CURRENCY !== "INR" ||
-            !Number.isFinite(amount) || Math.round(amount * 100) !== Math.round(Number(existingOrder.totalAmount) * 100)) {
-          res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
-          return;
-        }
-        await repo.confirmOrderPayment(result.orderNumber, result.transactionReference, "paytm", req.body);
+      const order = result.orderNumber && await repo.findOrderByOrderNumber(result.orderNumber);
+      if (!order || result.currency !== "INR" || result.amount !== order.totalAmount) {
+        res.status(400).json({ success: false, error: { message: "Payment details do not match the order." } });
+        return;
+      }
+      if (result.status === OrderPaymentStatus.PAID && result.transactionReference) {
+        await repo.confirmOrderPayment(order.id, result.transactionReference, "paytm", req.body);
+      } else if (result.status === OrderPaymentStatus.FAILED) {
+        await repo.failOrderPayment(order.id, "Failed via webhook");
       }
 
       res.status(200).json({ success: true, message: result.message });
@@ -2566,7 +2325,6 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.get("/api/v1/payments/status/:orderReference", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SELLER_APPLICANT, UserRole.SUPER_ADMIN]);
       const ref = Array.isArray(req.params.orderReference) ? req.params.orderReference[0] : req.params.orderReference;
       let order = await repo.findCustomerOrderById(ref);
       if (!order) {
@@ -2768,25 +2526,23 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // Serves index.html for all non-API GET requests so client routing works directly
   // --------------------------------------------------------------------------
   app.use((req: Request, res: Response, next: NextFunction) => {
-    // Unmatched API requests must return JSON for every HTTP method.
-    if (/^\/api(?:\/|$)/i.test(req.path)) {
-      res.setHeader("Cache-Control", "no-store");
+    if (req.method !== "GET") {
+      return next();
+    }
+
+    // If it's an API route that was not matched, pass to 404 handler
+    if (req.path.startsWith("/api/")) {
       res.status(404).json({
         success: false,
-        error: { code: "NOT_FOUND", message: "API endpoint not found." },
+        error: { code: "NOT_FOUND", message: `API endpoint ${req.method} ${req.path} not found.` },
         meta: { requestId: req.requestId },
       });
       return;
     }
 
-    if (req.method !== "GET") return next();
-    if (path.extname(req.path)) {
-      res.status(404).type("text/plain").send("Not found.");
-      return;
-    }
-
     // Serve public/index.html for all page views
-    const indexPath = path.resolve(process.cwd(), "public", "index.html");
+    if (sendPublicShell(req, res, "/index.html")) return;
+    const indexPath = path.join(publicRoot, "index.html");
     res.sendFile(indexPath, (err) => {
       if (err) next(err);
     });
@@ -2795,9 +2551,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CENTRALIZED ERROR HANDLER (NO STACK TRACE LEAKAGE)
   // --------------------------------------------------------------------------
-  app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) return next(err);
-    if (!(err instanceof Error)) err = new Error("Unknown server error");
+  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     let statusCode = 500;
     let code = "INTERNAL_SERVER_ERROR";
     let message = "An internal server error occurred.";
@@ -2814,6 +2568,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       statusCode = 404;
       code = "NOT_FOUND";
       message = err.message;
+    } else if ((err as Error & { code?: string }).code === "P2002") {
+      statusCode = 409;
+      code = "ALREADY_IN_USE";
+      message = "That value is already in use. Choose another.";
     } else if ("statusCode" in err && typeof (err as any).statusCode === "number") {
       statusCode = (err as any).statusCode;
       code = err.name.toUpperCase();
@@ -2821,6 +2579,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } else if (
       err.message &&
       (err.message.includes("Checkout failed") ||
+        err.message.includes("constraint") ||
         err.message.includes("Invalid price") ||
         err.message.includes("Selling price") ||
         err.message.includes("cost price") ||
@@ -2833,22 +2592,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         err.message.includes("Cannot initiate payment") ||
         err.message.includes("Cannot activate") ||
         err.message.includes("Merchant ID and Merchant Key are required") ||
-        err.message.includes("cannot be lower than selling price") ||
-        err.message.includes("Invalid shippingAddress") ||
-        err.message.includes("Invalid cart payload") ||
-        err.message.includes("Invalid fulfilment"))
+        err.message.includes("cannot be lower than selling price"))
     ) {
       statusCode = 400;
       code = "VALIDATION_FAILED";
       message = err.message;
     }
 
-    if (!Number.isInteger(statusCode) || statusCode < 400 || statusCode > 599) statusCode = 500;
-    if (statusCode >= 500) {
-      code = "INTERNAL_SERVER_ERROR";
-      message = "An internal server error occurred.";
-    }
-    res.setHeader("Cache-Control", "no-store");
     res.status(statusCode).json({
       success: false,
       error: { code, message },

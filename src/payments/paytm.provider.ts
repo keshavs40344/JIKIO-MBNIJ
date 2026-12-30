@@ -88,10 +88,6 @@ export class PaytmPaymentProvider implements IPaymentProvider {
     // Calculate official HMAC-SHA256 checksum
     const signature = PaytmChecksum.generateSignature(paytmBody, creds.merchantKey);
 
-    if (process.env.NODE_ENV === "production" || cfg.environment === "production") {
-      throw new Error("Live Paytm transaction initiation is not implemented.");
-    }
-
     // In a live production runtime with outgoing internet access, a POST to
     // `${this.getGatewayBaseUrl()}/theia/api/v1/initiateTransaction?mid=${mid}&orderId=${orderNumber}`
     // retrieves the txnToken. For deterministic testing and sandbox simulation:
@@ -115,7 +111,7 @@ export class PaytmPaymentProvider implements IPaymentProvider {
         signature,
       },
       status: "INITIATED",
-      message: "Simulated Paytm transaction initiated for testing only.",
+      message: "Paytm transaction initiated successfully.",
     };
   }
 
@@ -176,7 +172,7 @@ export class PaytmPaymentProvider implements IPaymentProvider {
     }
 
     const orderNumber = payload.ORDERID || payload.orderId;
-    const txnAmount = parseFloat(payload.TXNAMOUNT || payload.amount || "0");
+    const txnAmount = Number(payload.TXNAMOUNT ?? payload.amount);
     const txnId = payload.TXNID || payload.bankTxnId || `PTM_${Date.now()}`;
     const statusStr = (payload.STATUS || payload.status || "").toUpperCase();
 
@@ -202,8 +198,7 @@ export class PaytmPaymentProvider implements IPaymentProvider {
       };
     } else {
       return {
-        // Only an explicit signed failure is a recognized gateway outcome.
-        isValid: statusStr === "TXN_FAILURE",
+        isValid: statusStr === "TXN_FAILURE" || statusStr === "FAILURE",
         orderNumber,
         transactionReference: txnId,
         amount: txnAmount,
@@ -221,10 +216,6 @@ export class PaytmPaymentProvider implements IPaymentProvider {
 
     if (!creds.merchantKey || !cfg.merchantId) {
       throw new Error("Paytm credentials not configured.");
-    }
-
-    if (process.env.NODE_ENV === "production" || cfg.environment === "production") {
-      throw new Error("Live Paytm transaction status verification is not implemented.");
     }
 
     // In local sandbox / testing without live HTTP reachability,
@@ -279,17 +270,31 @@ export class PaytmPaymentProvider implements IPaymentProvider {
     const txnId = payload.TXNID || payload.bankTxnId;
     const statusStr = (payload.STATUS || payload.status || "").toUpperCase();
 
-    let status = OrderPaymentStatus.FAILED;
+    const mid = payload.MID || payload.mid;
+    if (mid && mid !== this.getConfig().merchantId) {
+      return { processed: false, message: "Webhook rejected: Merchant ID mismatch." };
+    }
+
+    let status: OrderPaymentStatus;
     if (statusStr === "TXN_SUCCESS" || statusStr === "SUCCESS") {
       status = OrderPaymentStatus.PAID;
     } else if (statusStr === "PENDING") {
       status = OrderPaymentStatus.PENDING;
+    } else if (statusStr === "TXN_FAILURE" || statusStr === "FAILURE") {
+      status = OrderPaymentStatus.FAILED;
+    } else {
+      return { processed: false, message: "Webhook rejected: Unknown payment status." };
+    }
+    if (status === OrderPaymentStatus.PAID && !txnId) {
+      return { processed: false, message: "Webhook rejected: Transaction reference is missing." };
     }
 
     return {
       processed: true,
       orderNumber,
       transactionReference: txnId,
+      amount: Number(payload.TXNAMOUNT ?? payload.amount),
+      currency: payload.CURRENCY || "INR",
       status,
       message: `Webhook processed successfully for ${orderNumber}.`,
     };

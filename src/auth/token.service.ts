@@ -7,7 +7,7 @@ export class TokenService {
   private readonly jwtSecret: string;
   private readonly expiresIn: string;
 
-  constructor(jwtSecret?: string, expiresIn: string = "15m") {
+  constructor(jwtSecret = process.env.JWT_SECRET, expiresIn = "15m") {
     this.jwtSecret = resolveJwtSecret(process.env, jwtSecret);
     this.expiresIn = expiresIn;
   }
@@ -28,7 +28,7 @@ export class TokenService {
       sellerId?: string | null;
     };
 
-    if (typeof decoded.userId !== "string" || !decoded.userId || typeof decoded.sessionId !== "string" || !decoded.sessionId || !Object.values(UserRole).includes(decoded.role)) {
+    if (typeof decoded.userId !== "string" || !decoded.userId || typeof decoded.email !== "string" || typeof decoded.sessionId !== "string" || !decoded.sessionId || !Object.values(UserRole).includes(decoded.role) || typeof decoded.exp !== "number" || (decoded.sellerId != null && typeof decoded.sellerId !== "string")) {
       throw new Error("Invalid token claims.");
     }
 

@@ -1,3 +1,7 @@
+BEGIN;
+CREATE SCHEMA IF NOT EXISTS "jikio_app";
+SET LOCAL search_path TO "jikio_app";
+
 -- CreateEnum
 CREATE TYPE "UserRole" AS ENUM ('CUSTOMER', 'SELLER_APPLICANT', 'APPROVED_SELLER', 'CATALOG_MODERATOR', 'FINANCE_OPERATOR', 'SUPER_ADMIN');
 
@@ -1160,3 +1164,24 @@ ALTER TABLE "SecurityAuditEvent" ADD CONSTRAINT "SecurityAuditEvent_actorId_fkey
 
 -- AddForeignKey
 ALTER TABLE "Notification" ADD CONSTRAINT "Notification_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Server-owned schema. Supabase client roles cannot access commerce records.
+REVOKE ALL ON SCHEMA jikio_app FROM PUBLIC;
+DO $permissions$
+DECLARE
+  entry record;
+  role_name text;
+BEGIN
+  FOR entry IN SELECT tablename FROM pg_tables WHERE schemaname = 'jikio_app' AND tablename <> '_prisma_migrations'
+  LOOP
+    EXECUTE format('ALTER TABLE jikio_app.%I ENABLE ROW LEVEL SECURITY', entry.tablename);
+    EXECUTE format('REVOKE ALL ON TABLE jikio_app.%I FROM PUBLIC', entry.tablename);
+  END LOOP;
+  FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
+      EXECUTE format('REVOKE ALL ON SCHEMA jikio_app FROM %I', role_name);
+    END IF;
+  END LOOP;
+END
+$permissions$;
+COMMIT;

@@ -42,7 +42,7 @@ describe("Phase 3 HTTP API Endpoints & Security Integration Tests", () => {
     const res = await request(app).get("/api/v1/health");
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("healthy");
-    expect(res.body.service).toBe("jikio-api");
+    expect(res.body.service).toBe("vespera-atelier-api");
     expect(res.body.env).toBeUndefined();
     expect(res.body.database).toBeUndefined();
   });
@@ -346,5 +346,9 @@ describe("Phase 3 HTTP API Endpoints & Security Integration Tests", () => {
     // Must return 404 (not 403) to prevent ID enumeration
     expect(breachAttempt.status).toBe(404);
     expect(breachAttempt.body.error.code).toBe("NOT_FOUND");
+    await request(app).get(`/api/v1/seller/documents/${docB.id}/download`).set("Authorization", `Bearer ${sellerAToken}`).expect(404);
+    const list = await request(app).get("/api/v1/seller/documents").set("Authorization", `Bearer ${sellerAToken}`).expect(200);
+    expect(list.body.data).toEqual([]);
+    await request(app).post("/api/v1/seller/documents/upload").set("Authorization", `Bearer ${sellerAToken}`).send({documentType:"UNKNOWN",base64Content:Buffer.from("%PDF-test").toString("base64"),fileName:"doc.pdf",declaredMimeType:"application/pdf"}).expect(400);
   });
 });

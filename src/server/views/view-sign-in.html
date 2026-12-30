@@ -1,0 +1,22 @@
+<main id="view-sign-in" class="page-view">
+    <div class="section-wrapper page-container">
+      <h1 class="page-main-title" id="sign-in-title">Sign in</h1>
+      <form id="portal-sign-in" class="account-card" onsubmit="submitPortalSignIn(event)" style="max-width: 32rem">
+        <div class="form-group">
+          <label for="sign-in-email">Email</label>
+          <input id="sign-in-email" name="email" type="email" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+          <label for="sign-in-password">Password</label>
+          <input id="sign-in-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <div id="sign-in-mfa" class="form-group" hidden>
+          <label for="sign-in-code">Authenticator code</label>
+          <input id="sign-in-code" name="totpCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code">
+        </div>
+        <p id="sign-in-status" role="status"></p>
+        <button class="btn btn-gold" type="submit" value="login">Sign in</button>
+        <button id="sign-in-register" class="btn btn-outline-gold" type="submit" value="register">Create account</button>
+      </form>
+    </div>
+  </main>

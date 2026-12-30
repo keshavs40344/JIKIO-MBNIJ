@@ -94,3 +94,23 @@
 | **Transactional SMS / OTP** | Twilio / MSG91 (India) | OTP verification & dispatch alerts | $10 - $25 (usage-based) |
 | **Payment Gateway** | Razorpay / Stripe | Standard transaction fees (no fixed monthly) | ~2% per transaction |
 | **Total Baseline Running Cost** | | | **~$50 - $125 / month** |
+
+### Seller shop addresses and listing channels
+
+- Every approved seller has a permanent `/shops/<store-slug>` link. Sellers can choose an available handle when applying, or receive an automatic one. Old `/seller/<id>` storefront links continue working.
+- An approved product can be **My shop only** or **My shop + marketplace**. There is one product, price and inventory record. Both channels require seller and listing approval. Store-only items are not served by marketplace search, product pages or checkout. A store cart can contain only that shop's products.
+- Apply the normal Prisma migration before switching traffic. Existing listings default to both channels to preserve behavior.
+- Optional hosted platform subdomains: configure a wildcard DNS record and TLS for the actual marketplace domain. Set `JIKIO_STOREFRONT_BASE_DOMAIN` to the bare domain only after the ingress has been tested. Preserve the original public `Host` at the ingress; never override it with a user-controlled forwarding header.
+- Optional seller-owned domains: sellers can submit a hostname in the dashboard. The request does **not** activate it. As operator, verify ownership using the hosting provider's DNS record challenge, attach the hostname and issue HTTPS, then set `JIKIO_VERIFIED_STOREFRONT_HOSTS` to a JSON object such as `{"rohitgarments.example":"rohitgarments"}` and redeploy. Confirm the HTTPS hostname resolves to that approved storefront and a different shop is not reachable on that host. Remove the mapping at deprovisioning. Do not map arbitrary or unverified domains; owners retain their own registrar and DNS accounts.
+- These settings do not buy a domain, enable payments, or change existing checkout activation rules.
+
+### Storefront release quality
+
+- Keep the initial HTML, CSS and JavaScript below **100 KB Brotli**. Keep the small campaign hero below **100 KB**. The HTTP regression test verifies those budgets, cache validation, uncompressed fallback, and that no API payload is compressed by the storefront handler. Report transfer bytes separately from timings or Core Web Vitals.
+- Use owned seller photos or licensed editorial photography for live campaigns. Confirm permission and asset provenance before publishing. Illustrative imagery must not be presented as a photograph of the actual item or as proof of its origin. Do not add review, security, delivery or return promises that the product does not enforce.
+
+### Demo and Live mode selection
+
+- The owner console's **Demo / Live** picker navigates to deployment URLs. It does not switch users, database connections, inventory, accounts or payments inside the current server. Configure `IKIO_DEMO_ORIGIN` and `IKIO_LIVE_ORIGIN` as two separate HTTPS origins only after verifying each deployment.
+- For a developer demo, set `IKIO_MODE=demo` and leave all PostgreSQL settings unset. The demo runs on loopback only. The separate owner-private hosted showcase uses its own demo data and isn't a Live deployment.
+- For Live set `NODE_ENV=production`, `IKIO_MODE=live`, a production PostgreSQL connection with its own credentials, and the production-only secrets. Never reuse the demo's authentication or datastore. Production will not start in Demo or development mode. Live checkout is still gated; real gateway sandbox acceptance, permissions, domain/TLS, shipping and refunds are separate release requirements.

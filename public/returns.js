@@ -67,8 +67,11 @@ async function returnApi(url, token, method = 'GET', body) {
   return result;
 }
 
-const returnPanels = new Map(Array.from(document.querySelectorAll('[data-return-list]'), panel => {
+const returnPanels = new Map();
+function initReturnViews() {
+for (const panel of document.querySelectorAll('[data-return-list]')) {
   const portal = panel.dataset.returnList;
+  if (returnPanels.has(portal)) continue;
   const view = {
     rows: panel.querySelector('.return-list-rows'), message: panel.querySelector('.return-list-message'),
     pagination: panel.querySelector('.return-list-pages'), filter: panel.querySelector('select'),
@@ -78,8 +81,9 @@ const returnPanels = new Map(Array.from(document.querySelectorAll('[data-return-
   view.filter?.addEventListener('change', () => loadOrderReturns(portal));
   view.previous.addEventListener('click', () => loadOrderReturns(portal, Math.max(0, view.offset - view.pageSize)));
   view.next.addEventListener('click', () => loadOrderReturns(portal, view.offset + view.pageSize));
-  return [portal, view];
-}));
+  returnPanels.set(portal, view);
+}
+}
 
 async function loadOrderReturns(portal, offset = 0, confirmation = '') {
   const token = state[`${portal}Token`];
@@ -107,7 +111,7 @@ async function loadOrderReturns(portal, offset = 0, confirmation = '') {
   }
 }
 
-document.getElementById('order-detail-content').addEventListener('submit', async event => {
+document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.matches('[data-order-return]')) return;
   event.preventDefault();
@@ -124,8 +128,8 @@ document.getElementById('order-detail-content').addEventListener('submit', async
       orderItemId, quantity: Number(input.get('quantity')), reason: input.get('reason'), notes: input.get('notes'),
     });
     if (token === state.customerToken && state.currentPath?.replace(/\/$/, '') === `/account/orders/${orderId}`) {
-      navigateTo('/account/returns');
-      document.getElementById('customer-returns-title').focus();
+      await navigateTo('/account/returns');
+      document.getElementById('customer-returns-title')?.focus();
     }
   } catch (error) {
     message.textContent = error.message;
@@ -134,7 +138,7 @@ document.getElementById('order-detail-content').addEventListener('submit', async
   }
 });
 
-returnPanels.get('admin').rows.addEventListener('submit', async event => {
+document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.matches('[data-return-decision]')) return;
   event.preventDefault();
