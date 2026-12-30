@@ -71,6 +71,8 @@ describe("Phase 8 & 9: Complete Marketplace Experience & Luxury Design System", 
     expect(css).toContain("--ikio-accent-forest");
     expect(css).toContain("prefers-reduced-motion: reduce");
     expect(css).toContain("min-width: 1920px");
+    const indexHtml = fs.readFileSync(path.resolve("public/index.html"), "utf8");
+    expect(indexHtml).toContain('href="/jikio-design-system.css"');
 
     const cms = new ContentWorkflowStore();
     cms.saveDraft({ sectionKey: "hero_mithila", title: "Draft 1", body: "Story", actorId: "owner_1" });
@@ -106,6 +108,16 @@ describe("Phase 8 & 9: Complete Marketplace Experience & Luxury Design System", 
     const homeRes = await request(devApp).get("/api/v1/experience/homepage");
     expect(homeRes.status).toBe(200);
 
+    const catRes = await request(devApp).get("/api/v1/demo/catalog?seller=demo_seller_icm&inStock=1&page=1&limit=10");
+    expect(catRes.status).toBe(200);
+    expect(catRes.body.isSyntheticDemo).toBe(true);
+    expect(catRes.body.data.items).toHaveLength(10);
+    expect(catRes.body.data.items.every((p: any) => p.sellerId === "demo_seller_icm" && p.availableStock > 0)).toBe(true);
+
+    const hiRes = await request(devApp).get(`/api/v1/demo/catalog?q=${encodeURIComponent("साड़ी")}`);
+    expect(hiRes.status).toBe(200);
+    expect(hiRes.body.data.total).toBeGreaterThan(0);
+
     const prevEnv = process.env.NODE_ENV;
     const prevMode = process.env.IKIO_MODE;
     process.env.NODE_ENV = "production";
@@ -115,6 +127,10 @@ describe("Phase 8 & 9: Complete Marketplace Experience & Luxury Design System", 
       const liveRes = await request(liveApp).get("/api/v1/demo/dataset-summary");
       expect(liveRes.status).toBe(403);
       expect(liveRes.body.error.code).toBe("DEMO_DISABLED_IN_LIVE");
+
+      const liveCat = await request(liveApp).get("/api/v1/demo/catalog");
+      expect(liveCat.status).toBe(403);
+      expect(liveCat.body.error.code).toBe("DEMO_DISABLED_IN_LIVE");
     } finally {
       if (prevEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = prevEnv;

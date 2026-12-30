@@ -44,7 +44,7 @@ import { buildComparisonTable, buildSareeFitGuidance, recommendRelatedProducts, 
 import { SupportCaseStore, getEligibleSupportActions } from "../service/support-cases.js";
 import { AuditableJournal, exportFormulaSafeCsv, paiseToRupees, reconcileOrders, rupeesToPaise } from "../finance/ledger-reconciliation.js";
 import { createDurableAdaptersFromClient } from "../database/durable-contracts.js";
-import { summarizeDemoDataset } from "../demo/demo-marketplace-seed.js";
+import { buildDemoMarketplaceDataset, summarizeDemoDataset } from "../demo/demo-marketplace-seed.js";
 import { buildHomepageExperience } from "../storefront/marketplace-experience.js";
 import { ContentWorkflowStore } from "../admin/operations-hub.js";
 
@@ -2369,6 +2369,56 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     res.set("Cache-Control", "no-store").status(200).json({
       success: true,
       data: summarizeDemoDataset(),
+    });
+  });
+
+  app.get("/api/v1/demo/catalog", (req: Request, res: Response) => {
+    if (resolveMarketplaceMode(process.env).mode === "live") {
+      res.status(403).json({
+        success: false,
+        error: { code: "DEMO_DISABLED_IN_LIVE", message: "Synthetic demo catalog is disabled in live mode." },
+      });
+      return;
+    }
+    const snap = buildDemoMarketplaceDataset();
+    const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+    const seller = typeof req.query.seller === "string" ? req.query.seller.trim() : "";
+    const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const fabric = typeof req.query.fabric === "string" ? req.query.fabric.trim().toLowerCase() : "";
+    const occasion = typeof req.query.occasion === "string" ? req.query.occasion.trim().toLowerCase() : "";
+    const color = typeof req.query.color === "string" ? req.query.color.trim().toLowerCase() : "";
+    const inStockOnly = req.query.inStock === "1" || req.query.inStock === "true";
+    const sort = typeof req.query.sort === "string" ? req.query.sort : "default";
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit ?? "20"), 10) || 20));
+
+    let items = snap.products.filter((p) => {
+      if (seller && p.sellerId !== seller) return false;
+      if (category && p.categoryId !== category) return false;
+      if (fabric && p.fabric.toLowerCase() !== fabric) return false;
+      if (occasion && p.occasion.toLowerCase() !== occasion) return false;
+      if (color && p.color.toLowerCase() !== color) return false;
+      if (inStockOnly && p.availableStock <= 0) return false;
+      if (q && !`${p.title} ${p.titleHi} ${p.fabric} ${p.occasion} ${p.color} ${p.sku}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (sort === "price_asc") items = [...items].sort((a, b) => a.pricePaise - b.pricePaise || a.id.localeCompare(b.id));
+    else if (sort === "price_desc") items = [...items].sort((a, b) => b.pricePaise - a.pricePaise || a.id.localeCompare(b.id));
+
+    const total = items.length;
+    const start = (page - 1) * limit;
+    res.set("Cache-Control", "no-store").status(200).json({
+      success: true,
+      isSyntheticDemo: true,
+      data: {
+        sellers: snap.sellers,
+        categories: snap.categories,
+        total,
+        page,
+        limit,
+        hasMore: start + limit < total,
+        items: items.slice(start, start + limit),
+      },
     });
   });
 
