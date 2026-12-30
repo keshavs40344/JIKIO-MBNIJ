@@ -305,7 +305,7 @@ try {
       const winner = attempts.find(attempt => attempt.status === "fulfilled");
       const loser = attempts.find(attempt => attempt.status === "rejected");
       assert.ok(winner && loser, "Expected exactly one reservation");
-      assert.match(String(loser.reason), /stock|available|quantity/i);
+      assert.match(String(loser.reason), /Checkout failed: Only 0 units remaining|Inventory race: .*ran out of stock/i);
       const orderId = winner.value.id;
       const saved = await peer.prisma.customerOrder.findUniqueOrThrow({ where: { id: orderId } });
       const direct = attempts[0] === winner;
