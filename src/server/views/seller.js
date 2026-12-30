@@ -164,6 +164,103 @@ async function loadSellerListings() {
   }
 }
 
+function sellerPageMarkup(data, draft, preview = false) {
+  const { seller, products } = data;
+  const accent = ({ wine: '#65223b', forest: '#163f38', ink: '#28232c' })[draft.theme];
+  const color = typeof accent === 'string' ? accent : '#65223b';
+  const origin = location.origin;
+  const slug = encodeURIComponent(seller.storeSlug);
+  const shop = escapeHtml(origin + '/shops/' + slug);
+  const entries = products.filter(({product}) =>
+    product.sellerId === seller.id && product.storeListed !== false && product.slug);
+  const feature = entries.find(row => row.product.slug === draft.feature);
+  const ordered = feature ? [feature, ...entries.filter(row => row !== feature)] : entries;
+  const cards = ordered.slice(0, 12).map(({product}) => {
+    const path = product.images?.[0];
+    const photo = typeof path === 'string' && /^\/assets\/[\w./-]+\.(?:jpg|jpeg|webp|png|avif)$/i.test(path)
+      && !path.includes('..') ? '<img loading="lazy" alt="" src="' + escapeHtml(origin + path) + '">' : '';
+    const url = origin + '/product/' + encodeURIComponent(product.slug) + '?store=' + slug;
+    return '<a href="' + escapeHtml(url) + '">' + photo + escapeHtml(product.title) + ' ↗</a>';
+  }).join('');
+  const style = `<style>
+    :host,body{margin:0;display:block;background:#faf6ee;color:${color};font:16px/1.5 Georgia,serif;overflow-wrap:anywhere}
+    header{background:${color};color:#fffaf0;padding:8% 7%;text-align:center}
+    small{font:600 12px system-ui;letter-spacing:.15em;text-transform:uppercase}
+    h1{font:normal clamp(2rem,6vw,5rem)/1.08 Georgia;margin:.45em auto;max-width:22ch}
+    p{max-width:48ch;margin:1em auto}a{color:inherit;text-decoration:none}
+    header a{display:inline-block;border-bottom:1px solid;padding:.5em 0}
+    main{padding:5%;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+    img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;margin-bottom:12px}
+    a:focus-visible{outline:3px solid;outline-offset:5px}
+  </style>`;
+  const body = `<header><small>${escapeHtml(seller.storeName)}</small>
+    <h1>${escapeHtml(draft.title.trim().slice(0,80) || seller.storeName)}</h1>
+    <p>${escapeHtml(draft.intro.trim().slice(0,240))}</p>
+    <a href="${shop}">Shop the collection ↗</a></header><main>${cards}</main>`;
+  if (preview) return style + body;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${escapeHtml(origin)}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <title>${escapeHtml(seller.storeName)}</title>${style}</head><body>${body}</body></html>`;
+}
+
+function mountSellerPageBuilder(panel, slug) {
+  const section = document.createElement('details');
+  section.style.cssText = 'flex:1 0 100%;min-width:0;padding:1rem 0';
+  section.innerHTML = '<summary style="cursor:pointer">Build a shop page</summary><div></div>';
+  panel.append(section);
+  const box = section.lastElementChild;
+  let loaded = false;
+  section.addEventListener('toggle', async () => {
+    if (!section.open || loaded) return;
+    loaded = true;
+    box.textContent = 'Loading public collection…';
+    try {
+      const result = await fetch('/api/v1/sellers/' + encodeURIComponent(slug), {credentials:'omit'});
+      if (!result.ok) throw new Error();
+      const {data} = await result.json();
+      if (!section.isConnected || data.seller.storeSlug !== slug) throw new Error();
+      box.innerHTML = `<p>Private preview. Download before leaving. Your published shop stays unchanged.</p>
+        <form style="display:grid;gap:12px;grid-template-columns:100%">
+          <label>Headline <input name="headline" maxlength="80" style="width:100%"></label>
+          <label>Introduction <textarea name="intro" maxlength="240" style="width:100%"></textarea></label>
+          <label>Palette <select name="theme"><option value="wine">Wine</option><option value="forest">Forest</option><option value="ink">Ink</option></select></label>
+          <label>First product <select name="feature" style="max-width:100%"><option value="">Catalogue order</option></select></label>
+          <button class="btn btn-outline-dark btn-sm" type="submit">Download HTML</button>
+        </form><p>Up to 12 public listings. Images and shopping links use this server. Prices and stock are checked in the shop.</p>
+        <div inert></div>`;
+      const form = box.querySelector('form');
+      const fields = form.elements;
+      fields.headline.value = data.seller.storeName.slice(0,80);
+      for (const {product} of data.products) {
+        if (product.sellerId === data.seller.id && product.storeListed !== false && product.slug) {
+          fields.feature.add(new Option(product.title, product.slug));
+        }
+      }
+      const preview = box.lastElementChild.attachShadow({mode:'open'});
+      const render = isPreview => sellerPageMarkup(data, {
+        title: fields.headline.value, intro: fields.intro.value,
+        theme: fields.theme.value, feature: fields.feature.value
+      }, isPreview);
+      const update = () => { preview.innerHTML = render(true); };
+      form.addEventListener('input', update);
+      update();
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([render(false)], {type:'text/html;charset=utf-8'}));
+        link.download = 'shop.html';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      });
+    } catch {
+      loaded = false;
+      box.textContent = 'Could not load the shop. Close and reopen to retry.';
+    }
+  });
+}
+
 async function loadSellerStoreAddress() {
   const panel = document.getElementById('seller-store-address');
   if (!panel || !state.sellerToken) return;
@@ -215,6 +312,7 @@ async function loadSellerStoreAddress() {
       });
       panel.append(form);
     }
+    mountSellerPageBuilder(panel, data.storeSlug);
   } catch { panel.textContent = 'Shop address could not be loaded. Refresh to try again.'; }
 }
 
