@@ -38,6 +38,14 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: integration/security-marketplace/package-lock.json
+      - name: Inspect root package audit and resolve changes in a disposable directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/root-review"
+          cp "$GITHUB_WORKSPACE/package.json" "$GITHUB_WORKSPACE/package-lock.json" "$RUNNER_TEMP/root-review/"
+          cd "$RUNNER_TEMP/root-review"
+          npm audit --json > report.json || cat report.json
+          npm audit fix --package-lock-only --ignore-scripts || { cat report.json; exit 1; }
+          node -e 'let a=require(process.env.GITHUB_WORKSPACE+"/package-lock.json").packages, b=require("./package-lock.json").packages; for(let k of new Set([...Object.keys(a),...Object.keys(b)]))if(JSON.stringify(a[k])!==JSON.stringify(b[k]))console.log("LOCK_CHANGE "+JSON.stringify([k,b[k]||null]))'
       - run: npm ci
       - run: npx puppeteer browsers install chrome
       - run: npx prisma validate
