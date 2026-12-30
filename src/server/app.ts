@@ -44,6 +44,9 @@ import { buildComparisonTable, buildSareeFitGuidance, recommendRelatedProducts, 
 import { SupportCaseStore, getEligibleSupportActions } from "../service/support-cases.js";
 import { AuditableJournal, exportFormulaSafeCsv, paiseToRupees, reconcileOrders, rupeesToPaise } from "../finance/ledger-reconciliation.js";
 import { createDurableAdaptersFromClient } from "../database/durable-contracts.js";
+import { summarizeDemoDataset } from "../demo/demo-marketplace-seed.js";
+import { buildHomepageExperience } from "../storefront/marketplace-experience.js";
+import { ContentWorkflowStore } from "../admin/operations-hub.js";
 
 declare global {
   namespace Express {
@@ -221,6 +224,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const checkoutIdempotency = new IdempotencyStore<{ order: ReturnType<typeof customerOrder>; payment: any }>();
   const checkoutInFlight = new Map<string, { fingerprint: string; promise: Promise<{ order: ReturnType<typeof customerOrder>; payment: any }> }>();
   const supportCases = new SupportCaseStore();
+  const cmsWorkflow = new ContentWorkflowStore();
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
   const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
   // Authentication Middleware
@@ -2341,6 +2345,40 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         success: true,
         data: metrics,
         storageBackend: durable ? "postgres" : "memory",
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // PHASE 8 & 9: HOMEPAGE EXPERIENCE, ISOLATED DEMO SUMMARY & ADMIN CMS
+  // --------------------------------------------------------------------------
+  app.get("/api/v1/experience/homepage", (_req: Request, res: Response) => {
+    res.status(200).json({ success: true, data: buildHomepageExperience() });
+  });
+
+  app.get("/api/v1/demo/dataset-summary", (_req: Request, res: Response) => {
+    if (resolveMarketplaceMode(process.env).mode === "live") {
+      res.status(403).json({
+        success: false,
+        error: { code: "DEMO_DISABLED_IN_LIVE", message: "Synthetic demo dataset endpoints are disabled in live mode." },
+      });
+      return;
+    }
+    res.set("Cache-Control", "no-store").status(200).json({
+      success: true,
+      data: summarizeDemoDataset(),
+    });
+  });
+
+  app.get("/api/v1/admin/operations/cms-revisions", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      const key = typeof req.query.sectionKey === "string" ? req.query.sectionKey : undefined;
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: cmsWorkflow.listRevisions(key),
       });
     } catch (err) {
       next(err);

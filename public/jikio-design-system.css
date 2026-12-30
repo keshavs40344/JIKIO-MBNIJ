@@ -1,0 +1,71 @@
+/* JIKIO Luxury Design System & Accessible Motion Tokens (Phase 9) */
+
+:root {
+  --ikio-bg-parchment: #f6f3eb;
+  --ikio-bg-surface: #ffffff;
+  --ikio-ink-primary: #182f28;
+  --ikio-ink-muted: #52635c;
+  --ikio-accent-forest: #153f32;
+  --ikio-accent-brass: #88512c;
+  --ikio-accent-gold: #c78039;
+  --ikio-border-hairline: #dbd9cd;
+
+  --ikio-font-editorial: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --ikio-font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --ikio-space-1: 0.25rem;
+  --ikio-space-2: 0.5rem;
+  --ikio-space-4: 1rem;
+  --ikio-space-6: 1.5rem;
+  --ikio-space-8: 2rem;
+
+  --ikio-radius-sm: 6px;
+  --ikio-radius-md: 12px;
+  --ikio-ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ikio-duration-fast: 180ms;
+  --ikio-duration-base: 320ms;
+}
+
+.ikio-card {
+  background: var(--ikio-bg-surface);
+  border: 1px solid var(--ikio-border-hairline);
+  border-radius: var(--ikio-radius-md);
+  transition: transform var(--ikio-duration-base) var(--ikio-ease-editorial),
+              box-shadow var(--ikio-duration-base) var(--ikio-ease-editorial);
+}
+
+.ikio-card:hover {
+  transform: translateY(-2px);
+}
+
+.ikio-skeleton {
+  background: linear-gradient(90deg, #efece3 25%, #f8f6f0 50%, #efece3 75%);
+  background-size: 200% 100%;
+  animation: ikio-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes ikio-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.ikio-grid {
+  display: grid;
+  gap: var(--ikio-space-4);
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+
+@media (min-width: 430px) { .ikio-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 768px) { .ikio-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .ikio-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1440px) { .ikio-grid { max-width: 1380px; margin-inline: auto; } }
+@media (min-width: 1920px) { .ikio-grid { max-width: 1640px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ikio-card,
+  .ikio-skeleton {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+  }
+}
