@@ -5,6 +5,7 @@ import { MfaService } from "../src/auth/mfa.service.js";
 import { TokenService } from "../src/auth/token.service.js";
 import { createMarketplaceRepository } from "../src/database/repository-factory.js";
 import { createApp } from "../src/server/app.js";
+import { OrderPaymentStatus } from "../src/types/marketplace.js";
 import { UserRole } from "../src/types/auth.js";
 import { bootstrapSuperAdmin } from "./bootstrap-owner.js";
 
@@ -279,6 +280,53 @@ try {
     where: { orderId: ordersForTrending[3], paymentProvider: providers[0] }, data: { isReconciled: false },
   });
   assert.deepEqual(await repo.listTrendingProductIds(since, providers), []);
+  // Two independent clients compete for the last unit through different channels.
+  // The trending fixtures above sold four of five units. No gateway is called.
+  const peer = connect().repo;
+  try {
+    await peer.initialize();
+    const directBuyer = await peer.findUserByEmail(`trend-0-${id}@example.test`);
+    const marketBuyer = await repo.findUserByEmail(`trend-1-${id}@example.test`);
+    assert.ok(directBuyer && marketBuyer);
+    const stock = async () => {
+      const row = await repo.prisma.inventory.findUniqueOrThrow({ where: { variantId: variant.id } });
+      return [row.availableStock, row.reservedStock];
+    };
+    const before = await repo.prisma.customerOrder.count();
+    const unit = [{ variantId: variant.id, quantity: 1 }];
+    assert.deepEqual(await stock(), [1, 0]);
+    for (let round = 0; round < 3; round++) {
+      const attempts = await Promise.allSettled([
+        peer.createCustomerOrder(directBuyer.id, directBuyer.email, unit, checkout.shippingAddress,
+          OrderPaymentStatus.PENDING, { storefrontSellerId: storeSellerId, paymentMethod: "DEMO" }),
+        repo.createCustomerOrder(marketBuyer.id, marketBuyer.email, unit, checkout.shippingAddress,
+          OrderPaymentStatus.PENDING, { paymentMethod: "DEMO" }),
+      ]);
+      const winner = attempts.find(attempt => attempt.status === "fulfilled");
+      const loser = attempts.find(attempt => attempt.status === "rejected");
+      assert.ok(winner && loser, "Expected exactly one reservation");
+      assert.match(String(loser.reason), /stock|available|quantity/i);
+      const orderId = winner.value.id;
+      const saved = await peer.prisma.customerOrder.findUniqueOrThrow({ where: { id: orderId } });
+      const direct = attempts[0] === winner;
+      assert.equal(saved.customerId, direct ? directBuyer.id : marketBuyer.id);
+      assert.equal(saved.storeSellerId, direct ? storeSellerId : null);
+      assert.equal(await repo.prisma.customerOrder.count(), before + round + 1);
+      assert.deepEqual(await stock(), [0, 1]);
+      const active = () => repo.prisma.stockReservation.count({ where: { variantId: variant.id, status: "ACTIVE" } });
+      assert.equal(await active(), 1);
+      await Promise.all([repo.failOrderPayment(orderId, "Fixture failure"),
+        peer.failOrderPayment(orderId, "Fixture duplicate")]);
+      assert.deepEqual(await stock(), [1, 0]);
+      assert.equal(await active(), 0);
+      assert.equal(await peer.prisma.stockReservation.count({ where: { orderId, status: "RELEASED" } }), 1);
+      assert.equal(await repo.prisma.inventoryMovement.count({ where: { referenceId: orderId, movementType: "RELEASE" } }), 1);
+      assert.equal((await peer.findCustomerOrderById(orderId))?.paymentStatus, "FAILED");
+    }
+    console.log("Three cross-channel last-unit races and duplicate payment releases passed.");
+  } finally {
+    await peer.disconnect();
+  }
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);
