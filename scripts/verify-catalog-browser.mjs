@@ -28,6 +28,7 @@ try {
   browser = await puppeteer.launch({ executablePath, headless: true, pipe: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   await verifyPreview(browser);
   await verifySellerWorkspace(browser);
+  await verifyChannelFilters(browser);
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on('pageerror', error => consoleErrors.push(error.message));
@@ -230,5 +231,43 @@ async function verifySellerWorkspace(browser) {
     await page.click('#seller-tab-documents button[type=submit]');
     await page.waitForFunction(() => document.querySelector('#seller-documents-list').textContent.includes('sample.pdf'));
     assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
+// Use real table renderers with synthetic rows, without starting the storefront.
+async function verifyChannelFilters(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><main class="portal-view">
+      <div class="table-responsive"><table class="data-table"><tbody id="seller-inventory-table-body"></tbody></table></div>
+      </main><script>${readFileSync('public/app.js','utf8')}
+      document.removeEventListener('DOMContentLoaded', initApp);
+      </script>`);
+    for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    const draw = () => page.evaluate(() => renderSellerInventory(['both','store','marketplace'].map((channel,i)=>({
+      product:{title:'Shirt '+i, marketplaceListed:channel!=='store', storeListed:channel!=='marketplace'},
+      variants:[{id:'v'+i, sku:'SKU'+i, colorName:'Ink', sizeName:'S', price:500, availableStock:i+1}]
+    }))));
+    const channel = '.ik-worklist [name="sales-channel"]';
+    await draw();
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewport({width,height:880});
+      assert.ok(await page.$eval('.ik-worklist', el=>el.scrollWidth<=el.clientWidth+1), 'Filter overflow at '+width);
+      await page.select('.ik-worklist select:first-of-type','low');
+      await page.select(channel,'store');
+      await page.type('.ik-worklist input','SKU1');
+      await draw();
+      assert.equal(await page.$eval(channel,el=>el.value),'store');
+      assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'1 of 3 shown');
+      assert.match(await page.$eval('tbody tr:not([hidden])',el=>el.textContent),/SKU1/);
+      await page.type('.ik-worklist input','x');
+      assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'0 of 3 shown');
+      await page.focus('.ik-worklist button');
+      await page.keyboard.press('Enter');
+      assert.ok(await page.$('.ik-worklist input:focus'));
+      assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
+    }
+    console.log('Seller inventory channel filters passed at five widths.');
   } finally { await page.close(); }
 }
