@@ -3693,7 +3693,7 @@ function scrollToTop() {
 
 
 // Local filters for the currently authorized table. Never issue writes while filtering.
-function mountWorklist(body, label, groups = {}) {
+function mountWorklist(body, label, groups = {}, channels = {}) {
   const table = body.closest('table');
   const anchor = body.closest('.table-responsive') || table;
   if (!anchor) return;
@@ -3719,6 +3719,16 @@ function mountWorklist(body, label, groups = {}) {
     select.add(new Option(name + ' (' + count + ')', key));
   }
   select.value = previous?.querySelector('select')?.value || '';
+  const channel = document.createElement('select');
+  channel.name = 'sales-channel';
+  channel.setAttribute('aria-label', 'Sales channel');
+  channel.setAttribute('aria-controls', body.id);
+  channel.add(new Option('All channels (' + rows.length + ')', ''));
+  for (const [key, name] of Object.entries(channels)) {
+    const total = rows.filter(row => row.dataset.channel === key).length;
+    channel.add(new Option(name + ' (' + total + ')', key));
+  }
+  channel.value = previous?.querySelector('[name="sales-channel"]')?.value || '';
   const count = document.createElement('output');
   count.setAttribute('aria-live','polite');
   const clear = document.createElement('button');
@@ -3730,15 +3740,17 @@ function mountWorklist(body, label, groups = {}) {
     let shown = 0;
     for (const [row, text] of index) {
       row.classList.add('ik-filtered');
-      row.hidden = (!!select.value && row.dataset.priority !== select.value) || !text.includes(term);
+      row.hidden = (!!select.value && row.dataset.priority !== select.value) ||
+        (!!channel.value && row.dataset.channel !== channel.value) || !text.includes(term);
       if (!row.hidden) shown++;
     }
     count.textContent = shown + ' of ' + rows.length + ' shown';
   };
-  clear.onclick = () => { search.value = ''; select.value = ''; refresh(); search.focus(); };
-  select.onchange = search.oninput = refresh;
+  clear.onclick = () => { search.value = ''; select.value = ''; channel.value = ''; refresh(); search.focus(); };
+  channel.onchange = select.onchange = search.oninput = refresh;
   bar.append(search);
   if (Object.keys(groups).length) bar.append(select);
+  if (Object.keys(channels).length) bar.append(channel);
   bar.append(count, clear);
   previous?.remove();
   if (rows.length) anchor.before(bar);

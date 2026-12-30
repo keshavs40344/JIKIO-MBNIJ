@@ -149,3 +149,30 @@ test('Seller HQ denies applicants and ignores stale session responses',async()=>
   assert.equal(nodes['hq-settlements'].textContent,'₹1,200');
   assert.match(nodes['hq-status'].textContent,/Updated/);
 });
+
+test('Seller inventory assigns each SKU exactly one channel without duplicating shared stock',()=>{
+  const {ctx,nodes}=overviewFixture();
+  ctx.mountWorklist=()=>{};
+  const body=nodes['seller-inventory-table-body']={};
+  const shared=item('s',100,2), direct=item('d',100,0), market=item('m',100,4);
+  direct.product.marketplaceListed=false;
+  market.product.storeListed=false;
+  ctx.renderSellerInventory([shared,direct,market]);
+  assert.deepEqual([...body.innerHTML.matchAll(/data-channel="(\w+)" data-priority="(\w+)"/g)]
+    .map(match=>match.slice(1)),[['both','low'],['store','empty'],['marketplace','available']]);
+  assert.equal((body.innerHTML.match(/Update Stock/g)||[]).length,3);
+});
+
+test('Seller orders classify sales origin independently of payment and fulfillment',async()=>{
+  const {ctx,nodes}=overviewFixture();
+  ctx.mountWorklist=()=>{};
+  const body=nodes['seller-orders-table-body']={};
+  const order={id:'a',status:'PLACED',paymentStatus:'PAID',netSellerAmount:100,parentOrderNumber:'P',subOrderNumber:'S'};
+  ctx.fetch=async()=>({ok:true,json:async()=>({success:true,data:[
+    {...order,storeSellerId:'icm'}, {...order,id:'b',paymentStatus:'PENDING'}
+  ]})});
+  await ctx.loadSellerOrders();
+  assert.match(body.innerHTML,/data-channel="store" data-priority="action"/);
+  assert.match(body.innerHTML,/data-channel="marketplace" data-priority="payment"/);
+  assert.equal((body.innerHTML.match(/Start processing/g)||[]).length,1);
+});
