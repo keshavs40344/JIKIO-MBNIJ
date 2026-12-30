@@ -74,7 +74,7 @@ refs.update(icon["src"] for icon in manifest["icons"])
 refs.update(re.findall(r"'([\w.-]+\.(?:jpg|webp|png))'",js))
 refs.update(f"icm-{i}.webp" for i in range(12))
 require(refs <= files, "Unpublished reference " + str(refs-files))
-require('Orders are closed' in html and '<form' not in html and not re.search(r'fetch\s*\(|XMLHttpRequest|sendBeacon|/api/',js), "Review static-only deployment")
+require('<div class="notice">DEMO · Simulated orders only' in html and "connect-src 'none'" in html and "form-action 'none'" in html and '<form' not in html and not re.search(r'fetch\s*\(|XMLHttpRequest|sendBeacon|/api/',js), "Review static-only deployment")
 require("prefers-reduced-motion" in read("site/edition.css"), "Missing motion fallback")
 require("verifyPreview(browser)" in read("scripts/verify-catalog-browser.mjs"), "Browser checks disconnected")
 if args.report:
