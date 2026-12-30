@@ -24,13 +24,13 @@ try{
     assert(await page.$eval('#cover',e=>!e.hidden),'hero visible');
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow at '+width);
   }
-  const links=await page.$eval('#price-edit a:not([hidden]),#curated-grid a,#fabric-grid a,#designer-grid a',as=>as.map(a=>({url:a.href,count:Number(a.textContent.match(/(\d+) sample pieces/)?.[1])})));
+  const links=await page.$$eval('#price-edit a:not([hidden]),#curated-grid a,#fabric-grid a,#designer-grid a',as=>as.map(a=>({url:a.href,count:Number(a.textContent.match(/(\d+) sample pieces/)?.[1])})));
   assert(links.length>=6,'homepage collections missing');
   for(const {url,count} of links){
     await page.goto(url,{waitUntil:'domcontentloaded'});
     assert(await page.$eval('#cover',e=>e.hidden),'hero leaked onto collection');
     assert(await page.$eval('#collection',e=>!e.hidden),'collection missing: '+url);
-    const actual=await page.$eval('#grid article',a=>a.length);
+    const actual=await page.$$eval('#grid article',a=>a.length);
     assert(actual>0,'empty collection: '+url);
     assert.equal(actual,count,'collection count mismatch: '+url);
     for(const key of ['fabric','occasion','budget']){const value=new URL(url).searchParams.get(key);if(value)assert.equal(await page.$eval('#'+key,e=>e.value),value,'filter mismatch: '+url);}
@@ -43,7 +43,7 @@ try{
   // Search regression: compare actual product routes, not just result counts.
   const search=async(term)=>{
     await page.goto(base+'?page=search&query='+encodeURIComponent(term),{waitUntil:'domcontentloaded'});
-    return page.$eval('#grid a.piece',as=>as.map(a=>a.getAttribute('href')).sort());
+    return page.$$eval('#grid a.piece',as=>as.map(a=>a.getAttribute('href')).sort());
   };
   const sarees=await search('saree');
   assert(sarees.length>0,'English saree search empty');
@@ -55,7 +55,7 @@ try{
   await page.goto(base+'?page=shop&query=kurta&fabric=Cotton&budget=5000',{waitUntil:'domcontentloaded'});
   assert.equal(await page.$eval('#fabric',e=>e.value),'Cotton');
   assert.equal(await page.$eval('#budget',e=>e.value),'5000');
-  const scoped=await page.$eval('#grid a.piece',as=>as.map(a=>a.textContent));
+  const scoped=await page.$$eval('#grid a.piece',as=>as.map(a=>a.textContent));
   assert(scoped.length>0&&scoped.every(t=>/kurta/i.test(t)),'combined search scope mismatch');
   await page.goto(base+'?page=search',{waitUntil:'domcontentloaded'});
   await page.click('#query');await page.type('#query','saree');
@@ -65,7 +65,7 @@ try{
   await page.keyboard.press('Escape');
   assert(await page.$eval('#ik-suggestions',e=>e.hidden));
   await search('zzzzzzzzzzzzzzzz');
-  assert.equal(await page.$eval('#grid a.piece',as=>as.length),0,'unmatched query returned products');
+  assert.equal(await page.$$eval('#grid a.piece',as=>as.length),0,'unmatched query returned products');
   // Demo persistence regression, using an isolated browser profile.
   await page.goto(base,{waitUntil:'domcontentloaded'});
   page.on('dialog',d=>d.accept());
