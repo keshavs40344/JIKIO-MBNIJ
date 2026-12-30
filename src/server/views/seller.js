@@ -139,15 +139,20 @@ async function fulfillOrder(event) {
   }
 }
 
+let sellerListingsVersion = 0;
 async function loadSellerListings() {
+  const version = ++sellerListingsVersion, token = state.sellerToken;
   if (!state.sellerToken) return;
   try {
     const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${state.sellerToken}` } });
     const json = await res.json();
     if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load seller listings.');
+    if (version !== sellerListingsVersion || token !== state.sellerToken) return;
     renderSellerCatalog(json.data);
     renderSellerInventory(json.data);
   } catch (error) {
+    if (version !== sellerListingsVersion || token !== state.sellerToken) return;
+    document.getElementById('seller-inventory-table-body-filters')?.remove();
     document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
     document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
   }
