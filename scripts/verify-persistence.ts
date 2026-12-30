@@ -296,7 +296,7 @@ try {
     const unit = [{ variantId: variant.id, quantity: 1 }];
     assert.deepEqual(await stock(), [1, 0]);
     for (let round = 0; round < 3; round++) {
-      const attempts = await Promise.allSettled([
+      const attempts: PromiseSettledResult<{ id: string }>[] = await Promise.allSettled([
         peer.createCustomerOrder(directBuyer.id, directBuyer.email, unit, checkout.shippingAddress,
           OrderPaymentStatus.PENDING, { storefrontSellerId: storeSellerId, paymentMethod: "DEMO" }),
         repo.createCustomerOrder(marketBuyer.id, marketBuyer.email, unit, checkout.shippingAddress,
