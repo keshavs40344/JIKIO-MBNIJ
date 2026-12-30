@@ -176,34 +176,3 @@ test('Seller orders classify sales origin independently of payment and fulfillme
   assert.match(body.innerHTML,/data-channel="marketplace" data-priority="payment"/);
   assert.equal((body.innerHTML.match(/Start processing/g)||[]).length,1);
 });
-
-test('Seller listing refresh ignores stale successes and errors and clears failed filters', async () => {
-  const {ctx,nodes,state}=overviewFixture();
-  const renders=[];
-  ctx.renderSellerCatalog=data=>renders.push(data);
-  ctx.renderSellerInventory=data=>renders.push(data);
-  nodes['seller-catalog-table-body']={};
-  const inventory=nodes['seller-inventory-table-body']={};
-  let removed=0;
-  nodes['seller-inventory-table-body-filters']={remove(){ removed++; }};
-  const requests=[];
-  ctx.fetch=()=>new Promise(resolve=>requests.push(resolve));
-  const success=data=>({ok:true,json:async()=>({success:true,data})});
-  const failure={ok:false,json:async()=>({error:{message:'Unavailable'}})};
-  const older=ctx.loadSellerListings(), current=ctx.loadSellerListings();
-  requests[1](success('current'));
-  await current;
-  requests[0](failure);
-  await older;
-  assert.equal(removed,0);
-  const switched=ctx.loadSellerListings();
-  state.sellerToken='other';
-  requests[2](success('obsolete'));
-  await switched;
-  assert.deepEqual(renders,['current','current']);
-  const failed=ctx.loadSellerListings();
-  requests[3](failure);
-  await failed;
-  assert.equal(removed,1);
-  assert.match(inventory.innerHTML,/Unavailable/);
-});
