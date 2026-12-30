@@ -9,10 +9,11 @@
     const byKey=new Map(rows.map(r=>[r.id+'-'+r.i,r]));
     for(const order of practice.orders){
       const stage=order.stage;
+      if(!Number.isInteger(stage)||stage<0||stage>8)continue;
       const bucket=stage<4?'open':stage===4?'delivered':stage<7?'pending':stage===7?'returned':'cancelled';
       for(const line of order.lines){
         const row=byKey.get(line.id+'-'+line.size);
-        if(!row)continue;
+        if(!row||!Number.isInteger(line.qty)||line.qty<1||!Number.isSafeInteger(line.price)||line.price<1)continue;
         row[bucket]+=line.qty;
         if(stage===4)row.value+=line.qty*line.price;
       }
@@ -34,18 +35,19 @@
         <option value="all">All sizes</option></select></label>
       <label>Target per size <select id="insight-target">
         <option>2</option><option selected>3</option><option>5</option><option>10</option></select></label>
-      <p class="insight-note">All demo orders · Counts are units. Reorders fill listed sizes to the selected target. Pending returns stay out of stock.</p>
+      <p class="insight-note">Current order stages · Counts are units. Delivered value excludes orders in the return process. Reorders fill listed sizes to the selected target. Pending returns stay out of stock.</p>
       <p role="status"></p><div class="insight-list"></div>`;
     metrics.after(section);
-    const rows=movements();
     const mode=section.querySelector('#insight-mode');
     const target=section.querySelector('#insight-target');
     const list=section.querySelector('.insight-list');
     const sum=(arr,key)=>arr.reduce((n,r)=>n+r[key],0);
     function drawRows(){
+      const rows=movements();
       const stock=mode.value==='stock',sales=mode.value==='sales';
       target.parentElement.hidden=!stock;
-      const shown=rows.map(r=>({...r,need:r.active?Math.max(0,Number(target.value)-r.stock):0}))
+      const selectedTarget=[2,3,5,10].includes(Number(target.value))?Number(target.value):3;
+      const shown=rows.map(r=>({...r,need:r.active?Math.max(0,selectedTarget-r.stock):0}))
         .filter(r=>stock?r.need>0:sales?r.delivered>0:true)
         .sort((a,b)=>stock?b.need-a.need||b.open-a.open:b.value-a.value||b.open-a.open);
       section.querySelector('[role=status]').textContent=stock?
@@ -68,7 +70,7 @@
     const params=new URLSearchParams(location.search);
     if(!params.has('sku')||!params.has('size'))return;
     const id=Number(params.get('sku')),i=Number(params.get('size'));
-    if(!icmIds.includes(id)||!Number.isInteger(i)||i<0)return;
+    if(!/^\d+$/.test(params.get('sku'))||!/^\d+$/.test(params.get('size'))||!icmIds.includes(id)||!Number.isInteger(i)||i<0||i>=pieces[id].sizes.length)return;
     const field=document.querySelectorAll('#stock-list [data-id="'+id+'"] input[type=number]')[i];
     if(field){field.focus({preventScroll:true});field.scrollIntoView({block:'center',behavior:'instant'})}
   }

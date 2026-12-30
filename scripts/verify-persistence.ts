@@ -5,6 +5,7 @@ import { MfaService } from "../src/auth/mfa.service.js";
 import { TokenService } from "../src/auth/token.service.js";
 import { createMarketplaceRepository } from "../src/database/repository-factory.js";
 import { createApp } from "../src/server/app.js";
+import { OrderPaymentStatus } from "../src/types/marketplace.js";
 import { UserRole } from "../src/types/auth.js";
 import { bootstrapSuperAdmin } from "./bootstrap-owner.js";
 
@@ -74,6 +75,11 @@ try {
 
 
   const customer = await login("buyer", true);
+  const memberId=(await api.get("/api/v1/customer/profile").set("Authorization",customer).expect(200)).body.data.id;
+  const staffInvite=await api.post("/api/v1/seller/staff").set("Authorization",seller).send({memberId}).expect(201);
+  const staffPath="/api/v1/customer/staff/"+staffInvite.body.data.id;
+  await api.post(staffPath+"/accept").set("Authorization",customer).expect(200);
+  await api.put("/api/v1/customer/profile").set("Authorization",customer).send({displayName:"Sample Buyer",phone:"+919876543210",preferences:{receiveEmailAlerts:false}}).expect(200);
   const checkout = {
     paymentMethod: "DEMO", items: [{ variantId: variant.id, quantity: 2 }],
     shippingAddress: { recipientName: "Sample buyer", street: "Sample street", city: "Delhi",
@@ -113,6 +119,26 @@ try {
   assert.equal(marketOnly.body.data.products.length, 0);
   await submit(storeSellerId).expect(400);
   await setVisibility("BOTH").expect(200);
+  // An approved store must not be able to sell another store's shared SKU.
+  const secondApplicant = await login("second-seller", true);
+  const secondProfile = await api.post("/api/v1/seller/onboard").set("Authorization", secondApplicant)
+    .send({ storeName: `Second Store ${id}`, registeredAddress: "Second address, New Delhi" }).expect(201);
+  const secondId = secondProfile.body.data.id as string;
+  assert.ok(secondId && secondId !== storeSellerId);
+  await api.post(`/api/v1/admin/sellers/${secondId}/decision`).set("Authorization", admin)
+    .send({ status: "APPROVED", reason: "Isolation fixture" }).expect(200);
+  await api.get(`/api/v1/sellers/${secondId}`).expect(200);
+  await api.get(productPath).query({ store: secondId }).expect(404);
+  const foreignCart = await api.post("/api/v1/cart/reprice")
+    .send({ items: checkout.items, storefront: secondId }).expect(200);
+  assert.equal(foreignCart.body.data.isValidForCheckout, false);
+  const initialOrders = await repo.prisma.customerOrder.count();
+  const inventory = () => repo.prisma.inventory.findUniqueOrThrow({ where: { variantId: variant.id } });
+  const initialInventory = await inventory();
+  await submit(secondId).expect(400);
+  assert.equal(await repo.prisma.customerOrder.count(), initialOrders);
+  assert.deepEqual(await inventory(), initialInventory);
+
   const results = await Promise.all([submit(storeSellerId), submit()]);
   const successful = results.find(result => result.status === 201);
   assert.ok(successful, JSON.stringify(results.map(result => result.body)));
@@ -122,7 +148,16 @@ try {
   await repo.disconnect();
   ({ repo, api } = connect());
   await repo.initialize();
-  await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
+  await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
+  await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
+  await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);
+  const restoredProfile=await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
+  assert.equal(restoredProfile.body.data.displayName,"Sample Buyer");
+  assert.equal(restoredProfile.body.data.phone,"+919876543210");
+  assert.equal(restoredProfile.body.data.preferences.receiveEmailAlerts,false);
+  const orderPage=await api.get("/api/v1/customer/orders?limit=1&offset=0").set("Authorization",customer).expect(200);
+  assert.equal(orderPage.body.data.length,1);
+  assert.equal(orderPage.body.data[0].subOrders[0].commissionAmount,undefined);
   const reloaded = await api.get(`/api/v1/customer/orders/${order.id}`).set("Authorization", customer).expect(200);
   assert.equal(reloaded.body.data.orderNumber, order.orderNumber);
   assert.equal(reloaded.body.data.storeSellerId, results[0].status === 201 ? storeSellerId : null);
@@ -265,6 +300,61 @@ try {
     where: { orderId: ordersForTrending[3], paymentProvider: providers[0] }, data: { isReconciled: false },
   });
   assert.deepEqual(await repo.listTrendingProductIds(since, providers), []);
+  // Two independent clients compete for the last unit through different channels.
+  // The trending fixtures above sold four of five units. No gateway is called.
+  const peer = connect().repo;
+  try {
+    await peer.initialize();
+    const buyers = await Promise.all(ordersForTrending.map(async (_, index) => {
+      const buyer = await repo.findUserByEmail(`trend-${index}-${id}@example.test`);
+      assert.ok(buyer);
+      return buyer;
+    }));
+    const stock = async () => {
+      const row = await repo.prisma.inventory.findUniqueOrThrow({ where: { variantId: variant.id } });
+      return [row.availableStock, row.reservedStock];
+    };
+    const before = await repo.prisma.customerOrder.count();
+    const unit = [{ variantId: variant.id, quantity: 1 }];
+    assert.deepEqual(await stock(), [1, 0]);
+    for (let round = 0; round < 3; round++) {
+      const entrants = buyers.map((buyer, index) => ({
+        buyer, client: index % 2 ? peer : repo,
+        storefrontSellerId: (index + round) % 2 ? storeSellerId : undefined,
+      }));
+      const attempts = await Promise.allSettled(entrants.map(({ buyer, client, storefrontSellerId }) =>
+        client.createCustomerOrder(buyer.id, buyer.email, unit, checkout.shippingAddress,
+          OrderPaymentStatus.PENDING, { paymentMethod: "DEMO", ...(storefrontSellerId ? { storefrontSellerId } : {}) })
+      ));
+      const winners = attempts.filter(attempt => attempt.status === "fulfilled");
+      assert.equal(winners.length, 1, "Expected exactly one reservation");
+      for (const attempt of attempts) {
+        if (attempt.status === "rejected") {
+          assert.match(String(attempt.reason), /Checkout failed: Only 0 units remaining|Inventory race: .*ran out of stock/i);
+        }
+      }
+      const winner = winners[0]!;
+      const entrant = entrants[attempts.indexOf(winner)]!;
+      const orderId = winner.value.id;
+      const saved = await peer.prisma.customerOrder.findUniqueOrThrow({ where: { id: orderId } });
+      assert.equal(saved.customerId, entrant.buyer.id);
+      assert.equal(saved.storeSellerId, entrant.storefrontSellerId ?? null);
+      assert.equal(await repo.prisma.customerOrder.count(), before + round + 1);
+      assert.deepEqual(await stock(), [0, 1]);
+      const active = () => repo.prisma.stockReservation.count({ where: { variantId: variant.id, status: "ACTIVE" } });
+      assert.equal(await active(), 1);
+      await Promise.all([repo.failOrderPayment(orderId, "Fixture failure"),
+        peer.failOrderPayment(orderId, "Fixture duplicate")]);
+      assert.deepEqual(await stock(), [1, 0]);
+      assert.equal(await active(), 0);
+      assert.equal(await peer.prisma.stockReservation.count({ where: { orderId, status: "RELEASED" } }), 1);
+      assert.equal(await repo.prisma.inventoryMovement.count({ where: { referenceId: orderId, movementType: "RELEASE" } }), 1);
+      assert.equal((await peer.findCustomerOrderById(orderId))?.paymentStatus, "FAILED");
+    }
+    console.log("Three four-buyer cross-channel last-unit races and duplicate payment releases passed.");
+  } finally {
+    await peer.disconnect();
+  }
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);

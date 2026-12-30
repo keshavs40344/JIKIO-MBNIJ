@@ -32,7 +32,9 @@ function seedICM(){
 }
 function readICM(){
   try{
-    const v=JSON.parse(localStorage.getItem(icmKey));
+    const raw=localStorage.getItem(icmKey);
+    if(!raw||raw.length>2000000)return seedICM();
+    const v=JSON.parse(raw);
     const valid=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
     if(!v||!Array.isArray(v.items)||v.items.length<baseCount||v.items.length>baseCount+30)return seedICM();
     const rows=icmRows.slice();
@@ -43,23 +45,34 @@ function readICM(){
     if(v&&typeof v.sale==='boolean'&&[1,2,3,5].includes(v.dispatch)&&[3,7,10,14].includes(v.returns)&&
       Array.isArray(v.items)&&v.items.length===rows.length&&v.items.every((a,i)=>typeof a.active==='boolean'&&valid(a.price,999999)&&a.price>0&&
       Array.isArray(a.stock)&&a.stock.length===rows[i][5].length&&a.stock.every(n=>valid(n,999999)))&&
-      Array.isArray(v.orders)&&v.orders.length&&v.orders.every(o=>valid(o.id,99999999)&&valid(o.stage,8)&&Array.isArray(o.lines)&&o.lines.length&&
+      Array.isArray(v.orders)&&v.orders.length&&v.orders.length<=5000&&new Set(v.orders.map(o=>o.id)).size===v.orders.length&&v.orders.every(o=>valid(o.id,99999999)&&valid(o.stage,8)&&Array.isArray(o.lines)&&o.lines.length&&o.lines.length<=200&&new Set(o.lines.map(l=>l.id+'-'+l.size)).size===o.lines.length&&
         o.lines.every(l=>valid(l.id,rows.length+6)&&l.id>=7&&valid(l.size,rows[l.id-7][4].length-1)&&valid(l.qty,9)&&l.qty>0&&valid(l.price,999999)&&l.price>0))){
       icmRows.push(...rows.slice(baseCount));
       icmIds.push(...rows.slice(baseCount).map((_,i)=>7+baseCount+i));
-      return v;
+      return {items:v.items.map((a,i)=>({price:a.price,stock:[...a.stock],active:a.active,...(i>=baseCount?{name:a.name,template:a.template}:{})})),sale:v.sale,dispatch:v.dispatch,returns:v.returns,orders:v.orders.map(o=>({id:o.id,stage:o.stage,lines:o.lines.map(l=>({id:l.id,size:l.size,qty:l.qty,price:l.price}))}))};
     }
   }catch{}
   return seedICM();
 }
 let practice=readICM();
+let lastICMRaw=null;
+try{lastICMRaw=localStorage.getItem(icmKey)}catch{}
+function currentICM(){
+  try{if(localStorage.getItem(icmKey)===lastICMRaw)return true;}catch{}
+  alert('Demo data changed in another tab or storage is unavailable. Reload before continuing.');
+  return false;
+}
 const item=p=>practice.items[p.id-7];
 const available=(p,i)=>isICM(p)?(item(p).active?item(p).stock[i]:0):9;
 const totalStock=p=>item(p).stock.reduce((a,b)=>a+b,0);
 const amount=o=>o.lines.reduce((a,l)=>a+l.qty*l.price,0);
 const icmRoute='store/icm-madhubani';
+function nextDemoOrderId(){
+  const max=practice.orders.reduce((n,o)=>Math.max(n,o.id),0);
+  return practice.orders.length<5000&&max<99999999?max+1:null;
+}
 function persistICM(){
-  try{localStorage.setItem(icmKey,JSON.stringify(practice))}catch{alert('Storage unavailable. Changes last until reload.')}
+  try{const raw=JSON.stringify(practice);if(raw.length>2000000)throw new Error('Demo storage limit');localStorage.setItem(icmKey,raw);lastICMRaw=raw;return true;}catch{alert('Demo storage could not be saved. Changes last until reload.');return false;}
 }
 function applyICM(){
   for(const id of icmIds){
@@ -96,14 +109,14 @@ function sellerPage(){
     <div><small>ICM-${100+p.id} / ${p.category}</small><h3>${routeLink(productPath(p),p.name)}</h3>
     ${index===1?`<label>Base ₹ <input type="number" min="1" max="999999" value="${item(p).price}"></label>
       <label><input type="checkbox" ${item(p).active?'checked':''}> Listed</label>`:
-      p.sizes.map((s,i)=>`<label>${s} <input type="number" min="0" max="9999" value="${item(p).stock[i]}"></label>`).join('')}
+      p.sizes.map((s,i)=>`<label>${s} <input type="number" min="0" max="999999" value="${item(p).stock[i]}"></label>`).join('')}
     </div><button data-edit="${p.id}">Save</button></article>`).join('')}</div>`;
   if(index===1&&list.length<baseCount+30)body=`<details class="create"><summary>＋ Create a listing</summary>
    <p>Use a sample photo, material and size set. Add up to 30 pieces on this browser.</p>
    <label>Style <select id="style-source">${icmRows.slice(0,baseCount).map((r,i)=>`<option value="${i}">${r[0]}</option>`).join('')}</select></label>
    <label>Item name <input id="style-name" maxlength="45" placeholder="Mithila festive saree"></label>
    <label>Price ₹ <input id="style-price" type="number" min="1" max="999999" required></label>
-   <label>Stock per size <input id="style-stock" type="number" min="0" max="9999" value="1" required></label>
+   <label>Stock per size <input id="style-stock" type="number" min="0" max="999999" value="1" required></label>
    <button id="create-piece">List in demo</button></details>`+body;
   if(index===3||index===4)body=`<label>Order status <select id="order-status"><option value="">All</option>${stages.map((s,i)=>`<option value="${i}">${s}</option>`).join('')}</select></label>
     <div class="tickets">${(index===4?returns:orders).map(o=>orderCard(o,'seller')).join('')||'No returns'}</div>`;
@@ -142,7 +155,7 @@ function demoReview(){
     return {id,size,qty,price:pieces[id].price};
   });
   const eligible=lines.filter(l=>isICM(pieces[l.id]));
-  const valid=eligible.length&&eligible.every(l=>available(pieces[l.id],l.size)>=l.qty);
+  const valid=eligible.length>0&&eligible.every(l=>Number.isInteger(l.qty)&&l.qty>=1&&l.qty<=9&&Number.isSafeInteger(l.price)&&l.price>0&&available(pieces[l.id],l.size)>=l.qty);
   const total=amount({lines:eligible});
   return {eligible,valid,html:lines.map(l=>{
     const p=pieces[l.id];
@@ -157,37 +170,63 @@ function practiceClick(e){
   if(!b)return;
   const d=b.dataset;
   if(b.id==='create-piece'){
+    if(!currentICM())return;
+    if(route!=='seller/catalogue'||!b.isConnected||practice.items.length>=baseCount+30)return;
     const name=$('style-name').value.trim(),template=+$('style-source').value;
+    if(!Number.isInteger(template)||template<0||template>=baseCount)return;
     if(!validTitle(name)||pieces.some(p=>slug(p.name)===slug(name))){
       $('feedback').textContent='Use a unique name with 3–45 letters, spaces, digits or hyphens.';return;
     }
     if(!$('style-price').reportValidity()||!$('style-stock').reportValidity())return;
     const stock=icmRows[template][4].map(()=>+$('style-stock').value);
     practice.items.push({name,template,price:+$('style-price').value,stock,active:true});
-    persistICM();
+    if(!persistICM()){practice.items.pop();$('feedback').textContent='Product not saved. Try again.';return;}
     location.assign('?page=product/icm-custom-'+practice.items.length);
     return;
   }
   if(b.id==='simulate'){
+    if(route!=='checkout'||b.disabled||!b.isConnected)return;
+    if(!currentICM())return;
     const {eligible,valid}=demoReview();
-    if(!valid)return;
+    if(!valid){renderRoute();return;}
+    const id=nextDemoOrderId();
+    if(id===null||eligible.length>200){alert('Demo order limit reached. Clear demo data before placing more orders.');return;}
+    b.disabled=true;
     for(const l of eligible){
       item(pieces[l.id]).stock[l.size]-=l.qty;
-      bag.delete(l.id+'-'+l.size);
     }
-    practice.orders.unshift({id:practice.orders[0].id+1,stage:0,lines:eligible});
-    persistICM();save();go('orders');return;
+    practice.orders.unshift({id,stage:0,lines:eligible});
+    if(!persistICM()){
+      practice.orders.shift();
+      for(const l of eligible)item(pieces[l.id]).stock[l.size]+=l.qty;
+      b.disabled=false;return;
+    }
+    for(const l of eligible)bag.delete(l.id+'-'+l.size);
+    save();go('orders');return;
   }
   if(d.next||d.cancel){
+    if(!currentICM())return;
     const o=practice.orders.find(o=>o.id===Number(d.next||d.cancel));
-    if(!o||o.stage>=7||Number(b.closest('.ticket').dataset.stage)!==o.stage)return;
-    if(d.cancel){
-      if(o.stage>=3)return;
-      o.stage=8;
-    }else o.stage++;
-    if(o.stage===7||o.stage===8)for(const l of o.lines)item(pieces[l.id]).stock[l.size]+=l.qty;
-    persistICM();
     const card=b.closest('.ticket');
+    const seller=route==='seller'||route.startsWith('seller/');
+    const buyer=route==='orders'||route==='returns';
+    if(!o||!card||!b.isConnected||b.disabled||(!seller&&!buyer)||o.stage>=7||Number(card.dataset.stage)!==o.stage)return;
+    if(d.cancel&&o.stage>=3)return;
+    if(!d.cancel&&(!stepNames[o.stage]||(seller?o.stage===4:o.stage!==4)))return;
+    const previous=o.stage;
+    const next=d.cancel?8:o.stage+1;
+    if(next===7||next===8){
+      const restore=new Map();
+      for(const l of o.lines){const code=l.id+'-'+l.size;restore.set(code,(restore.get(code)||0)+l.qty);}
+      for(const [code,qty] of restore){const [id,size]=code.split('-').map(Number);if(item(pieces[id]).stock[size]+qty>999999){alert('Stock limit exceeded. Adjust inventory before completing this action.');return;}}
+      for(const [code,qty] of restore){const [id,size]=code.split('-').map(Number);item(pieces[id]).stock[size]+=qty;}
+    }
+    b.disabled=true;o.stage=next;
+    if(!persistICM()){
+      o.stage=previous;
+      if(next===7||next===8)for(const l of o.lines)item(pieces[l.id]).stock[l.size]-=l.qty;
+      b.disabled=false;return;
+    }
     if(route==='seller')renderRoute();
     else {
       card.outerHTML=orderCard(o,route.startsWith('seller/')?'seller':'buyer');
@@ -196,24 +235,35 @@ function practiceClick(e){
     return;
   }
   if(d.edit){
+    if(!currentICM())return;
+    if(!['seller/catalogue','seller/inventory'].includes(route)||!b.isConnected)return;
     const p=pieces[Number(d.edit)],row=b.closest('article');
+    if(!p||!isICM(p)||!row||Number(row.dataset.id)!==p.id)return;
     const inputs=[...row.querySelectorAll('input[type=number]')];
-    const invalid=inputs.find(el=>!el.value||!el.checkValidity());
+    if(inputs.length!==(route==='seller/catalogue'?1:p.sizes.length))return;
+    const invalid=inputs.find(el=>!el.value||!el.checkValidity()||!Number.isInteger(Number(el.value))||Number(el.value)>999999||Number(el.value)<(route==='seller/catalogue'?1:0));
     if(invalid){invalid.required=true;invalid.reportValidity();return}
+    const previous={...item(p),stock:[...item(p).stock]};
     if(route==='seller/catalogue'){
       item(p).price=+inputs[0].value;
       item(p).active=row.querySelector('input[type=checkbox]').checked;
     }else item(p).stock=inputs.map(el=>Number(el.value));
-    persistICM();applyICM();b.textContent='Saved ✓';
+    if(!persistICM()){Object.assign(item(p),previous);b.textContent='Retry save';return;}
+    applyICM();b.textContent='Saved ✓';
     row.oninput=()=>b.textContent='Save';
     return;
   }
-  if(b.id==='sale')practice.sale=!practice.sale;
-  else if(b.id==='policies'){
-    practice.dispatch=+$('dispatch').value;
-    practice.returns=+$('returns').value;
+  if(['sale','policies'].includes(b.id)&&!currentICM())return;
+  const previous={sale:practice.sale,dispatch:practice.dispatch,returns:practice.returns};
+  if(b.id==='sale'&&route==='seller/offers')practice.sale=!practice.sale;
+  else if(b.id==='policies'&&route==='seller/profile'){
+    const dispatch=+$('dispatch').value,returns=+$('returns').value;
+    if(![1,2,3,5].includes(dispatch)||![3,7,10,14].includes(returns))return;
+    practice.dispatch=dispatch;
+    practice.returns=returns;
   }else return;
-  persistICM();applyICM();renderRoute();$('feedback').textContent='Updated in this browser.';
+  if(!persistICM()){Object.assign(practice,previous);return;}
+  applyICM();renderRoute();$('feedback').textContent='Updated in this browser.';
 }
 function buyerOrders(){
   const orders=practice.orders.filter(o=>route==='orders'||[5,6,7].includes(o.stage));

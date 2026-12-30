@@ -48,9 +48,11 @@ function change(step){
   $('explore').innerHTML='Explore '+p.category.toLowerCase()+' <span>↗</span>';
   const img=$('photo').querySelector('img');
   img.src=p.img;img.alt=p.name;
-  $('progress').textContent='0'+(slide+1)+' / 03';
+  $('progress').textContent=String(slide+1).padStart(2,'0')+' / '+String(covers.length).padStart(2,'0');
+  for(const b of $('campaign-index').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.look)===slide));
   animate(img);animate($('copy'));
 }
+$('campaign-index').addEventListener('click',e=>{const b=e.target.closest('button[data-look]');if(!b)return;const n=Number(b.dataset.look);if(Number.isInteger(n)&&n>=0&&n<covers.length&&n!==slide)change(n-slide);});
 $('prev').onclick=()=>change(-1);
 $('next').onclick=()=>change(1);
 $('photo').onclick=()=>detail(pieces[covers[slide][0]]);
@@ -217,7 +219,7 @@ function renderProduct(p){
 function showSaved(){
   page('Saved pieces',[...saved].map(id=>{
     const p=pieces[id];
-    return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p></div><button data-remove="${id}">Remove</button></div>`;
+    return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p>${isICM(p)&&!item(p).active?'<small>Listing paused</small>':isICM(p)&&!totalStock(p)?'<small>Sold out</small>':''}</div><button data-remove="${id}">Remove</button></div>`;
   }).join('')||'<p>Use the heart on a piece to save it here.</p>');
 }
 function showBag(){
@@ -242,10 +244,15 @@ function handleAction(e){
   if('browse' in d){modal.close();browse('All')}
   if('compare' in d)compare(pieces[+d.compare]);
   if('show' in d)detail(pieces[+d.show]);
-  if('remove' in d){toggle(+d.remove);showSaved()}
+  if('remove' in d){saved.delete(+d.remove);save();showSaved()}
   if('code' in d){
-    const next=+d.delta?bag.get(d.code)+Number(d.delta):0;
-    if(next>0)bag.set(d.code,Math.min(next,9));else bag.delete(d.code);
+    const current=bag.get(d.code);
+    if(!Number.isInteger(current))return;
+    const [id,size]=d.code.split('-').map(Number),p=pieces[id],delta=Number(d.delta);
+    if(!p||!p.sizes[size]||![-1,0,1].includes(delta))return;
+    if(delta===1&&current>=Math.min(9,available(p,size)))return;
+    const next=delta?current+delta:0;
+    if(next>0)bag.set(d.code,next);else bag.delete(d.code);
     save();showBag();
     $('body-copy').querySelector('[data-code="'+d.code+'"][data-delta="'+d.delta+'"]:enabled')?.focus();
   }
@@ -332,11 +339,42 @@ function page(name,html){
   $('body-copy').innerHTML=html;
   $('page-title').focus({preventScroll:true});
 }
+let editorialLook=0;
+function renderEditorial(){
+  const [id,first,last,caption]=covers[editorialLook];
+  const p=pieces[id], accessory=pieces[editorialLook===2?4:6];
+  const root=$('lookbook-content');root.replaceChildren();
+  const image=document.createElement('img');image.src=p.img;image.alt=p.name;image.loading='lazy';image.decoding='async';
+  const copy=document.createElement('div');copy.className='lookbook-copy';
+  const heading=document.createElement('h3');heading.textContent=first+' '+last;
+  const description=document.createElement('p');description.textContent=caption;
+  copy.append(heading,description);
+  for(const piece of [p,accessory]){
+    const a=document.createElement('a');a.href='?page='+productPath(piece);a.className='lookbook-piece';
+    const thumb=document.createElement('img');thumb.src=piece.img;thumb.alt='';thumb.loading='lazy';
+    const label=document.createElement('span');label.textContent=piece.name+' · '+money(piece.price)+' ↗';
+    a.append(thumb,label);copy.append(a);
+  }
+  root.append(image,copy);
+  for(const b of $('lookbook-tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.editorial)===editorialLook));
+}
+$('lookbook-tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-editorial]');if(!b)return;const n=Number(b.dataset.editorial);if(!Number.isInteger(n)||n<0||n>=covers.length)return;editorialLook=n;renderEditorial();});
 function renderRoute(){
   if(modal.open)modal.close();
   const params=new URLSearchParams(location.search);
   route=params.get('page')||'home';
   const home=route==='home';
+  const menu=$('market-menu');menu.open=false;
+  if(home){for(const a of $('price-edit').querySelectorAll('a')){const limit=Number(new URL(a.href).searchParams.get('budget'));const count=pieces.filter(p=>(!isICM(p)||item(p).active)&&p.price<=limit).length;a.hidden=!count;a.querySelector('span').textContent=count+' sample pieces · Explore collection ↗';}}
+  $('menu-categories').innerHTML=categories.slice(1).map(name=>routeLink(categoryPath(name),name)).join('');
+  const lookGrid=$('menu-looks');lookGrid.replaceChildren();
+  for(const [id,first,last] of covers){
+    const p=pieces[id];if(!p)continue;
+    const a=document.createElement('a');a.href='?page='+categoryPath(p.category);
+    const img=new Image();img.src=p.img;img.alt='';img.loading='lazy';img.decoding='async';
+    const label=document.createElement('span');label.textContent=first+' '+last+' ↗';
+    a.append(img,label);lookGrid.append(a);
+  }
   $('quick-picks').hidden=!home;
   if(home){
     const tones={Emerald:'#135845',Wine:'#6f1733',Indigo:'#404777',Ivory:'#f8efd9',Gold:'#bf8b38',Peach:'#f1b18d',Olive:'#71713d',Vermilion:'#c33927',Pink:'#d88596',Forest:'#334d38',Navy:'#202c46',Red:'#98142b',Cream:'#f7e9c6',Yellow:'#f1bd2b',Ochre:'#af6e19'};
@@ -348,6 +386,70 @@ function renderRoute(){
     });
     $('quick-picks').innerHTML='<div class="kicker">Shop by department</div><nav aria-label="Category shortcuts">'+links.join('')+'</nav>';
   }
+  $('curated-edit').hidden=!home;
+  if(home){
+    const grid=$('curated-grid');grid.replaceChildren();
+    const active=pieces.filter(p=>!isICM(p)||item(p).active);
+    const edits=[['The pure silk selection','fabric','Pure silk'],['Everyday cotton','fabric','Cotton'],['The finishing touches','category','Accessories']];
+    for(const [title,key,value] of edits){const items=active.filter(p=>[p[key]].flat().includes(value));if(!items.length)continue;
+      const a=document.createElement('a');a.href=key==='category'?'?page='+categoryPath(value):'?page=shop&'+key+'='+encodeURIComponent(value);
+      const img=new Image();img.src=items[0].img;img.alt='';img.loading='lazy';img.decoding='async';
+      const copy=document.createElement('span');const name=document.createElement('strong');name.textContent=title;const info=document.createElement('small');info.textContent=items.length+' sample pieces · Explore collection ↗';copy.append(name,info);a.append(img,copy);grid.append(a);
+    }
+    $('curated-edit').hidden=!grid.children.length;
+  }
+  $('fabric-edit').hidden=!home;
+  if(home){
+    const grid=$('fabric-grid');grid.replaceChildren();
+    const groups=new Map();
+    for(const p of pieces){if(isICM(p)&&!item(p).active)continue;for(const fabric of [p.fabric].flat()){if(typeof fabric!=='string'||!fabric.trim())continue;if(!groups.has(fabric))groups.set(fabric,[]);groups.get(fabric).push(p);}}
+    for(const [fabric,items] of [...groups].sort((a,b)=>b[1].length-a[1].length).slice(0,6)){
+      const a=document.createElement('a');a.href='?page=shop&fabric='+encodeURIComponent(fabric);
+      const img=new Image();img.src=items[0].img;img.alt='';img.loading='lazy';img.decoding='async';
+      const label=document.createElement('span');label.textContent=fabric;const count=document.createElement('small');count.textContent=items.length+' sample pieces · Explore ↗';label.append(count);a.append(img,label);grid.append(a);
+    }
+    $('fabric-edit').hidden=!grid.children.length;
+  }
+  $('lookbook-edit').hidden=!home;
+  if(home)renderEditorial();
+  $('signature-edit').hidden=!home;
+  $('studio-services').hidden=!home;
+  if(home){
+    const grid=$('signature-grid');grid.replaceChildren();
+    const selected=new Set();
+    for(const p of pieces){
+      if(selected.has(p.category)||(isICM(p)&&!item(p).active))continue;
+      selected.add(p.category);
+      const a=document.createElement('a');a.href='?page='+productPath(p);
+      const img=new Image();img.src=p.img;img.alt='';img.loading='lazy';img.decoding='async';
+      const title=document.createElement('strong');title.textContent=p.name;
+      const meta=document.createElement('small');meta.textContent=p.category+' · '+money(p.price);
+      a.append(img,title,meta);grid.append(a);
+      if(grid.children.length===8)break;
+    }
+    $('signature-edit').hidden=!grid.children.length;
+  }
+  $('designer-edit').hidden=!home;
+  if(home){
+    const grid=$('designer-grid');grid.replaceChildren();
+    for(const store of stores){
+      const active=pieces.filter(p=>store.ids.includes(p.id)&&(!isICM(p)||item(p).active));
+      if(!active.length)continue;
+      const link=document.createElement('a');link.href='?page='+storePath(store);
+      const img=new Image();img.src=active[0].img;img.alt='';img.loading='lazy';img.decoding='async';
+      const copy=document.createElement('span');copy.className='designer-copy';
+      const title=document.createElement('strong');title.textContent=store.name;
+      const desc=document.createElement('small');desc.textContent=store.line||'Sample independent store';
+      const count=document.createElement('small');count.textContent=active.length+' sample pieces · Explore store ↗';
+      const categoriesLabel=document.createElement('small');categoriesLabel.className='designer-categories';categoriesLabel.textContent=[...new Set(active.map(p=>p.category))].join(' · ');
+      const media=document.createElement('span');media.className='designer-media';media.append(img);
+      if(active.length>1){
+        const second=new Image();second.src=active[1].img;second.alt='';second.loading='lazy';second.decoding='async';media.append(second);
+      }
+      copy.append(title,desc,categoriesLabel,count);link.append(media,copy);grid.append(link);
+    }
+    $('designer-edit').hidden=!grid.children.length;
+  }
   shop=stores.find(s=>storePath(s)===route);
   const piece=pieces.find(p=>productPath(p)===route);
   const department=categories.find(c=>categoryPath(c)===route);
@@ -356,7 +458,7 @@ function renderRoute(){
   $('store-filter').hidden=shop!==icm;
   if(shop===icm)$('store-filter').innerHTML=categories.map(c=>routeLink(icmRoute+'&dept='+slug(c),c)).join('');
   const listing=home||department||shop||route==='search';
-  for(const id of ['cover','studio-strip','palette','edits','outfit','journal'])$(id).hidden=!home;
+  for(const id of ['cover','studio-strip','price-edit','palette','edits','outfit','journal'])$(id).hidden=!home;
   $('history').hidden=!home||!recentIds.length;
   $('collection').hidden=!listing;
   $('screen').hidden=true;
@@ -400,6 +502,21 @@ function renderRoute(){
   else if(route==='checkout')page('Bag review',demoReview().html);
   else page('Page unavailable',routeLink('shop','Explore all pieces ↗'));
 }
+$('market-menu').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('market-menu').open){e.preventDefault();$('market-menu').open=false;$('market-menu').querySelector('summary').focus();}});
 window.addEventListener('popstate',renderRoute);
 $('body-copy').addEventListener('click',practiceClick);
 choosePair(0);badges();renderRoute();
+
+/* Progressive editorial motion: content remains visible without animation support. */
+if('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const editorialObserver=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.isIntersecting||entry.target.hidden)continue;
+      entry.target.classList.add('editorial-arrival');
+      editorialObserver.unobserve(entry.target);
+    }
+  },{threshold:0.12});
+  for(const id of ['price-edit','curated-edit','fabric-edit','signature-edit','studio-services','designer-edit','journal']){
+    const section=$(id);if(section)editorialObserver.observe(section);
+  }
+}

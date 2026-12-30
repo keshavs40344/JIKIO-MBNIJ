@@ -48,15 +48,22 @@
       <p role="status" id="buy-status"></p></section>`);
     $('buy-edit').onclick=()=>modal.close();
     $('buy-confirm').onclick=()=>{
-      if(!modal.open||$('buy-confirm').disabled)return;
+      if(!modal.open||!$('buy-confirm')||$('buy-confirm').disabled||route!==productPath(p))return;
+      if(!currentICM())return;
       $('buy-confirm').disabled=true;
-      if(p.price!==price||!available(p,size)){
+      if(p.price!==price||!Number.isSafeInteger(price)||price<=0||available(p,size)<1){
         $('buy-status').textContent='Price or availability changed. Recheck the product.';
         return;
       }
+      const id=nextDemoOrderId();
+      if(id===null){$('buy-status').textContent='Demo order limit reached. Clear demo data before placing more orders.';return;}
       item(p).stock[size]--;
-      practice.orders.unshift({id:practice.orders[0].id+1,stage:0,lines:[line]});
-      persistICM();
+      practice.orders.unshift({id,stage:0,lines:[line]});
+      if(!persistICM()){
+        practice.orders.shift();item(p).stock[size]++;
+        $('buy-confirm').disabled=false;
+        $('buy-status').textContent='Order not saved. Inventory restored. Try again.';return;
+      }
       go('orders');
     };
   }

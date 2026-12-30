@@ -1,3 +1,4 @@
+import { customerOrder } from "./customer-order.js";
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
 import { publicShell } from "./public-shell.js";
@@ -86,6 +87,13 @@ const returnPaging = z.object({ offset: z.coerce.number().int().min(0).max(10000
 const returnQueueFilter = returnPaging.extend({
   status: z.enum(["REQUESTED", "APPROVED", "REJECTED", "ALL"]).default("REQUESTED"),
 });
+
+// Bound cart work before database queries or payment processing. Unknown item fields
+// (including client-supplied prices) are discarded by the shared schema.
+const cartItems = z.array(z.object({
+  variantId: z.string().min(1).max(128).refine(value => value.trim() === value && value.length > 0),
+  quantity: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+})).max(100);
 
 const checkoutAddress = z.object({
   recipientName: z.string().trim().min(1).max(120),
@@ -620,14 +628,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { items } = req.body;
-      if (!Array.isArray(items)) {
-        res.status(400).json({ success: false, error: { message: "Request body must include 'items' array." } });
+      const parsed = cartItems.safeParse(req.body?.items);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CART_ITEMS", message: "Provide up to 100 cart lines with valid variant IDs and positive whole quantities." } });
         return;
       }
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      const repriced = await repo.repriceCart(items, scope?.id);
+      const repriced = await repo.repriceCart(parsed.data, scope?.id);
       res.status(200).json({ success: true, data: repriced });
     } catch (err) {
       next(err);
@@ -851,7 +859,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       res.status(200).json({
         success: true,
-        data: { id: user.id, email: user.email, phone: user.phone, role: user.role },
+        data: { id: user.id, email: user.email, role: user.role, ...(await repo.getCustomerProfileDetails(user.id)) },
       });
     } catch (err) {
       next(err);
@@ -864,7 +872,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       MassAssignmentGuard.assertNoPrivilegedFields(req.body);
       const sanitized = MassAssignmentGuard.sanitizeCustomerProfile(req.body);
 
-      res.status(200).json({ success: true, message: "Profile updated successfully.", data: sanitized });
+      const saved=await repo.updateCustomerProfile(req.user!.userId,sanitized);
+      res.set("Cache-Control","private, no-store").status(200).json({ success: true, message: "Profile updated successfully.", data: saved });
     } catch (err) {
       next(err);
     }
@@ -878,9 +887,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
       const { items, shippingAddress, paymentMethod } = req.body ?? {};
+      const parsedItems = cartItems.safeParse(items);
       const address = checkoutAddress.safeParse(shippingAddress);
+      if (!parsedItems.success || parsedItems.data.length === 0) {
+        res.status(400).json({ success: false, error: { code: "INVALID_CART_ITEMS", message: "Provide 1 to 100 cart lines with valid variant IDs and positive whole quantities." } });
+        return;
+      }
 
-      if (!Array.isArray(items) || items.length === 0 || !address.success) {
+      if (!address.success) {
         res.status(400).json({ success: false, error: { message: "Add items and provide a complete Indian delivery address." } });
         return;
       }
@@ -905,7 +919,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const order = await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
-        items,
+        parsedItems.data,
         address.data,
         initialStatus,
         { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
@@ -936,7 +950,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         },
       });
 
-      res.status(201).json({ success: true, data: order, payment: paymentDetails });
+      res.status(201).json({ success: true, data: customerOrder(order), payment: paymentDetails });
     } catch (err) {
       next(err);
     }
@@ -945,8 +959,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/customer/orders", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
-      const orders = await repo.listCustomerOrders(req.user!.userId);
-      res.status(200).json({ success: true, data: orders });
+      const paging=z.object({offset:z.coerce.number().int().min(0).max(100000).optional(),limit:z.coerce.number().int().min(1).max(50).optional()}).safeParse(req.query);
+      if(!paging.success){res.status(400).json({success:false,error:{message:"Invalid order page."}});return;}
+      const bounded=paging.data.limit!==undefined||paging.data.offset!==undefined;
+      const limit=paging.data.limit??20,offset=paging.data.offset??0;
+      const orders=await repo.listCustomerOrders(req.user!.userId,bounded?{offset,limit:limit+1}:undefined);
+      res.set("Cache-Control","private, no-store").json({success:true,data:(bounded?orders.slice(0,limit):orders).map(customerOrder),hasMore:bounded&&orders.length>limit});
     } catch (err) {
       next(err);
     }
@@ -962,8 +980,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         return;
       }
 
-      // Customer ownership enforcement
-      OwnershipGuard.assertCustomerOwnership(req.user!, order.customerId, "Order");
+      // Customer endpoints never grant access to another customer through an admin role.
+      if(order.customerId!==req.user!.userId)throw new ResourceNotFoundError("Order not found.");
 
       res.set("Cache-Control", "private, no-store");
       const returnableQuantities: Record<string, number> = {};
@@ -976,7 +994,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           }
         }
       }
-      res.status(200).json({ success: true, data: { ...order, returnableQuantities } });
+      res.status(200).json({ success: true, data: { ...customerOrder(order), returnableQuantities } });
     } catch (err) {
       next(err);
     }
@@ -1095,6 +1113,71 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  // An invitation grants aggregate visibility only. Never elevate the account role.
+  async function staffOwner(req: Request) {
+    RbacGuard.checkRole(req.user, [UserRole.APPROVED_SELLER]);
+    const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Store unavailable.");
+    return seller;
+  }
+  app.get("/api/v1/seller/staff", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    res.json({success:true,data:await repo.staffFor({sellerId:seller.id})});
+  });
+  app.post("/api/v1/seller/staff", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    const input = z.object({memberId:z.string().trim().min(1).max(128)}).strict().safeParse(req.body);
+    if (!input.success) { res.status(400).json({success:false}); return; }
+    const member = await repo.findUserById(input.data.memberId);
+    if (!member?.isActive || member.role !== UserRole.CUSTOMER || member.id === seller.userId)
+      throw new ResourceNotFoundError("Account unavailable.");
+    const row = {id:crypto.randomUUID(),sellerId:seller.id,memberId:member.id,accepted:false};
+    if (!await repo.inviteStaff(row)) { res.status(409).json({success:false}); return; }
+    res.status(201).json({success:true,data:row});
+  });
+  app.delete("/api/v1/seller/staff/:id", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    if (!await repo.removeStaff(String(req.params.id),{sellerId:seller.id}))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.get("/api/v1/customer/staff", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const rows = await repo.staffFor({memberId:req.user!.userId});
+    const data = await Promise.all(rows.map(async row => {
+      const seller = await repo.findSellerProfileById(row.sellerId);
+      return {id:row.id,accepted:row.accepted,storeName:seller?.storeName,
+        available:seller?.verificationStatus === VerificationStatus.APPROVED};
+    }));
+    res.json({success:true,data});
+  });
+  app.post("/api/v1/customer/staff/:id/accept", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if (!await repo.acceptStaff(String(req.params.id),req.user!.userId))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.delete("/api/v1/customer/staff/:id", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if (!await repo.removeStaff(String(req.params.id),{memberId:req.user!.userId}))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.get("/api/v1/customer/staff/:id/summary", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const memberId = req.user!.userId;
+    const access = (await repo.staffFor({memberId})).find(row=>row.id===req.params.id && row.accepted);
+    if (!access) throw new ResourceNotFoundError("Access unavailable.");
+    const seller = await repo.findSellerProfileById(access.sellerId);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Store unavailable.");
+    const [orders,products] = await Promise.all([repo.listSellerSubOrders(seller.id),repo.listSellerProducts(seller.id)]);
+    const stock = products.flatMap(p=>p.variants.map(v=>v.availableStock));
+    res.json({success:true,data:{
+      openOrders:orders.filter(o=>o.paymentStatus==="PAID" && ["PLACED","PROCESSING","DISPATCHED","IN_TRANSIT"].includes(o.status)).length,
+      lowStock:stock.filter(q=>q>0 && q<=3).length, soldOut:stock.filter(q=>q<=0).length
+    }});
   });
 
   app.get("/api/v1/seller/profile", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
