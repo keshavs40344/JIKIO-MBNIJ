@@ -258,16 +258,29 @@ async function verifyChannelFilters(browser) {
       await page.select('.ik-worklist select:first-of-type','low');
       await page.select(channel,'store');
       await page.type('.ik-worklist input','SKU1');
+      await page.$eval('.ik-worklist input', el=>el.setSelectionRange(1,3));
+      await draw();
+      assert.deepEqual(await page.$eval('.ik-worklist input', el=>[
+        document.activeElement===el,el.selectionStart,el.selectionEnd
+      ]),[true,1,3]);
+      await page.focus(channel);
       await draw();
       assert.equal(await page.$eval(".ik-worklist input",el=>el.value),"SKU1");
       assert.equal(await page.$eval(channel,el=>el.value),'store');
+      assert.ok(await page.$(channel+':focus'));
+      await page.focus('.ik-worklist input');
+      await page.keyboard.press('End');
       assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'1 of 3 shown');
       assert.match(await page.$eval('tbody tr:not([hidden])',el=>el.textContent),/SKU1/);
       await page.type('.ik-worklist input','x');
       assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'0 of 3 shown');
+      assert.ok(await page.$('.ik-worklist-hint:not([hidden])'));
       await page.focus('.ik-worklist button');
+      await draw();
+      assert.ok(await page.$('.ik-worklist button:focus'));
       await page.keyboard.press('Enter');
       assert.ok(await page.$('.ik-worklist input:focus'));
+      assert.ok(await page.$('.ik-worklist-hint[hidden]'));
       assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
     }
     console.log('Seller inventory channel filters passed at five widths.');

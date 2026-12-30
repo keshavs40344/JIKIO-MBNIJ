@@ -850,6 +850,17 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return { product, variants: createdVariants };
   }
 
+  public async updateProductChannels(
+    productId: string, sellerId: string, marketplaceListed: boolean, requestedStore?: boolean
+  ): Promise<{ marketplaceListed: boolean; storeListed: boolean } | null> {
+    const product = this.products.get(productId);
+    if (!product || product.sellerId !== sellerId) return null;
+    const storeListed = requestedStore ?? (product.storeListed !== false);
+    if (!marketplaceListed && !storeListed) return null;
+    this.products.set(productId, { ...product, marketplaceListed, storeListed, updatedAt: new Date() });
+    return { marketplaceListed, storeListed };
+  }
+
   public async updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,

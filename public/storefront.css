@@ -346,3 +346,32 @@ body { --edition-ink:#2f1922; --edition-border:#d9cdc1; --edition-paper:#faf7f2;
  #homepage-new-arrivals-grid > *{animation:ikSelection .24s ease-out}
  @keyframes ikSelection{from{opacity:.35;transform:translateY(5px)}}
 }
+
+/* Seller inventory and order channel filters */
+.portal-view .ik-channel-tools {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));
+  gap:12px;
+  padding:clamp(12px,2vw,22px);
+  border:1px solid var(--edition-border);
+  border-inline-start:3px solid var(--edition-berry,#542035);
+  border-radius:8px;
+}
+.ik-channel-tools :is(input,select,button) {
+  width:100%; min-width:0; min-height:44px; box-sizing:border-box;
+}
+.ik-channel-tools :is(input,select,button):focus-visible {
+  outline:3px solid #742d47; outline-offset:3px;
+}
+.ik-channel-tools output { margin:0; text-align:center }
+.ik-channel-tools button {
+  color:#fff; background:#542035; font:inherit; border-radius:4px; text-decoration:none;
+}
+.ik-channel-tools button:hover { background:#351322 }
+.ik-worklist-hint {
+  grid-column:1/-1; margin:0; padding-block:12px 0;
+  border-top:1px solid var(--edition-border); overflow-wrap:anywhere;
+}
+@media(prefers-reduced-motion:no-preference) {
+  .ik-channel-tools button { transition:background-color 160ms ease }
+}

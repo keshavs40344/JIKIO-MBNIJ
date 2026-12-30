@@ -117,6 +117,8 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     product: ProductRecord,
     variants: Omit<ProductVariantRecord, "id" | "productId">[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }>;
+  updateProductChannels(productId: string, sellerId: string, marketplaceListed: boolean, storeListed?: boolean):
+    Promise<{ marketplaceListed: boolean; storeListed: boolean } | null>;
   updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,
