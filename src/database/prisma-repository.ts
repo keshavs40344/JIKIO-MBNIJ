@@ -1,3 +1,4 @@
+import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
@@ -3091,5 +3092,21 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       detailsSanitized: (r.detailsSanitized as Record<string, unknown>) ?? {},
       createdAt: new Date(r.createdAt),
     }));
+  }
+
+  async inviteStaff(row: StaffInvite) {
+    const result = await this.prisma.sellerStaff.createMany({data:[{...row, accepted:false}],skipDuplicates:true});
+    return result.count === 1;
+  }
+  async staffFor(where:{sellerId:string} | {memberId:string}): Promise<StaffInvite[]> {
+    return this.prisma.sellerStaff.findMany({where});
+  }
+  async acceptStaff(id:string,memberId:string) {
+    const result = await this.prisma.sellerStaff.updateMany({where:{id,memberId,accepted:false},data:{accepted:true}});
+    return result.count === 1;
+  }
+  async removeStaff(id:string,filter:{sellerId:string} | {memberId:string}) {
+    const result = await this.prisma.sellerStaff.deleteMany({where:{id,...filter}});
+    return result.count === 1;
   }
 }

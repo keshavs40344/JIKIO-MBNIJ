@@ -1115,6 +1115,71 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  // An invitation grants aggregate visibility only. Never elevate the account role.
+  async function staffOwner(req: Request) {
+    RbacGuard.checkRole(req.user, [UserRole.APPROVED_SELLER]);
+    const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Store unavailable.");
+    return seller;
+  }
+  app.get("/api/v1/seller/staff", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    res.json({success:true,data:await repo.staffFor({sellerId:seller.id})});
+  });
+  app.post("/api/v1/seller/staff", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    const input = z.object({memberId:z.string().trim().min(1).max(128)}).strict().safeParse(req.body);
+    if (!input.success) { res.status(400).json({success:false}); return; }
+    const member = await repo.findUserById(input.data.memberId);
+    if (!member?.isActive || member.role !== UserRole.CUSTOMER || member.id === seller.userId)
+      throw new ResourceNotFoundError("Account unavailable.");
+    const row = {id:crypto.randomUUID(),sellerId:seller.id,memberId:member.id,accepted:false};
+    if (!await repo.inviteStaff(row)) { res.status(409).json({success:false}); return; }
+    res.status(201).json({success:true,data:row});
+  });
+  app.delete("/api/v1/seller/staff/:id", authenticate, async (req,res) => {
+    const seller = await staffOwner(req);
+    if (!await repo.removeStaff(String(req.params.id),{sellerId:seller.id}))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.get("/api/v1/customer/staff", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const rows = await repo.staffFor({memberId:req.user!.userId});
+    const data = await Promise.all(rows.map(async row => {
+      const seller = await repo.findSellerProfileById(row.sellerId);
+      return {id:row.id,accepted:row.accepted,storeName:seller?.storeName,
+        available:seller?.verificationStatus === VerificationStatus.APPROVED};
+    }));
+    res.json({success:true,data});
+  });
+  app.post("/api/v1/customer/staff/:id/accept", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if (!await repo.acceptStaff(String(req.params.id),req.user!.userId))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.delete("/api/v1/customer/staff/:id", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if (!await repo.removeStaff(String(req.params.id),{memberId:req.user!.userId}))
+      throw new ResourceNotFoundError("Invitation unavailable.");
+    res.json({success:true});
+  });
+  app.get("/api/v1/customer/staff/:id/summary", authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const memberId = req.user!.userId;
+    const access = (await repo.staffFor({memberId})).find(row=>row.id===req.params.id && row.accepted);
+    if (!access) throw new ResourceNotFoundError("Access unavailable.");
+    const seller = await repo.findSellerProfileById(access.sellerId);
+    if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Store unavailable.");
+    const [orders,products] = await Promise.all([repo.listSellerSubOrders(seller.id),repo.listSellerProducts(seller.id)]);
+    const stock = products.flatMap(p=>p.variants.map(v=>v.availableStock));
+    res.json({success:true,data:{
+      openOrders:orders.filter(o=>o.paymentStatus==="PAID" && ["PLACED","PROCESSING","DISPATCHED","IN_TRANSIT"].includes(o.status)).length,
+      lowStock:stock.filter(q=>q>0 && q<=3).length, soldOut:stock.filter(q=>q<=0).length
+    }});
+  });
+
   app.get("/api/v1/seller/profile", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.SELLER_APPLICANT, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);

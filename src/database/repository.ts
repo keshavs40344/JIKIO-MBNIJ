@@ -1,3 +1,4 @@
+import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
@@ -1912,5 +1913,29 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         return true;
       })
       .slice(0, filter.limit || 50);
+  }
+
+  private staff = new Map<string, StaffInvite>();
+  async inviteStaff(row: StaffInvite) {
+    for (const entry of this.staff.values()) {
+      if (entry.sellerId === row.sellerId && entry.memberId === row.memberId) return false;
+    }
+    this.staff.set(row.id, {...row, accepted:false});
+    return true;
+  }
+  async staffFor(filter: {sellerId:string} | {memberId:string}) {
+    return [...this.staff.values()].filter(row => 'sellerId' in filter ?
+      row.sellerId === filter.sellerId : row.memberId === filter.memberId).map(row => ({...row}));
+  }
+  async acceptStaff(id:string, memberId:string) {
+    const row = this.staff.get(id);
+    if (!row || row.memberId !== memberId || row.accepted) return false;
+    row.accepted = true;
+    return true;
+  }
+  async removeStaff(id:string, filter:{sellerId:string} | {memberId:string}) {
+    const row = this.staff.get(id);
+    if (!row || ('sellerId' in filter ? row.sellerId !== filter.sellerId : row.memberId !== filter.memberId)) return false;
+    return this.staff.delete(id);
   }
 }

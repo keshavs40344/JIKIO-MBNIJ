@@ -74,6 +74,10 @@ try {
 
 
   const customer = await login("buyer", true);
+  const memberId=(await api.get("/api/v1/customer/profile").set("Authorization",customer).expect(200)).body.data.id;
+  const staffInvite=await api.post("/api/v1/seller/staff").set("Authorization",seller).send({memberId}).expect(201);
+  const staffPath="/api/v1/customer/staff/"+staffInvite.body.data.id;
+  await api.post(staffPath+"/accept").set("Authorization",customer).expect(200);
   await api.put("/api/v1/customer/profile").set("Authorization",customer).send({displayName:"Sample Buyer",phone:"+919876543210",preferences:{receiveEmailAlerts:false}}).expect(200);
   const checkout = {
     paymentMethod: "DEMO", items: [{ variantId: variant.id, quantity: 2 }],
@@ -123,6 +127,9 @@ try {
   await repo.disconnect();
   ({ repo, api } = connect());
   await repo.initialize();
+  await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
+  await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
+  await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);
   const restoredProfile=await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
   assert.equal(restoredProfile.body.data.displayName,"Sample Buyer");
   assert.equal(restoredProfile.body.data.phone,"+919876543210");

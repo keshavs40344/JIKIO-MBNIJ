@@ -101,6 +101,36 @@ describe("JIKIO sales channels", () => {
     expect((await orders(other)).body.data).not.toContainEqual(expect.objectContaining({ id: part.id }));
   });
 
+  it("restricts staff counts to the invited account and supports revocation",async()=>{
+    const {app,banaras,jaipur,createToken}=await setup();
+    const owner="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+    const other="Bearer "+await createToken(jaipur.userId,UserRole.APPROVED_SELLER);
+    const member="Bearer "+await createToken("staff-a",UserRole.CUSTOMER);
+    const stranger="Bearer "+await createToken("staff-b",UserRole.CUSTOMER);
+    const team="/api/v1/seller/staff";
+    const invite=()=>app.post(team).set("Authorization",owner).send({memberId:"staff-a"});
+    await app.post(team).set("Authorization",member).send({memberId:"staff-b"}).expect(403);
+    await app.post(team).set("Authorization",owner).send({memberId:"staff-a",role:"SUPER_ADMIN"}).expect(400);
+    const id=(await invite().expect(201)).body.data.id;
+    await invite().expect(409);
+    const url="/api/v1/customer/staff/"+id;
+    const counts=(auth:string)=>app.get(url+"/summary").set("Authorization",auth);
+    await counts(member).expect(404);
+    await app.post(url+"/accept").set("Authorization",stranger).expect(404);
+    await app.post(url+"/accept").set("Authorization",member).expect(200);
+    await app.delete(team+"/"+id).set("Authorization",other).expect(404);
+    await counts(stranger).expect(404);
+    const result=await counts(member).expect(200);
+    expect(Object.keys(result.body.data).sort()).toEqual(["lowStock","openOrders","soldOut"]);
+    await app.get("/api/v1/seller/orders").set("Authorization",member).expect(403);
+    await app.delete(team+"/"+id).set("Authorization",owner).expect(200);
+    await counts(member).expect(404);
+    const again=(await invite().expect(201)).body.data.id;
+    expect(again).not.toBe(id);
+    await app.delete("/api/v1/customer/staff/"+again).set("Authorization",member).expect(200);
+    expect((await app.get(team).set("Authorization",owner)).body.data).toEqual([]);
+  });
+
   it("rejects malformed or oversized carts before repository or checkout work", async () => {
     const { repo, app, own, createToken } = await setup();
     const token = await createToken("cart-contract-buyer", UserRole.CUSTOMER);

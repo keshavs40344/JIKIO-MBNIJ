@@ -52,6 +52,7 @@ export interface DemoUserSeedResult {
  * Persistence contract implemented by both in-memory FoundationRepository (unit tests / local
  * dev without PostgreSQL) and PrismaMarketplaceRepository (production PostgreSQL persistence).
  */
+export type StaffInvite = { id: string; sellerId: string; memberId: string; accepted: boolean };
 export interface IMarketplaceRepository extends ISessionRepository, IAuditRepository {
   readonly policyConfig: MarketplacePolicyConfig;
 
@@ -65,6 +66,10 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   // Users & Auth
   createUser(user: UserRecord): Promise<UserRecord>;
   findUserById(id: string): Promise<UserRecord | null>;
+  inviteStaff(row: StaffInvite): Promise<boolean>;
+  staffFor(filter: {sellerId: string} | {memberId: string}): Promise<StaffInvite[]>;
+  acceptStaff(id: string, memberId: string): Promise<boolean>;
+  removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
   getCustomerProfileDetails(userId:string): Promise<CustomerProfileDetails>;
   updateCustomerProfile(userId:string, updates:CustomerProfilePatch): Promise<CustomerProfileDetails>;

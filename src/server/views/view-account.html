@@ -6,6 +6,13 @@
 
       <h1 class="page-main-title">Your account</h1>
 
+      <details class="account-card">
+        <summary>Store team invitations</summary>
+        <p>Share your member ID only with a store you work with. Accepting lets you view order and stock counts.</p>
+        <p>Member ID <code id="staff-member-id" style="overflow-wrap:anywhere"></code></p>
+        <button type="button" class="btn btn-outline-gold btn-sm" onclick="staffPanel('customer')">Check invitations and stores</button>
+        <div id="customer-staff" role="status"></div>
+      </details>
       <div class="account-dashboard-grid">
         <div class="account-card profile-card">
           <div class="profile-header">

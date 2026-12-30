@@ -2813,6 +2813,8 @@ async function renderAccountOverview() {
     if(res.status===401){saveCustomerSession(null);state.customerToken=null;await showPortalSignIn('customer');return;}
     if(!res.ok||!result.success)throw new Error('Profile unavailable.');
     const profile=result.data;
+    const staffId=document.getElementById('staff-member-id');
+    if(staffId) staffId.textContent=profile.id;
     document.getElementById('acc-user-email').textContent=profile.email;
     form.elements.displayName.value=profile.displayName||'';
     form.elements.phone.value=profile.phone||'';
@@ -3741,4 +3743,60 @@ function mountWorklist(body, label, groups = {}) {
   previous?.remove();
   if (rows.length) anchor.before(bar);
   refresh();
+}
+
+const staffPanelVersions = {seller:0,customer:0};
+async function staffPanel(portal,method='GET',suffix='',memberId) {
+  const node = document.getElementById(portal+'-staff');
+  const token = state[portal+'Token'];
+  if (!node || !token) return;
+  const version = ++staffPanelVersions[portal];
+  const current = () => node.isConnected && token === state[portal+'Token'] && version === staffPanelVersions[portal];
+  const base = '/api/v1/'+portal+'/staff';
+  node.textContent = 'Loading…';
+  async function send(path,verb,body) {
+    const response = await fetch(base+path, {
+      method:verb,cache:'no-store',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:body && JSON.stringify(body)
+    });
+    if (!response.ok) throw Error('Request failed');
+    return (await response.json()).data;
+  }
+  try {
+    if (method !== 'GET') await send(suffix,method,memberId ? {memberId:memberId.trim()} : undefined);
+    if (!current()) return;
+    const rows = await send('','GET');
+    if (!current()) return;
+    node.replaceChildren();
+    if (!rows.length) node.textContent = 'No invitations or team access.';
+    for (const row of rows) {
+      const line = document.createElement('p');
+      line.style.overflowWrap='anywhere';
+      line.textContent = (portal==='seller'?row.memberId:row.storeName)+' · '+(row.accepted?'Accepted':'Invited')+' ';
+      const key = '/'+encodeURIComponent(row.id);
+      const button = (label,fn) => {
+        const b=document.createElement('button');
+        b.type='button'; b.className='btn btn-outline-gold btn-sm'; b.textContent=label;
+        b.addEventListener('click',fn); line.append(b);
+      };
+      if (portal==='customer' && row.available && !row.accepted) button('Accept',()=>staffPanel(portal,'POST',key+'/accept'));
+      if (portal==='customer' && row.available && row.accepted) {
+        const output=document.createElement('span');
+        line.append(output);
+        button('View counts',async()=>{
+          output.textContent=' Loading… ';
+          try {
+            const counts=await send(key+'/summary','GET');
+            if(current()) output.textContent=' Open orders: '+counts.openOrders+' · Low stock: '+counts.lowStock+' · Sold out: '+counts.soldOut+' ';
+          } catch { if(current()) output.textContent=' Counts unavailable. '; }
+        });
+      }
+      const action=portal==='seller'?'Revoke':row.accepted?'Leave':'Decline';
+      button(action,()=>{if(window.confirm(action+' this store invitation or access?')) staffPanel(portal,'DELETE',key);});
+      node.append(line);
+    }
+  } catch {
+    if(current()) node.textContent='Request unsuccessful. Check the member ID and refresh the list.';
+  }
 }

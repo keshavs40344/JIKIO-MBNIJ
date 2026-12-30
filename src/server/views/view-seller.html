@@ -39,6 +39,16 @@
             <button type="button" class="btn btn-gold btn-sm" onclick="switchSellerSubRoute('settlements')">View settlements</button>
           </article>
         </div>
+        <section class="account-card" aria-label="Store team">
+          <h3>Store team</h3>
+          <p>Invite a customer account to view open order and stock counts only. No customer records, payments or editing.</p>
+          <form onsubmit="event.preventDefault(); staffPanel('seller','POST','',this.elements.member.value)">
+            <label>Member ID from their account <input name="member" required maxlength="128" autocomplete="off"></label>
+            <button type="submit" class="btn btn-gold btn-sm">Invite in app</button>
+          </form>
+          <button type="button" class="btn btn-outline-gold btn-sm" onclick="staffPanel('seller')">View team</button>
+          <div id="seller-staff" role="status"></div>
+        </section>
       </section>
 
       <section id="seller-tab-onboarding" class="seller-sub-tab" style="display: none">
