@@ -238,7 +238,7 @@ async function verifySellerWorkspace(browser) {
 async function verifyChannelFilters(browser) {
   const page = await browser.newPage();
   try {
-    await page.setContent(`<!doctype html><main class="portal-view">
+    await page.setContent(`<!doctype html><main class="portal-view active">
       <div class="table-responsive"><table class="data-table"><tbody id="seller-inventory-table-body"></tbody></table></div>
       </main><script>${readFileSync('public/app.js','utf8')}
       document.removeEventListener('DOMContentLoaded', initApp);
@@ -253,11 +253,12 @@ async function verifyChannelFilters(browser) {
     await draw();
     for (const width of [320,390,768,1024,1440]) {
       await page.setViewport({width,height:880});
-      assert.ok(await page.$eval('.ik-worklist', el=>el.scrollWidth<=el.clientWidth+1), 'Filter overflow at '+width);
+      assert.ok(await page.$eval('.ik-worklist', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1), 'Filter overflow at '+width);
       await page.select('.ik-worklist select:first-of-type','low');
       await page.select(channel,'store');
       await page.type('.ik-worklist input','SKU1');
       await draw();
+      assert.equal(await page.$eval(".ik-worklist input",el=>el.value),"SKU1");
       assert.equal(await page.$eval(channel,el=>el.value),'store');
       assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'1 of 3 shown');
       assert.match(await page.$eval('tbody tr:not([hidden])',el=>el.textContent),/SKU1/);
