@@ -1,3 +1,5 @@
+import type { StaffInvite } from "./repository.interface.js";
+import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
 import { buildDefaultCategoriesList } from "./marketplace-helpers.js";
@@ -68,6 +70,7 @@ const fulfillmentTransitions: Partial<Record<FulfilmentStatus, FulfilmentStatus[
 
 export class FoundationRepository implements ISessionRepository, IAuditRepository {
   private users: Map<string, UserRecord> = new Map();
+  private customerProfiles = new Map<string, {displayName:string|null;preferences:CustomerProfileDetails["preferences"]}>();
   private sessions: Map<string, SessionRecord> = new Map();
   private sellerProfiles: Map<string, SellerProfileRecord> = new Map();
   private sellerDocuments: Map<string, SellerDocumentRecord> = new Map();
@@ -107,6 +110,40 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       { id: "admin_owner_vespera", email: "owner@vespera.local", role: UserRole.SUPER_ADMIN,
         password: process.env.JIKIO_DEMO_ADMIN_PASSWORD, mfaSecret: process.env.JIKIO_DEMO_ADMIN_TOTP_SECRET ?? null },
     ];
+
+    if (process.env.IKIO_MODE === "demo" && process.env.IKIO_EXPANDED_DEMO === "true") {
+      const password = process.env.JIKIO_DEMO_SELLER_PASSWORD;
+      if (!password) throw new Error("Expanded demo requires a temporary seller password.");
+      const passwordHash = bcrypt.hashSync(password, 12);
+      const now = new Date();
+      const merchants = [
+        { id: "user_jaipur_royal", email: "jaipur@demo.local" },
+        { id: "user_artisan_mithila", email: "mithila@demo.local" },
+        ...Array.from({ length: 22 }, (_, i) => ({
+          id: `user_demo_merchant_${i + 1}`,
+          email: i === 0 ? "icm@demo.local" : `merchant${i + 1}@demo.local`,
+        })),
+      ];
+      const customerPassword = process.env.JIKIO_DEMO_CUSTOMER_PASSWORD;
+      if (!customerPassword) throw new Error("Expanded demo requires a temporary customer password.");
+      const customerHash = bcrypt.hashSync(customerPassword, 12);
+      for (let n = 1; n <= 500; n++) {
+        const id = `user_demo_customer_${n}`;
+        if (this.users.has(id)) continue;
+        this.users.set(id, {
+          id, email: `customer${n}@demo.local`, phone: null,
+          passwordHash: customerHash, role: UserRole.CUSTOMER,
+          isActive: true, isMfaEnabled: false, mfaSecret: null, createdAt: now, updatedAt: now,
+        });
+      }
+      for (const merchant of merchants) {
+        if (this.users.has(merchant.id)) continue;
+        this.users.set(merchant.id, {
+          ...merchant, phone: null, passwordHash, role: UserRole.APPROVED_SELLER,
+          isActive: true, isMfaEnabled: false, mfaSecret: null, createdAt: now, updatedAt: now,
+        });
+      }
+    }
 
     for (const { id, email, role, password, mfaSecret } of accounts) {
       if (!password || this.users.has(id)) continue;
@@ -405,6 +442,43 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       prod_madhubani_dupatta: { hsn: "6214", rate: 0.05, category: "Handpainted Silk Stole" },
     };
 
+    // Expanded synthetic catalogue is opt-in and only used by the isolated launcher.
+    if (process.env.IKIO_MODE === "demo" && process.env.IKIO_EXPANDED_DEMO === "true") {
+      const templates = [...curated];
+      const now = new Date();
+      const sellerIds = [sellerAId, sellerBId, sellerCId];
+      for (let n = 1; n <= 22; n++) {
+        const id = `seller_demo_${n}`;
+        sellerIds.push(id);
+        this.sellerProfiles.set(id, {
+          id, userId: `user_demo_merchant_${n}`,
+          storeName: n === 1 ? "ICM Madhubani" : `Demo Fashion Studio ${n}`,
+          storeSlug: n === 1 ? "icm-madhubani" : `demo-fashion-studio-${n}`,
+          businessGstin: null, businessPan: null, registeredAddress: "Synthetic demo storefront",
+          verificationStatus: VerificationStatus.APPROVED, verifiedAt: now,
+          verifiedByUserId: "system_admin", createdAt: now, updatedAt: now,
+        });
+      }
+      for (let n = curated.length; n < 1000; n++) {
+        const template = templates[n % templates.length];
+        const id = `prod_demo_${n}`;
+        curated.push({
+          product: {
+            ...template.product, id, sellerId: sellerIds[n % sellerIds.length],
+            title: `${template.product.title} — Demo Edition ${n}`,
+            slug: `demo-edition-${n}`,
+            description: "Synthetic demonstration listing. Sample imagery and specifications only.",
+            brandClaim: "IKIO Demo Collection", createdAt: now, updatedAt: now,
+          },
+          variants: template.variants.map((v, i) => ({
+            ...v, sku: `DEMO-${n}-${i}`, availableStock: 1 + ((n + i) % 20), reservedStock: 0,
+          })),
+        });
+        const tax = hsnTaxMap[template.product.id];
+        if (tax) hsnTaxMap[id] = tax;
+      }
+    }
+
     for (const item of curated) {
       const taxInfo = hsnTaxMap[item.product.id] || { hsn: "5007", rate: 0.05, category: "Handloom Heritage Apparel" };
       const primaryPrice = item.variants[0]?.price || 10000;
@@ -473,6 +547,25 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
     }
     return null;
+  }
+
+  public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
+    const user=this.users.get(userId);
+    if(!user)throw new Error("User not found.");
+    const profile=this.customerProfiles.get(userId);
+    return {phone:user.phone??null,displayName:profile?.displayName??null,preferences:safePreferences(profile?.preferences)};
+  }
+  public async updateCustomerProfile(userId:string,updates:CustomerProfilePatch):Promise<CustomerProfileDetails>{
+    const user=this.users.get(userId);
+    if(!user)throw new Error("User not found.");
+    if(updates.phone && [...this.users.values()].some(other=>other.id!==userId&&other.phone===updates.phone))
+      throw Object.assign(new Error("That phone is already in use."),{code:"P2002"});
+    const old=this.customerProfiles.get(userId);
+    const profile={displayName:updates.displayName!==undefined?updates.displayName:old?.displayName??null,preferences:{...safePreferences(old?.preferences),...updates.preferences}};
+    this.customerProfiles.set(userId,profile);
+    if(updates.phone!==undefined)user.phone=updates.phone;
+    user.updatedAt=new Date();
+    return this.getCustomerProfileDetails(userId);
   }
 
   public async updateUserRole(userId: string, role: UserRole): Promise<void> {
@@ -1660,14 +1753,15 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }));
   }
 
-  public async listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]> {
+  public async listCustomerOrders(customerId:string,paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]> {
     const list: CustomerOrderRecord[] = [];
     for (const o of this.orders.values()) {
       if (o.customerId === customerId) {
         list.push({ ...o });
       }
     }
-    return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    list.sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime() || (a.id<b.id?-1:a.id>b.id?1:0));
+    return paging?list.slice(paging.offset,paging.offset+paging.limit):list;
   }
 
   public async findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null> {
@@ -1819,5 +1913,29 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         return true;
       })
       .slice(0, filter.limit || 50);
+  }
+
+  private staff = new Map<string, StaffInvite>();
+  async inviteStaff(row: StaffInvite) {
+    for (const entry of this.staff.values()) {
+      if (entry.sellerId === row.sellerId && entry.memberId === row.memberId) return false;
+    }
+    this.staff.set(row.id, {...row, accepted:false});
+    return true;
+  }
+  async staffFor(filter: {sellerId:string} | {memberId:string}) {
+    return [...this.staff.values()].filter(row => 'sellerId' in filter ?
+      row.sellerId === filter.sellerId : row.memberId === filter.memberId).map(row => ({...row}));
+  }
+  async acceptStaff(id:string, memberId:string) {
+    const row = this.staff.get(id);
+    if (!row || row.memberId !== memberId || row.accepted) return false;
+    row.accepted = true;
+    return true;
+  }
+  async removeStaff(id:string, filter:{sellerId:string} | {memberId:string}) {
+    const row = this.staff.get(id);
+    if (!row || ('sellerId' in filter ? row.sellerId !== filter.sellerId : row.memberId !== filter.memberId)) return false;
+    return this.staff.delete(id);
   }
 }

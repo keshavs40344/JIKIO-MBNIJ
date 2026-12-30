@@ -4,7 +4,7 @@ type Filters = { q?: string; categoryId?: string; sort?: string; offset?: number
 const e = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
 const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(value);
 const image = (url?: string) => {
-  if (url?.startsWith("/assets/") && !/[\\\s]/.test(url)) return url;
+  if ((url?.startsWith("/assets/") || url?.startsWith("/images/")) && !/[\\\s]/.test(url)) return url;
   try { const parsed = new URL(url || ""); if (parsed.protocol === "https:") return parsed.href; } catch {}
   return "/assets/product-image-unavailable.svg";
 };
@@ -33,5 +33,10 @@ export function renderBrowseProduct(item: Listing, demo: boolean, store?: string
   const p = item.product;
   const variants = item.variants.map(v=>`<li>${e(v.colorName)} · ${e(v.sizeName)} — ${e(money(v.price))} · ${v.availableStock>0?"In stock":"Out of stock"}</li>`).join("");
   const interactive = "/product/" + encodeURIComponent(p.slug) + (store ? "?store=" + encodeURIComponent(store) : "");
-  return browsePage(p.title,`<p><a href="${e(browseUrl({store}))}">All collections</a></p><section class="detail"><img src="${e(image(p.images?.[0]))}" width="500" height="625" alt="${e(p.title)}"><div><p class="eyebrow">${e(item.sellerStoreName || "")}</p><h1>${e(p.title)}</h1><p>${e(p.description)}</p><details open><summary>Available variants</summary><ul>${variants}</ul></details><details><summary>Material and care</summary><p>${e(p.fabricMaterial)}</p><p>${e(p.careInstructions)}</p></details><p>Account, cart and checkout currently require the interactive storefront.</p><a class="button" href="${e(interactive)}">Open interactive product page</a></div></section>`,demo,store);
+  const images = [...new Set((p.images || []).map(image))].slice(0,12);
+  const primary = images[0] || image();
+  const gallery = images.length>1 ? `<details class="browse-gallery"><summary>More product photos</summary><div class="browse-photos">${images.slice(1).map((src,i)=>`<a href="${e(src)}"><img src="${e(src)}" width="360" height="450" alt="${e(p.title)} — photo ${i+2}" loading="lazy" decoding="async"></a>`).join("")}</div></details>` : "";
+  const dispatch = Number.isFinite(p.dispatchLeadDays) ? `<p>Seller-listed dispatch estimate: ${e(p.dispatchLeadDays)} day(s).</p>` : "";
+
+  return browsePage(p.title,`<p><a href="${e(browseUrl({store}))}">All collections</a></p><section class="detail"><div><img src="${e(primary)}" width="500" height="625" alt="${e(p.title)}">${gallery}</div><div><p class="eyebrow">${e(item.sellerStoreName || "")}</p><h1>${e(p.title)}</h1><p>${e(p.description)}</p><details open><summary>Available variants</summary><ul>${variants || "<li>No purchasable variants.</li>"}</ul></details><details><summary>Material and care</summary><p>${e(p.fabricMaterial)}</p><p>${e(p.careInstructions || "Not specified")}</p></details><details><summary>Delivery and returns</summary>${dispatch}<p>Delivery charges depend on the order. Return eligibility is checked against the order.</p></details><p>Account, cart and checkout currently require the interactive storefront.</p><a class="button" href="${e(interactive)}">Open interactive product page</a></div></section>`,demo,store);
 }

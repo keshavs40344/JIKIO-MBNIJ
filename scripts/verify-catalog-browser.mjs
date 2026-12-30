@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { verifyPreview } from './verify-ikio-preview.mjs';
 import puppeteer from 'puppeteer';
 import { createApp } from '../dist/src/server/app.js';
 import { FoundationRepository } from '../dist/src/database/repository.js';
@@ -25,6 +26,10 @@ await once(server, 'listening');
 let browser;
 try {
   browser = await puppeteer.launch({ executablePath, headless: true, pipe: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  await verifyPreview(browser);
+  await verifySellerWorkspace(browser);
+  await verifyChannelFilters(browser);
+  await verifyShopExport(browser);
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on('pageerror', error => consoleErrors.push(error.message));
@@ -75,6 +80,24 @@ try {
   await page.waitForFunction(() => document.querySelector('#search-live-results .search-live-item'));
   const searchPath = await page.$eval('#search-live-results .search-live-item', link => link.pathname);
   assert.equal(searchPath, '/product/katan-silk-handloom-sari');
+  // Dedicated browser coverage for actual seeded product variants and gallery controls.
+  const productPage=await browser.newPage();
+  productPage.on('pageerror',error=>consoleErrors.push(error.message));
+  await productPage.goto(origin+searchPath,{waitUntil:'domcontentloaded'});
+  await productPage.waitForFunction(()=>document.querySelector('#pdp-title')?.textContent==='Katan Silk Handloom Sari');
+  assert.equal(await productPage.$eval('#pdp-seller-link',a=>a.pathname),'/shops/banaras-heritage');
+  await productPage.evaluate(()=>{state.pdpQuantity=6;renderPdpVariants();});
+  await productPage.click('#pdp-color-swatches button:nth-child(2)');
+  assert.equal(await productPage.$eval('#pdp-qty-val',el=>el.textContent),'4');
+  assert.equal(await productPage.$eval('#pdp-qty-plus',el=>el.disabled),true);
+  await productPage.click('.pdp-thumb:nth-child(2)');
+  assert.equal(await productPage.$eval('.pdp-thumb:nth-child(2)',el=>el.getAttribute('aria-pressed')),'true');
+  await productPage.evaluate(()=>openQuickView('katan-silk-handloom-sari'));
+  await productPage.waitForSelector('#quick-view-title',{visible:true});
+  assert.equal(await productPage.$eval('#quick-view-title',el=>el.textContent),'Katan Silk Handloom Sari');
+  assert.equal(await productPage.$('#quick-view-content [data-variant-id]'),null);
+  await productPage.close();
+
   assert.equal(await page.evaluate(() => productImage(undefined)), '/assets/product-image-unavailable.svg');
   assert.equal(await page.evaluate(() => productImage('javascript:alert(1)')), '/assets/product-image-unavailable.svg');
   assert.equal(await page.evaluate(() => {
@@ -163,4 +186,139 @@ try {
 } finally {
   await browser?.close();
   server.close();
+}
+
+// Isolated template smoke test. No credentials, network or actual identity files.
+async function verifySellerWorkspace(browser) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.setContent(readFileSync('src/server/views/view-seller.html', 'utf8'));
+    await page.evaluate(() => {
+      window.state = { sellerRole: 'APPROVED_SELLER', sellerToken: 'fixture' };
+      window.formatPrice = value => '₹' + value;
+      const docs = [];
+      window.fetch = async (url, options) => {
+        if (options.headers.Authorization !== 'Bearer fixture') throw Error('Missing seller session');
+        if (url.endsWith('/documents/upload')) {
+          const file = JSON.parse(options.body);
+          if (file.fileName !== 'sample.pdf' || !file.base64Content) throw Error('Missing file');
+          docs.push({documentType:file.documentType, originalFileName:file.fileName,
+            verificationStatus:'PENDING', documentId:'sample'});
+          return Response.json({success:true});
+        }
+        const payload = { orders:[{status:'PLACED',paymentStatus:'PAID'}],
+          products:[{variants:[{availableStock:2}]}], settlements:{currency:'INR', currentBalance:430},
+          documents:docs };
+        return Response.json({success:true,data:payload[url.split('/').pop()]});
+      };
+    });
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    await page.click('[data-seller-tab="overview"]');
+    await page.waitForFunction(() => document.querySelector('#hq-status').textContent.startsWith('Updated'));
+    assert.equal(await page.$eval('#hq-orders', e=>e.textContent),'0 storefront · 1 marketplace');
+    assert.equal(await page.$eval('#hq-inventory', e=>e.textContent),'1 low · 0 sold out');
+    assert.equal(await page.$eval('#hq-settlements', e=>e.textContent),'₹430');
+    await page.click('[data-seller-tab="documents"]');
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['%PDF-1.4 fixture'], 'sample.pdf', {type:'application/pdf'}));
+      document.querySelector('#seller-document-file').files = transfer.files;
+      document.querySelector('#seller-document-type').selectedIndex =
+        Array.from(document.querySelector('#seller-document-type').options).findIndex(o=>o.value && !o.disabled);
+    });
+    await page.click('#seller-tab-documents button[type=submit]');
+    await page.waitForFunction(() => document.querySelector('#seller-documents-list').textContent.includes('sample.pdf'));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
+// Use real table renderers with synthetic rows, without starting the storefront.
+async function verifyChannelFilters(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><main class="portal-view active">
+      <div class="table-responsive"><table class="data-table"><tbody id="seller-inventory-table-body"></tbody></table></div>
+      </main><script>${readFileSync('public/app.js','utf8')}
+      document.removeEventListener('DOMContentLoaded', initApp);
+      </script>`);
+    for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    const draw = () => page.evaluate(() => renderSellerInventory(['both','store','marketplace'].map((channel,i)=>({
+      product:{title:'Shirt '+i, marketplaceListed:channel!=='store', storeListed:channel!=='marketplace'},
+      variants:[{id:'v'+i, sku:'SKU'+i, colorName:'Ink', sizeName:'S', price:500, availableStock:i+1}]
+    }))));
+    const channel = '.ik-worklist [name="sales-channel"]';
+    await draw();
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewport({width,height:880});
+      assert.ok(await page.$eval('.ik-worklist', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1), 'Filter overflow at '+width);
+      await page.select('.ik-worklist select:first-of-type','low');
+      await page.select(channel,'store');
+      await page.type('.ik-worklist input','SKU1');
+      await draw();
+      assert.equal(await page.$eval(".ik-worklist input",el=>el.value),"SKU1");
+      assert.equal(await page.$eval(channel,el=>el.value),'store');
+      assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'1 of 3 shown');
+      assert.match(await page.$eval('tbody tr:not([hidden])',el=>el.textContent),/SKU1/);
+      await page.type('.ik-worklist input','x');
+      assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'0 of 3 shown');
+      await page.focus('.ik-worklist button');
+      await page.keyboard.press('Enter');
+      assert.ok(await page.$('.ik-worklist input:focus'));
+      assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
+    }
+    console.log('Seller inventory channel filters passed at five widths.');
+  } finally { await page.close(); }
+}
+
+async function verifyShopExport(browser) {
+  const page = await browser.newPage();
+  try {
+    page.setDefaultTimeout(8000);
+    await page.setContent(`<!doctype html><div class="seller-store-address"></div>
+      <script>${readFileSync('public/app.js','utf8')}
+      document.removeEventListener('DOMContentLoaded', initApp);
+      </script>`);
+    for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    await page.evaluate(() => {
+      window.fetch = async (url, init) => {
+        if (url !== '/api/v1/sellers/loom' || init.credentials !== 'omit') throw Error('Unexpected request');
+        return {ok:true,json:async()=>({data:{
+          seller:{storeSlug:'loom',storeName:'ICM',id:'one'},
+          products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}}]
+        }})};
+      };
+      mountSellerPageBuilder(document.querySelector('.seller-store-address'), 'loom');
+    });
+    await page.click('summary');
+    await page.waitForSelector('[name="headline"]');
+    await page.type('[name="intro"]','Mithila silk');
+    await page.select('[name="theme"]','forest');
+    await page.select('[name="feature"]','silk');
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewport({width,height:880});
+      assert.ok(await page.$eval('details', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1),
+        'Shop builder overflow at ' + width);
+    }
+    const output = await page.evaluate(async () => {
+      const shadow = document.querySelector('details [inert]').shadowRoot;
+      let blob;
+      URL.createObjectURL = file => { blob=file; return 'blob:test'; };
+      let name;
+      HTMLAnchorElement.prototype.click = function () { name=this.download; };
+      document.querySelector('details form').requestSubmit();
+      return {name, intro:shadow.querySelector('p').textContent, html:await blob.text()};
+    });
+    assert.equal(output.name,'shop.html');
+    assert.equal(output.intro,'Mithila silk');
+    assert.match(output.html,/Mithila silk/);
+    assert.match(output.html,/#163f38/);
+    assert.match(output.html,/silk\?store=loom/);
+    assert.doesNotMatch(output.html,/<script/i);
+    console.log('Shop builder preview and export passed at five widths.');
+  } finally { await page.close(); }
 }

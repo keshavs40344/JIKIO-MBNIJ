@@ -6,12 +6,13 @@
       </nav>
 
       <!-- Main PDP Layout (2 Columns) -->
-      <div class="pdp-layout" id="pdp-main-content">
+      <p id="pdp-load-status" role="status" aria-live="polite"></p>
+      <div class="pdp-layout" id="pdp-main-content" style="display:none">
         <!-- Left: Gallery -->
         <div class="pdp-gallery-col">
           <div class="pdp-stage-container" id="pdp-zoom-stage">
-            <img src="" alt="Product Stage" id="pdp-main-img" class="pdp-main-img">
-            <span class="pdp-tag-badge" id="pdp-badge">Handloom Artisan</span>
+            <img src="/assets/product-image-unavailable.svg" alt="Product image" id="pdp-main-img" class="pdp-main-img">
+            <span class="pdp-tag-badge" id="pdp-badge" hidden></span>
           </div>
           <div class="pdp-thumbnails-strip" id="pdp-thumbnails">
             <!-- Rendered dynamically -->
@@ -21,9 +22,9 @@
         <!-- Right: Information & Purchasing Options -->
         <div class="pdp-info-col">
           <div class="pdp-seller-attribution">
-            <span>Crafted by </span>
-            <a href="#" id="pdp-seller-link" class="pdp-seller-name">Mithila Master Weavers</a>
-            <span class="verified-seal" title="Curated Artisan Guild">✓ Curated</span>
+            <span>Sold by </span>
+            <a href="#" id="pdp-seller-link" class="pdp-seller-name">Seller</a>
+
           </div>
 
           <h1 class="pdp-title" id="pdp-title">Garment Title</h1>
@@ -35,7 +36,7 @@
             <span class="pdp-selling-price" id="pdp-price">₹0</span>
             <span class="pdp-mrp" id="pdp-mrp">₹0</span>
             <span class="pdp-discount-badge" id="pdp-discount">0% OFF</span>
-            <span class="pdp-tax-note">Inclusive of all taxes</span>
+            <span class="pdp-tax-note">Final charges shown in bag.</span>
           </div>
 
           <!-- Color Swatches -->
@@ -48,23 +49,23 @@
           <div class="pdp-option-section">
             <div class="size-header-row">
               <label class="option-label">Size: <span class="selected-val" id="pdp-selected-size">-</span></label>
-              <button class="size-guide-btn" onclick="openSizeGuideModal()">Size Guide</button>
+              <small>Check the seller’s size details before ordering.</small>
             </div>
             <div class="size-pills-row" id="pdp-size-pills"></div>
           </div>
 
           <!-- Authoritative Stock Status -->
           <div class="pdp-stock-status" id="pdp-stock-status">
-            <span class="stock-indicator green"></span>
-            <span id="pdp-stock-text">In Stock</span>
+            <span class="stock-indicator"></span>
+            <span id="pdp-stock-text" role="status">Checking availability</span>
           </div>
 
           <!-- Quantity & Purchase Actions -->
           <div class="pdp-cta-actions">
             <div class="pdp-quantity-stepper">
-              <button onclick="decrementPdpQty()" aria-label="Decrease quantity">−</button>
+              <button id="pdp-qty-minus" type="button" onclick="decrementPdpQty()" aria-label="Decrease quantity">−</button>
               <span id="pdp-qty-val">1</span>
-              <button onclick="incrementPdpQty()" aria-label="Increase quantity">+</button>
+              <button id="pdp-qty-plus" type="button" onclick="incrementPdpQty()" aria-label="Increase quantity">+</button>
             </div>
             <button class="btn btn-gold btn-lg flex-1" id="pdp-btn-add-bag" onclick="handlePdpAddToBag()">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line></svg>
@@ -96,16 +97,16 @@
             </details>
 
             <details class="pdp-acc-item">
-              <summary>Premium White-Glove Delivery</summary>
+              <summary>Delivery and dispatch</summary>
               <div class="acc-body">
-                <p>Complimentary insured courier across India on orders over ₹2,999. Dispatched in archival wooden chest packaging within 24–48 business hours.</p>
+                <p id="pdp-shipping-info">Delivery details depend on the order.</p>
               </div>
             </details>
 
             <details class="pdp-acc-item">
-              <summary>7-Day Artisanal Exchange Policy</summary>
+              <summary>Returns and exchanges</summary>
               <div class="acc-body">
-                <p>Unworn handcrafted garments with intact tags can be exchanged or returned within 7 calendar days of receipt. Dedicated courier pickup arranged across India.</p>
+                <p>Return eligibility is checked against the order. Sign in to view return options for a delivered purchase.</p>
               </div>
             </details>
           </div>

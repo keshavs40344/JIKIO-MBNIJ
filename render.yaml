@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: ikio-marketplace
+    runtime: node
+    plan: free
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev && npx --no-install prisma generate
+    startCommand: node --import tsx scripts/check-hosted-inventory.mjs && npm start
+    healthCheckPath: /api/v1/ready
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: IKIO_MODE
+        value: live
+      - key: JIKIO_DEMO_MODE
+        value: "false"
+      - key: ENABLE_DEMO_SEED
+        value: "false"
+      - key: PERSISTENCE_BACKEND
+        value: postgres
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: STORAGE_SIGNING_SECRET
+        generateValue: true
+      - key: INTEGRATIONS_MASTER_KEY
+        generateValue: true
+      - key: MFA_ENCRYPTION_KEY
+        generateValue: true

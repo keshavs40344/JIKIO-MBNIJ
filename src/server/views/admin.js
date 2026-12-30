@@ -26,7 +26,9 @@ function initAdminConsole() {
   if(state.adminToken) switchAdminSubRoute('moderation');
 }
 
+let moderationVersion = 0;
 async function loadAdminModeration() {
+  const token = state.adminToken, version = ++moderationVersion;
   if (!state.adminToken) return;
   try {
     const res = await fetch('/api/v1/admin/products/moderation-queue', {
@@ -34,7 +36,9 @@ async function loadAdminModeration() {
     });
     const json = await res.json();
     const tbody = document.getElementById('admin-moderation-table-body');
-    if (json.success && tbody) {
+    if (token !== state.adminToken || version !== moderationVersion) return;
+    if (!res.ok || !json.success) throw new Error('Moderation queue unavailable');
+    if (tbody) {
       if (json.data.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="text-center">No products pending moderation. All clear.</td></tr>';
       } else {
@@ -56,9 +60,15 @@ async function loadAdminModeration() {
           )
           .join('');
       }
+      mountWorklist(tbody, 'Search products, sellers or fabric');
     }
   } catch (err) {
-    console.error('Error loading admin moderation:', err);
+    if (token !== state.adminToken || version !== moderationVersion) return;
+    const body = document.getElementById('admin-moderation-table-body');
+    if (body) {
+      document.getElementById(body.id + '-filters')?.remove();
+      body.innerHTML = '<tr><td colspan="6">Moderation queue unavailable. <button type="button" onclick="loadAdminModeration()">Retry</button></td></tr>';
+    }
   }
 }
 
@@ -767,13 +777,16 @@ reviewById('owner-review-rows').addEventListener('click', async event => {
 
 }
 
+let ownerOrderVersion = 0;
 async function loadOwnerOrders() {
+  const token = state.adminToken, version = ++ownerOrderVersion;
   const body = document.getElementById('owner-order-rows');
   body.replaceChildren();
   try {
     const response = await fetch('/api/v1/admin/orders', {headers: {Authorization: 'Bearer ' + state.adminToken}});
     if (!response.ok) throw new Error();
     const { data } = await response.json();
+    if (token !== state.adminToken || version !== ownerOrderVersion) return;
     for (const order of data) {
       const row = body.insertRow();
       for (const value of [order.orderNumber, order.storeSellerId ? 'Storefront' : 'Marketplace', order.packages.map(p => p.seller).join(', '),
@@ -781,8 +794,11 @@ async function loadOwnerOrders() {
         row.insertCell().textContent = value;
       }
     }
+    mountWorklist(body, 'Search orders, sellers or status');
     if (!data.length) body.insertRow().insertCell().textContent = 'No orders yet.';
   } catch {
+    if (token !== state.adminToken || version !== ownerOrderVersion) return;
+    document.getElementById(body.id + '-filters')?.remove();
     body.insertRow().insertCell().textContent = 'Unable to load orders.';
   }
 }

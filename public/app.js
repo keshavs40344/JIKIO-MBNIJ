@@ -121,7 +121,10 @@ function initMegaMenuHoverBuffer() {
         timeoutId = null;
       }
       items.forEach((other) => {
-        if (other !== item) other.classList.remove('megamenu-open');
+        if (other !== item) {
+          other.classList.remove('megamenu-open');
+          other.querySelector('.nav-link')?.setAttribute('aria-expanded', 'false');
+        }
       });
       item.classList.add('megamenu-open');
       const navLink = item.querySelector('.nav-link');
@@ -137,6 +140,17 @@ function initMegaMenuHoverBuffer() {
       }, 180);
     };
 
+    item.addEventListener('focusin', show);
+    item.addEventListener('focusout', event => {
+      if (!item.contains(event.relatedTarget)) hide();
+    });
+    item.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const link = item.querySelector('.nav-link');
+      link?.focus();
+      item.classList.remove('megamenu-open');
+      link?.setAttribute('aria-expanded', 'false');
+    });
     item.addEventListener('mouseenter', show);
     item.addEventListener('mouseleave', hide);
     if (panel) {
@@ -331,10 +345,16 @@ async function handleRoute(pathname, search) {
     activateView('view-home');
     loadEditorialVideo();
     document.title = 'IKIO | Indian fashion and independent shops';
-    await loadAllProducts();
+    const loaded = await loadAllProducts();
+    if (epoch !== routeEpoch) return;
     renderHeaderSubbar();
     renderMobileQuickCategories();
     await renderHomepageNewArrivals();
+    if (loaded === false) {
+      highlightsRequest++;
+      document.getElementById('homepage-new-arrivals-grid').innerHTML =
+        '<p role="alert">The collection could not load. <button type="button" class="btn btn-outline-dark" onclick="navigateTo(&quot;/&quot;,false)">Try again</button></p>';
+    }
     await renderRecentlyViewed();
     initScrollReveals();
     return;
@@ -739,15 +759,22 @@ async function loadCategories() {
   }
 }
 
+let catalogueSequence = 0;
 async function loadAllProducts() {
+  const sequence = ++catalogueSequence;
+  const epoch = routeEpoch;
+  const scope = activeStore;
   try {
     const res = await fetch(scopedURL('/api/v1/products'));
     const json = await res.json();
-    if (json.success) {
-      state.products = json.data;
-    }
+    if (sequence !== catalogueSequence || scope !== activeStore || epoch !== routeEpoch) return;
+    if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error('Catalogue unavailable');
+    state.products = json.data;
+    return true;
   } catch (err) {
-    console.error('Error loading products:', err);
+    if (sequence !== catalogueSequence || scope !== activeStore || epoch !== routeEpoch) return;
+    state.products = [];
+    return false;
   }
 }
 
@@ -1282,16 +1309,73 @@ async function loadHomeHighlights() {
   }
 }
 
+function listingPrice(item) {
+  return item.variants.reduce((lowest, v) =>
+    v.availableStock > 0 && Number.isFinite(v.price) ? Math.min(lowest, v.price) : lowest, Infinity);
+}
+
+function refineSelection(items, order, inStock) {
+  const rows = items.map(item => ({ item, price: listingPrice(item) }))
+    .filter(row => !inStock || Number.isFinite(row.price));
+  if (order === 'low' || order === 'high') {
+    rows.sort((a,b) => {
+      if (a.price === b.price) return 0;
+      if (!Number.isFinite(a.price)) return 1;
+      if (!Number.isFinite(b.price)) return -1;
+      return order === 'low' ? a.price - b.price : b.price - a.price;
+    });
+  }
+  return rows.map(row => row.item);
+}
+
+function homeOptions(items) {
+  function selection(id, values) {
+    const field = document.getElementById(id);
+    if (!field) return '';
+    const selected = field.value;
+    const valid = [...new Set(values.filter(v => typeof v === 'string' && v.trim()))].sort();
+    field.replaceChildren(new Option('All',''), ...valid.map(v => new Option(v,v)));
+    field.value = valid.includes(selected) ? selected : '';
+    field.disabled = !valid.length;
+    return field.value;
+  }
+  const reset = document.getElementById('ik-reset-options');
+  if (reset) reset.onclick = () => {
+    for (const select of document.querySelectorAll('.ik-refine select')) select.selectedIndex = 0;
+    document.getElementById('ik-in-stock').checked = false;
+    renderHomeDiscovery();
+  };
+  return {
+    occasion: selection('ik-occasion', items.map(i => i.product.occasion)),
+    fabric: selection('ik-fabric', items.map(i => i.product.fabricMaterial)),
+    colour: selection('ik-colour', items.flatMap(i => i.variants.map(v => v.colorName)))
+  };
+}
+
+function homeMatches(items, {occasion, fabric, colour}, inStock, order) {
+  const matched = items.filter(({product}) =>
+    (!occasion || product.occasion === occasion) && (!fabric || product.fabricMaterial === fabric));
+  if (!colour) return refineSelection(matched, order, inStock);
+  const byColour = matched.map(item => ({
+    ...item, original:item, variants:item.variants.filter(v => v.colorName === colour)
+  })).filter(row => row.variants.length);
+  return refineSelection(byColour, order, inStock).map(row => row.original);
+}
+
 function renderHomeDiscovery() {
   const container = document.getElementById('homepage-new-arrivals-grid');
   const title = document.getElementById('ik-discovery-title');
   const subtitle = document.getElementById('ik-discovery-description');
   const category = state.homepageFilter || 'all';
   const all = state.products || [];
-  let products = category === 'all' ? all.slice(0, 8) : all.filter(item => item.product.categoryId === category);
+  const order = document.getElementById('ik-order')?.value || 'edit';
+  const inStock = !!document.getElementById('ik-in-stock')?.checked;
+  const options = homeOptions(all);
+  const refined = order !== 'edit' || inStock || Object.values(options).some(Boolean);
+  let products = category === 'all' ? (refined ? all : all.slice(0, 8)) : all.filter(item => item.product.categoryId === category);
   title.textContent = category === 'all' ? 'New arrivals' : 'Shop the collection';
   subtitle.textContent = 'Explore what sellers have available now.';
-  if (category === 'all' && homeHighlights &&
+  if (!refined && category === 'all' && homeHighlights &&
       (homeHighlights.kind === 'trending' || homeHighlights.kind === 'editorial')) {
     const trending = homeHighlights.kind === 'trending';
     const selected = (trending ? homeHighlights.ids : homeHighlights.slugs).map(key => all.find(item =>
@@ -1303,6 +1387,14 @@ function renderHomeDiscovery() {
       subtitle.textContent = trending ? 'Based on verified, delivered purchases over the past 7 days.' : 'A selection from the IKIO edit.';
     }
   }
+  if (refined) {
+    products = homeMatches(products, options, inStock, order);
+    title.textContent = 'Shop the collection';
+    subtitle.textContent = options.colour ? 'Sorted prices and availability use the chosen colour. Cards show all options.' :
+      inStock ? 'Pieces with at least one available option.' : order === 'edit' ? 'Selected for your filters.' : 'Sorted by the lowest available price.';
+  }
+  const note = document.getElementById('ik-result-note');
+  if (note) note.textContent = products.length + (products.length === 1 ? ' piece' : ' pieces');
   container.innerHTML = products.map(item => renderProductCardHtml(item)).join('') ||
     '<p class="text-center">No products available in this collection.</p>';
 }
@@ -1312,9 +1404,6 @@ async function renderHomepageNewArrivals() {
   if (!container) return;
 
   try {
-    if (!state.products || state.products.length === 0) {
-      await loadAllProducts();
-    }
     const arrivals = state.products || [];
     const totalCount = arrivals.length;
 
@@ -1444,7 +1533,10 @@ async function renderHomepageGuilds() {
 // --------------------------------------------------------------------------
 // PAGE 2: CATALOG / SHOP PAGE (/shop, /category/:slug, /occasion/:slug)
 // --------------------------------------------------------------------------
+let catalogueRequest = 0;
 async function renderCatalogPage() {
+  const request = ++catalogueRequest, epoch = routeEpoch, scope = activeStore;
+  const current = () => request === catalogueRequest && epoch === routeEpoch && scope === activeStore;
   const container = document.getElementById('catalog-products-grid');
   const emptyState = document.getElementById('catalog-empty-state');
   const countBadge = document.getElementById('shop-results-count');
@@ -1492,43 +1584,36 @@ async function renderCatalogPage() {
     if (state.activeAudience) {
       const audLabel = state.activeAudience === 'WOMEN' ? "Women's Collection" : state.activeAudience === 'MEN' ? "Men's Collection" : state.activeAudience === 'KIDS' ? "Kids Collection" : state.activeAudience;
       const audSlug = state.activeAudience.toLowerCase();
-      breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/${audSlug}">${audLabel}</a> <span>/</span> <span class="current">${subName}</span>`;
+      breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/${encodeURIComponent(audSlug)}">${escapeHtml(audLabel)}</a> <span>/</span> <span class="current">${escapeHtml(subName)}</span>`;
       shopTitle.textContent = subName;
-      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} curated under ${audLabel}. Direct weaver guild compensation and certified pure silk fabrics.`;
     } else if (state.activeCategory) {
       const cat = state.categories.find((c) => c.id === state.activeCategory || c.slug === state.activeCategory);
       const catName = cat ? cat.name : 'Category';
       const catSlug = cat ? cat.slug : state.activeCategory;
-      breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/category/${catSlug}">${catName}</a> <span>/</span> <span class="current">${subName}</span>`;
+      breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/category/${encodeURIComponent(catSlug)}">${escapeHtml(catName)}</a> <span>/</span> <span class="current">${escapeHtml(subName)}</span>`;
       shopTitle.textContent = subName;
-      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} curated under ${catName}. Authentic weaves from certified master artisan workshops.`;
     } else {
-      breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${subName}</span>`;
+      breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${escapeHtml(subName)}</span>`;
       shopTitle.textContent = subName;
-      shopDesc.textContent = `Handcrafted ${subName.toLowerCase()} from our curated artisan archives.`;
     }
   } else if (state.activeCategory) {
     const cat = state.categories.find((c) => c.id === state.activeCategory || c.slug === state.activeCategory);
     const catName = cat ? cat.name : 'Category';
-    breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${catName}</span>`;
+    breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${escapeHtml(catName)}</span>`;
     shopTitle.textContent = `${catName} Collection`;
-    shopDesc.textContent = `Handcrafted artisanal pieces curated under ${catName}. Regional handloom heritage and direct collective compensation.`;
   } else if (state.activeOccasion) {
-    breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${state.activeOccasion}</span>`;
+    breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${escapeHtml(state.activeOccasion)}</span>`;
     shopTitle.textContent = `${state.activeOccasion} Edit`;
-    shopDesc.textContent = `Regal couture designed for grand festivities, weddings, and ceremonial celebrations.`;
   } else if (state.activeAudience) {
     const audLabel = state.activeAudience === 'WOMEN' ? "Women's Collection" : state.activeAudience === 'MEN' ? "Men's Collection" : state.activeAudience === 'KIDS' ? "Kids Collection" : state.activeAudience;
-    breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${audLabel}</span>`;
+    breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <a href="/shop">Shop</a> <span>/</span> <span class="current">${escapeHtml(audLabel)}</span>`;
     shopTitle.textContent = audLabel;
-    shopDesc.textContent = state.activeAudience === 'KIDS'
-      ? 'Handcrafted heirloom ensembles for young princes and princesses. Age groups 2-3Y to 13-14Y. Currently preparing new artisan batches.'
-      : `Curated handcrafted creations tailored for ${audLabel.toLowerCase()}. Direct weaver guild compensation and certified pure silk fabrics.`;
   } else {
     breadcrumbs.innerHTML = `<a href="/">Home</a> <span>/</span> <span class="current">All Collections</span>`;
-    shopTitle.textContent = 'Handcrafted Luxury Catalogue';
-    shopDesc.textContent = 'Explore authentic hand-drawn Mithila sarees, regal Banarasi weaves, and bespoke tailoring directly from verified master guilds.';
+    shopTitle.textContent = 'All collections';
   }
+
+  shopDesc.textContent = 'Explore pieces from independent shops. Choose a fabric or price to narrow the selection.';
 
   // Render Subcategory Bar
   const subcatBar = document.getElementById('shop-subcategories-bar');
@@ -1563,8 +1648,8 @@ async function renderCatalogPage() {
             .map((sub) => {
               const isSubActive = state.activeSubcategory === sub.id || state.activeSubcategory === sub.slug;
               return `
-                <button type="button" class="subcat-pill ${isSubActive ? 'active' : ''}" onclick="selectSubcategory('${sub.slug || sub.id}')">
-                  ${sub.name}
+                <button type="button" class="subcat-pill ${isSubActive ? 'active' : ''}" data-sub="${escapeHtml(sub.slug || sub.id)}" onclick="selectSubcategory(this.dataset.sub)">
+                  ${escapeHtml(sub.name)}
                 </button>
               `;
             })
@@ -1592,12 +1677,15 @@ async function renderCatalogPage() {
   try {
     const res = await fetch(scopedURL('/api/v1/products?' + queryParams.toString()));
     const json = await res.json();
-    let products = json.success ? json.data : [];
+    if (!current()) return;
+    if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error('Catalogue unavailable');
+    let products = json.data;
 
     // Client-side Price Range Filter
     if (state.activePrice) {
       products = products.filter((item) => {
-        const vPrice = item.variants[0]?.price || 0;
+        const vPrice = listingPrice(item);
+        if (!Number.isFinite(vPrice)) return false;
         if (state.activePrice === 'under_5000') return vPrice < 5000;
         if (state.activePrice === '5000_15000') return vPrice >= 5000 && vPrice <= 15000;
         if (state.activePrice === '15000_30000') return vPrice >= 15000 && vPrice <= 30000;
@@ -1614,11 +1702,24 @@ async function renderCatalogPage() {
     } else {
       if (emptyState) emptyState.style.display = 'none';
       if (container) {
-        container.innerHTML = products.map((item) => renderProductCardHtml(item, seller.storeSlug)).join('');
+        if (state.activeSort === 'price_asc' || state.activeSort === 'price_desc') {
+          products = refineSelection(products, state.activeSort === 'price_asc' ? 'low' : 'high', false);
+        }
+        container.innerHTML = products.map((item) => renderProductCardHtml(item, scope)).join('');
       }
     }
   } catch (err) {
-    console.error('Error filtering catalog:', err);
+    if (!current()) return;
+    if (countBadge) countBadge.textContent = 'Could not load products';
+    if (emptyState) emptyState.style.display = 'none';
+    if (container) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn btn-outline-dark';
+      retry.textContent = 'Retry loading products';
+      retry.onclick = () => renderCatalogPage();
+      container.replaceChildren(retry);
+    }
   }
 }
 
@@ -1668,7 +1769,7 @@ function renderActiveFilterChips() {
       .map(
         (chip) => `
       <span class="active-chip">
-        ${chip.label}
+        ${escapeHtml(chip.label)}
         <button onclick="removeFilter('${chip.key}')" aria-label="Remove filter">✕</button>
       </span>
     `
@@ -1694,40 +1795,41 @@ function selectSubcategory(subIdentifier) {
   const semanticSlug = subObj ? subObj.slug : (subIdentifier || '');
   state.activeSubcategory = semanticSlug;
 
-  // Update browser URL if under audience or category
-  if (state.activeAudience) {
-    const base = `/${state.activeAudience.toLowerCase()}`;
-    const url = semanticSlug ? `${base}/${semanticSlug}` : base;
-    window.history.pushState({}, '', url);
-  } else if (state.activeCategory) {
-    const cat = state.categories.find((c) => c.id === state.activeCategory || c.slug === state.activeCategory);
-    const base = `/category/${cat ? cat.slug : state.activeCategory}`;
-    const url = semanticSlug ? `${base}/${semanticSlug}` : base;
-    window.history.pushState({}, '', url);
-  } else {
-    const url = semanticSlug ? `/shop?subcategory=${semanticSlug}` : '/shop';
-    window.history.pushState({}, '', url);
+  syncCatalogueURL();
+}
+
+function syncCatalogueURL() {
+  const query = new URLSearchParams();
+  for (const key of ['audience','category','subcategory','occasion','fabric','price','sort']) {
+    const value = state['active' + key[0].toUpperCase() + key.slice(1)];
+    if (value) query.set(key, value);
   }
+  const path = scopedURL('/shop' + (query.size ? '?' + query : ''));
+  history.replaceState(history.state, '', path);
+  state.currentPath = '/shop';
   renderCatalogPage();
 }
 
 function onFilterChange() {
-  state.activeCategory = document.getElementById('filter-category')?.value || '';
+  const category = document.getElementById('filter-category')?.value || '';
+  const previous = state.categories.find(c => c.id === state.activeCategory || c.slug === state.activeCategory);
+  if (category !== (previous?.id || state.activeCategory)) state.activeSubcategory = '';
+  state.activeCategory = category;
   state.activeOccasion = document.getElementById('filter-occasion')?.value || '';
   state.activeFabric = document.getElementById('filter-fabric')?.value || '';
   state.activePrice = document.getElementById('filter-price')?.value || '';
   state.activeSort = document.getElementById('filter-sort')?.value || '';
-  renderCatalogPage();
+  syncCatalogueURL();
 }
 
 function removeFilter(key) {
   if (key === 'audience') state.activeAudience = '';
-  if (key === 'category') state.activeCategory = '';
+  if (key === 'category') { state.activeCategory = ''; state.activeSubcategory = ''; }
   if (key === 'subcategory') state.activeSubcategory = '';
   if (key === 'occasion') state.activeOccasion = '';
   if (key === 'fabric') state.activeFabric = '';
   if (key === 'price') state.activePrice = '';
-  renderCatalogPage();
+  syncCatalogueURL();
 }
 
 function clearAllFilters() {
@@ -1739,24 +1841,32 @@ function clearAllFilters() {
   state.activePrice = '';
   state.activeSort = '';
   state.searchQuery = '';
-  renderCatalogPage();
+  syncCatalogueURL();
 }
 
+function toggleGarmentPhoto(button) {
+  const alternate = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(alternate));
+  button.querySelector('span').textContent = alternate ? '2 / 2' : '1 / 2';
+  button.closest('.product-card-media').dataset.photo = alternate ? 'second' : 'first';
+}
 function renderProductCardHtml(item, store = activeStore) {
   const prod = item.product;
-  const primaryVariant = item.variants.find(v => v.availableStock > 0) || item.variants[0] || {};
+  const available = item.variants.filter(v=>v.availableStock>0).sort((a,b)=>a.price-b.price);
+  const primaryVariant = available[0] || item.variants[0] || {};
   const isWishlisted = state.wishlist.includes(prod.id);
   const discountPct =
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
       : 0;
   const mainImage = productImage(prod.images?.[0]);
-  const secondaryImage = (prod.images && prod.images[1]) || null;
+  const secondaryImage = prod.images?.[1] ? productImage(prod.images[1]) : null;
+  const requiresSelection = item.variants.length > 1;
   const productURL = scopedURL('/product/' + encodeURIComponent(prod.slug), store);
 
   // Extract unique colors for swatches
   const colorMap = new Map();
-  (item.variants || []).forEach((v) => {
+  (item.variants || []).filter(v => v.availableStock > 0).forEach((v) => {
     if (/^#[0-9a-f]{3,8}$/i.test(v.colorHex || '') && !colorMap.has(v.colorHex)) {
       colorMap.set(v.colorHex, v.colorName || 'Color');
     }
@@ -1770,18 +1880,19 @@ function renderProductCardHtml(item, store = activeStore) {
     : '';
 
   return `
-    <div class="product-card" data-product-id="${prod.id}">
+    <div class="product-card" data-product-id="${escapeHtml(prod.id)}">
       <div class="product-card__image product-card-img-wrap product-card-media">
         <a href="${escapeHtml(productURL)}" class="product-card-link-overlay" aria-label="${escapeHtml(prod.title)}">
-          <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" class="product-card-img-primary" loading="lazy">
-          ${secondaryImage ? `<img src="${escapeHtml(secondaryImage)}" alt="${escapeHtml(prod.title)} (alternate view)" class="product-card-img-secondary" loading="lazy">` : ''}
+          <img src="${escapeHtml(mainImage)}" alt="${escapeHtml(prod.title)}" class="product-card-img-primary" loading="lazy" decoding="async">
+          ${secondaryImage ? `<img src="${escapeHtml(secondaryImage)}" alt="${escapeHtml(prod.title)} (alternate view)" class="product-card-img-secondary" loading="lazy" decoding="async" onerror="this.hidden=true;this.closest('.product-card-media')?.querySelector('.ik-flip')?.remove()">` : ''}
         </a>
         ${prod.fabricMaterial ? `<span class="card-badge-top-left">${escapeHtml(prod.fabricMaterial)}</span>` : ''}
-        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" onclick="toggleWishlistItem('${prod.id}')" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
+        <button type="button" class="card-wishlist-btn ${isWishlisted ? 'active' : ''}" aria-pressed="${isWishlisted}" onclick="toggleWishlistItem(this.closest('[data-product-id]').dataset.productId)" aria-label="${isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist'}" title="${isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="${isWishlisted ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
         </button>
+        ${secondaryImage && secondaryImage !== mainImage ? `<button type="button" class="ik-flip" aria-label="Alternate photo of ${escapeHtml(prod.title)}" aria-pressed="false" onclick="toggleGarmentPhoto(this)"><span aria-hidden="true">1 / 2</span></button>` : ''}
         <!-- Desktop Quick View Button -->
-        <button type="button" class="card-quick-view-btn desktop-only" onclick="openQuickView('${prod.id}')" aria-label="Quick preview ${escapeHtml(prod.title)}">
+        <button type="button" class="card-quick-view-btn desktop-only" data-preview-slug="${escapeHtml(prod.slug)}" data-preview-store="${escapeHtml(store || '')}" onclick="openQuickView(this.dataset.previewSlug, this.dataset.previewStore)" aria-label="Quick preview ${escapeHtml(prod.title)}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
           <span>Quick View</span>
         </button>
@@ -1793,14 +1904,14 @@ function renderProductCardHtml(item, store = activeStore) {
         </div>
         <h3 class="product-card-title"><a href="${escapeHtml(productURL)}">${escapeHtml(prod.title)}</a></h3>
         <div class="product-card-pricing">
-          <span class="card-price">${formatPrice(primaryVariant.price)}</span>
+          <span class="card-price">${available.length ? (available.some(v=>v.price!==primaryVariant.price) ? "From " : "")+formatPrice(primaryVariant.price) : "Unavailable"}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="card-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
           ${discountPct > 0 ? `<span class="card-discount">${discountPct}% OFF</span>` : ''}
         </div>
         <div class="product-card-actions">
-          <button type="button" class="btn btn-card-quick-add" onclick="quickAddProductToCart('${primaryVariant.id}')" aria-label="Add ${escapeHtml(prod.title)} to Shopping Bag" ${primaryVariant.availableStock > 0 ? '' : 'disabled'}>
+          <button type="button" class="btn btn-card-quick-add" data-product-url="${escapeHtml(productURL)}" data-variant-id="${escapeHtml(primaryVariant.id)}" data-choose-variant="${requiresSelection}" onclick="this.dataset.chooseVariant === 'true' ? navigateTo(this.dataset.productUrl) : quickAddProductToCart(this.dataset.variantId)" aria-label="${requiresSelection ? 'Choose options for' : 'Add to bag:'} ${escapeHtml(prod.title)}" ${primaryVariant.availableStock > 0 ? '' : 'disabled'}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
-            <span>${primaryVariant.availableStock > 0 ? 'Add to Bag' : 'Out of stock'}</span>
+            <span>${primaryVariant.availableStock > 0 ? (requiresSelection ? 'Choose options' : 'Add to Bag') : 'Out of stock'}</span>
           </button>
         </div>
       </div>
@@ -1811,16 +1922,28 @@ function renderProductCardHtml(item, store = activeStore) {
 // --------------------------------------------------------------------------
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
+let pdpRequest;
 async function renderProductDetailPage(slug) {
+  pdpRequest?.abort();
+  const controller = new AbortController(); pdpRequest = controller;
+  const epoch = routeEpoch, store = activeStore;
+  const current = () => !controller.signal.aborted && epoch === routeEpoch && store === activeStore;
+  state.activePdpProduct = null; state.activePdpVariants = []; state.selectedVariant = null;
   resetProductReviews();
   const mainContent = document.getElementById('pdp-main-content');
   const notFoundState = document.getElementById('pdp-not-found');
   const relatedSection = document.getElementById('pdp-related-section');
-
+  const status = document.getElementById('pdp-load-status');
+  if(mainContent) mainContent.style.display='none';
+  if(relatedSection) relatedSection.style.display='none';
+  if(notFoundState) notFoundState.style.display='none';
+  if(status) status.textContent='Loading product…';
   try {
-    const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(slug)));
+    const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(slug), store),{signal:controller.signal});
     const json = await res.json();
-
+    if(!current()) return;
+    if(res.status !== 404 && (!res.ok || !json.success)) throw new Error('Product temporarily unavailable');
+    if(status) status.textContent='';
     if (!json.success || !json.data) {
       if (mainContent) mainContent.style.display = 'none';
       if (relatedSection) relatedSection.style.display = 'none';
@@ -1838,7 +1961,7 @@ async function renderProductDetailPage(slug) {
     const variants = item.variants;
     state.activePdpProduct = prod;
     state.activePdpVariants = variants;
-    state.selectedVariant = variants[0] || null;
+    state.selectedVariant = variants.find(v=>v.availableStock>0) || variants[0] || null;
     state.pdpQuantity = 1;
 
     // Track in recently viewed
@@ -1863,19 +1986,22 @@ async function renderProductDetailPage(slug) {
     }
 
     // Gallery & Weave Inspection Zoom
+    const badge = document.getElementById('pdp-badge');
+    if(badge){badge.textContent=prod.fabricMaterial || '';badge.hidden=!prod.fabricMaterial;}
     const mainImg = document.getElementById('pdp-main-img');
     const thumbStrip = document.getElementById('pdp-thumbnails');
     if (mainImg) {
       mainImg.src = productImage(prod.images?.[0]);
       mainImg.alt = prod.title;
+      mainImg.style.transform='';mainImg.style.transformOrigin='';
     }
     if (thumbStrip) {
-      thumbStrip.innerHTML = (prod.images || [])
+      thumbStrip.innerHTML = [...new Set((prod.images || []).map(productImage))]
         .map(
           (img, idx) => `
-        <div class="pdp-thumb ${idx === 0 ? 'active' : ''}" data-image="${escapeHtml(productImage(img))}" onclick="switchPdpImage(this.dataset.image, this)">
-          <img src="${escapeHtml(productImage(img))}" alt="${escapeHtml(prod.title)} thumbnail">
-        </div>
+        <button type="button" class="pdp-thumb ${idx === 0 ? 'active' : ''}" aria-pressed="${idx === 0}" aria-label="Product image ${idx+1}" data-image="${escapeHtml(productImage(img))}" onclick="switchPdpImage(this.dataset.image, this)">
+          <img src="${escapeHtml(productImage(img))}" alt="" loading="lazy" decoding="async">
+        </button>
       `
         )
         .join('');
@@ -1886,16 +2012,17 @@ async function renderProductDetailPage(slug) {
     const sellerLink = document.getElementById('pdp-seller-link');
     if (sellerLink) {
       sellerLink.textContent = item.sellerStoreName || 'Seller';
-      sellerLink.href = `/seller/${prod.sellerId}`;
+      sellerLink.href = item.sellerStorefrontPath || '/seller/' + encodeURIComponent(prod.sellerId);
       sellerLink.title = 'Visit seller shop';
     }
     document.getElementById('pdp-title').textContent = prod.title;
     document.getElementById('pdp-desc').textContent = prod.description;
 
     // Accordions
-    document.getElementById('pdp-spec-fabric').textContent = `Material: ${prod.fabricMaterial} • Craft Tradition: ${prod.brandClaim}`;
-    document.getElementById('pdp-spec-fit').textContent = `Fit: ${prod.fit} • Occasion: ${prod.occasion}`;
-    document.getElementById('pdp-spec-care').textContent = prod.careInstructions;
+    document.getElementById('pdp-spec-fabric').textContent = [prod.fabricMaterial && 'Material: '+prod.fabricMaterial,prod.brandClaim && 'Brand: '+prod.brandClaim].filter(Boolean).join(' · ') || 'Not specified';
+    document.getElementById('pdp-spec-fit').textContent = [prod.fit && 'Fit: '+prod.fit,prod.occasion && 'Occasion: '+prod.occasion].filter(Boolean).join(' · ') || 'Not specified';
+    document.getElementById('pdp-spec-care').textContent = prod.careInstructions || 'Not specified';
+    document.getElementById('pdp-shipping-info').textContent = Number.isFinite(prod.dispatchLeadDays) ? 'Seller-listed dispatch estimate: '+prod.dispatchLeadDays+' day(s). Delivery charges and availability depend on the order.' : 'Delivery charges and availability depend on the order.';
 
     // Wishlist Button
     updatePdpWishlistState();
@@ -1907,17 +2034,16 @@ async function renderProductDetailPage(slug) {
     renderPdpRelatedProducts(prod.categoryId, prod.id, prod.sellerId);
     loadProductReviews(slug);
   } catch (err) {
-    console.error('Error loading product detail:', err);
+    if(!current())return;
     if (mainContent) mainContent.style.display = 'none';
-    if (notFoundState) notFoundState.style.display = 'block';
+    if (status) status.textContent='Product temporarily unavailable. Reload to try again.';
   }
 }
 
 function switchPdpImage(src, thumbEl) {
   const mainImg = document.getElementById('pdp-main-img');
   if (mainImg) mainImg.src = src;
-  document.querySelectorAll('.pdp-thumb').forEach((el) => el.classList.remove('active'));
-  if (thumbEl) thumbEl.classList.add('active');
+  document.querySelectorAll('.pdp-thumb').forEach(el=>{el.classList.toggle('active',el===thumbEl);el.setAttribute('aria-pressed',String(el===thumbEl));});
 }
 
 function initPdpZoom() {
@@ -1926,6 +2052,7 @@ function initPdpZoom() {
   if (!stage || !img) return;
 
   stage.style.cursor = 'crosshair';
+  if(!matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)').matches){stage.onmousemove=null;stage.onmouseleave=null;stage.style.cursor='default';return;}
   stage.onmousemove = (e) => {
     const rect = stage.getBoundingClientRect();
     const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
@@ -1942,7 +2069,17 @@ function initPdpZoom() {
 function renderPdpVariants() {
   const variants = state.activePdpVariants;
   const current = state.selectedVariant;
-  if (!variants.length || !current) return;
+  if (!variants.length || !current) {
+    for(const id of ['pdp-color-swatches','pdp-size-pills'])document.getElementById(id)?.replaceChildren();
+    for(const id of ['pdp-btn-add-bag','pdp-btn-buy-now','pdp-qty-plus','pdp-qty-minus']){const btn=document.getElementById(id);if(btn)btn.disabled=true;}
+    document.getElementById('pdp-price').textContent='Unavailable';
+    document.getElementById('pdp-mrp').hidden=true;document.getElementById('pdp-discount').hidden=true;
+    document.getElementById('pdp-stock-text').textContent='No purchasable variants';return;
+  }
+  state.pdpQuantity=Math.min(Math.max(1,state.pdpQuantity),Math.max(1,current.availableStock));
+  document.getElementById('pdp-qty-val').textContent=state.pdpQuantity;
+  document.getElementById('pdp-qty-plus').disabled=state.pdpQuantity>=current.availableStock;
+  document.getElementById('pdp-qty-minus').disabled=state.pdpQuantity<=1;
 
   // Colors
   const colorsContainer = document.getElementById('pdp-color-swatches');
@@ -1959,9 +2096,10 @@ function renderPdpVariants() {
       .map(
         (v) => `
       <button class="color-swatch-btn ${v.colorHex === current.colorHex ? 'active' : ''}" 
-        style="background: ${v.colorHex};" 
-        title="${v.colorName}"
-        onclick="selectPdpColor('${v.colorHex}')">
+        style="background: ${/^#[0-9a-f]{3,8}$/i.test(v.colorHex || "") ? v.colorHex : "#d8d8d8"};"
+        type="button" aria-label="${escapeHtml(v.colorName)}" aria-pressed="${v.colorHex === current.colorHex}"
+        data-color="${escapeHtml(v.colorHex)}" title="${escapeHtml(v.colorName)}"
+        onclick="selectPdpColor(this.dataset.color)">
       </button>
     `
       )
@@ -1982,8 +2120,8 @@ function renderPdpVariants() {
         return `
         <button class="size-pill-btn ${isSelected ? 'active' : ''} ${isOutOfStock ? 'disabled' : ''}"
           ${isOutOfStock ? 'disabled' : ''}
-          onclick="selectPdpVariant('${v.id}')">
-          ${v.sizeName}
+          type="button" aria-pressed="${isSelected}" data-variant-id="${escapeHtml(v.id)}" onclick="selectPdpVariant(this.dataset.variantId)">
+          ${escapeHtml(v.sizeName)}
         </button>
       `;
       })
@@ -1996,11 +2134,9 @@ function renderPdpVariants() {
   const discountEl = document.getElementById('pdp-discount');
 
   if (priceEl) priceEl.textContent = `₹${current.price.toLocaleString('en-IN')}`;
-  if (mrpEl) mrpEl.textContent = `₹${current.mrp.toLocaleString('en-IN')}`;
-  if (discountEl) {
-    const pct = Math.round(((current.mrp - current.price) / current.mrp) * 100);
-    discountEl.textContent = `${pct}% OFF`;
-  }
+  const discounted = current.mrp > current.price && current.mrp > 0;
+  if (mrpEl) {mrpEl.hidden=!discounted;mrpEl.textContent=formatPrice(current.mrp);}
+  if (discountEl) {discountEl.hidden=!discounted;discountEl.textContent=discounted?Math.round((current.mrp-current.price)/current.mrp*100)+'% OFF':'';}
 
   // Stock Status Indicator
   const stockEl = document.getElementById('pdp-stock-text');
@@ -2010,21 +2146,21 @@ function renderPdpVariants() {
   const buyBtn = document.getElementById('pdp-btn-buy-now');
 
   if (current.availableStock > 3) {
-    if (stockEl) stockEl.textContent = `In Stock (${current.availableStock} pieces available in atelier)`;
+    if (stockEl) stockEl.textContent = 'In stock · '+current.availableStock+' available';
     if (indicator) {
       indicator.className = 'stock-indicator green';
     }
     if (addBtn) addBtn.disabled = false;
     if (buyBtn) buyBtn.disabled = false;
   } else if (current.availableStock > 0) {
-    if (stockEl) stockEl.textContent = `Artisanal Scarcity — Only ${current.availableStock} pieces remaining`;
+    if (stockEl) stockEl.textContent = 'In stock · '+current.availableStock+' available';
     if (indicator) {
       indicator.className = 'stock-indicator orange';
     }
     if (addBtn) addBtn.disabled = false;
     if (buyBtn) buyBtn.disabled = false;
   } else {
-    if (stockEl) stockEl.textContent = 'Sold Out in Atelier Archives';
+    if (stockEl) stockEl.textContent = 'Out of stock';
     if (indicator) {
       indicator.className = 'stock-indicator red';
     }
@@ -2034,7 +2170,8 @@ function renderPdpVariants() {
 }
 
 function selectPdpColor(hex) {
-  const match = state.activePdpVariants.find((v) => v.colorHex === hex);
+  const matches=state.activePdpVariants.filter(v=>v.colorHex===hex);
+  const match=matches.find(v=>v.availableStock>0 && v.sizeName===state.selectedVariant?.sizeName)||matches.find(v=>v.availableStock>0)||matches[0];
   if (match) {
     state.selectedVariant = match;
     renderPdpVariants();
@@ -2042,7 +2179,7 @@ function selectPdpColor(hex) {
 }
 
 function selectPdpVariant(variantId) {
-  const match = state.activePdpVariants.find((v) => v.id === variantId);
+  const match = state.activePdpVariants.find((v) => v.id === variantId && v.availableStock>0);
   if (match) {
     state.selectedVariant = match;
     renderPdpVariants();
@@ -2053,7 +2190,7 @@ function incrementPdpQty() {
   const max = state.selectedVariant?.availableStock || 1;
   if (state.pdpQuantity < max) {
     state.pdpQuantity++;
-    document.getElementById('pdp-qty-val').textContent = state.pdpQuantity;
+    renderPdpVariants();
   } else {
     showToast(`Maximum atelier availability reached (${max} units)`);
   }
@@ -2062,18 +2199,19 @@ function incrementPdpQty() {
 function decrementPdpQty() {
   if (state.pdpQuantity > 1) {
     state.pdpQuantity--;
-    document.getElementById('pdp-qty-val').textContent = state.pdpQuantity;
+    renderPdpVariants();
   }
 }
 
 async function handlePdpAddToBag() {
-  if (!state.selectedVariant) return;
-  if (!await addVariantToCart(state.selectedVariant.id, state.pdpQuantity)) return;
-  showToast(`Added ${state.activePdpProduct?.title} (${state.selectedVariant.sizeName}) to your shopping bag.`);
+  const variant=state.selectedVariant,product=state.activePdpProduct,quantity=state.pdpQuantity;
+  if(!variant || quantity>variant.availableStock || quantity<1)return;
+  if(!await addVariantToCart(variant.id,quantity))return;
+  showToast('Added '+product.title+' ('+variant.sizeName+') to your shopping bag.');
 }
 
 async function handlePdpBuyNow() {
-  if (!state.selectedVariant) return;
+  if (!state.selectedVariant || state.pdpQuantity>state.selectedVariant.availableStock) return;
   if (!await addVariantToCart(state.selectedVariant.id, state.pdpQuantity)) return;
   navigateTo('/checkout');
 }
@@ -2092,11 +2230,28 @@ function handlePdpWishlistToggle() {
   updatePdpWishlistState();
 }
 
+function relatedSelection(products, category, currentId, sellerId, scope, fabric, price) {
+  const used = new Set([currentId]);
+  return products.filter(({product:p}) => p.categoryId === category &&
+      (scope ? p.sellerId === sellerId && p.storeListed !== false : p.marketplaceListed !== false))
+    .map(item => ({item, price:listingPrice(item), fabricMatch:!!fabric && fabric === item.product.fabricMaterial}))
+    .filter(row => Number.isFinite(row.price))
+    .sort((a,b) => Number(b.fabricMatch) - Number(a.fabricMatch) ||
+      (Number.isFinite(price) ? Math.abs(a.price-price) - Math.abs(b.price-price) : 0) ||
+      String(a.item.product.id).localeCompare(String(b.item.product.id)))
+    .filter(({item}) => {
+      if (used.has(item.product.id)) return false;
+      used.add(item.product.id);
+      return true;
+    }).slice(0, 3).map(row => row.item);
+}
+
 async function renderPdpRelatedProducts(categoryId, currentId, sellerId) {
   const container = document.getElementById('pdp-related-grid');
   if (!container) return;
 
-  const matches = state.products.filter((p) => p.product.categoryId === categoryId && p.product.id !== currentId && (activeStore ? p.product.sellerId === sellerId && p.product.storeListed !== false : p.product.marketplaceListed !== false)).slice(0, 3);
+  const matches = relatedSelection(state.products, categoryId, currentId, sellerId, activeStore,
+    state.activePdpProduct?.fabricMaterial, state.selectedVariant?.price);
   if (matches.length === 0) {
     document.getElementById('pdp-related-section').style.display = 'none';
   } else {
@@ -2257,7 +2412,7 @@ function renderWishlistPage() {
   const emptyState = document.getElementById('wishlist-empty-state');
   const countBadge = document.getElementById('wishlist-page-count');
 
-  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id));
+  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id) && (activeStore ? p.product.storeListed!==false : p.product.marketplaceListed!==false));
 
   if (countBadge) {
     countBadge.textContent = `${savedProducts.length} Saved Creation${savedProducts.length === 1 ? '' : 's'}`;
@@ -2289,7 +2444,9 @@ function toggleWishlistItem(productId) {
   updateWishlistBadge();
 
   // Instant UI feedback on matching buttons across the page
-  document.querySelectorAll(`.product-card[data-product-id="${productId}"] .card-wishlist-btn`).forEach((btn) => {
+  document.querySelectorAll('.product-card[data-product-id] .card-wishlist-btn').forEach((btn) => {
+    if (btn.closest('[data-product-id]').dataset.productId !== String(productId)) return;
+    btn.setAttribute('aria-pressed', String(isAdded));
     if (isAdded) {
       btn.classList.add('active');
       btn.setAttribute('aria-label', 'Remove from Wishlist');
@@ -2336,11 +2493,22 @@ async function renderCartPage() {
   if (emptyState) emptyState.style.display = 'none';
   if (contentGrid) contentGrid.style.display = 'grid';
 
+  const action = document.querySelector('#view-cart a[href="/checkout"]');
+  if (action) action.hidden = true;
+  const shippingNoteEl = document.getElementById('shipping-progress-text');
+  if (shippingNoteEl) shippingNoteEl.textContent = 'Checking delivery charges…';
+  const snapshot = JSON.stringify(state.cart), epoch = routeEpoch;
   // Request Authoritative Repricing from Backend
   const repriceData = await repriceCartOnBackend();
 
+  if (epoch !== routeEpoch || JSON.stringify(state.cart) !== snapshot) return;
   if (!repriceData || !repriceData.items) {
-    if (container) container.innerHTML = '<p>Error loading cart details.</p>';
+    if (shippingNoteEl) shippingNoteEl.textContent = 'Delivery charge unavailable.';
+    if (container) container.innerHTML = '<p role="alert">Could not verify your bag total.</p><button type="button" class="btn btn-outline-dark" onclick="renderCartPage()">Try again</button>';
+    for (const id of ['cart-total-val','cart-tax-val','cart-shipping-val','cart-subtotal-val']) {
+      const field = document.getElementById(id);
+      if (field) field.textContent = '—';
+    }
     return;
   }
 
@@ -2359,8 +2527,8 @@ async function renderCartPage() {
         </div>
         <div class="cart-item-info">
           <h4 class="cart-item-title">${escapeHtml(item.productTitle)}</h4>
-          <span class="cart-item-meta">Size: ${item.sizeName} • Color: ${item.colorName}</span>
-          <span class="cart-item-meta">SKU: ${item.sku}</span>
+          <span class="cart-item-meta">Size: ${escapeHtml(item.sizeName)} • Color: ${escapeHtml(item.colorName)}</span>
+          <span class="cart-item-meta">SKU: ${escapeHtml(item.sku)}</span>
           <div class="cart-item-actions">
             <div class="pdp-quantity-stepper">
               <button onclick="updateCartItemQty('${item.variantId}', ${item.quantity - 1})">−</button>
@@ -2395,7 +2563,7 @@ async function renderCartPage() {
   // Render Summary
   const subtotal = repriceData.subtotal || 0;
   const shipping = repriceData.shippingFee || 0;
-  const grandTotal = repriceData.totalAmount || repriceData.grandTotal || (subtotal + shipping);
+  const grandTotal = repriceData.totalAmount ?? repriceData.grandTotal ?? (subtotal + shipping);
 
   const tax = repriceData.taxAmount || 0;
 
@@ -2406,22 +2574,14 @@ async function renderCartPage() {
     shipping === 0 ? 'Complimentary' : `₹${shipping.toLocaleString('en-IN')}`;
   document.getElementById('cart-total-val').textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 
-  // Shipping Progress
-  const progressText = document.getElementById('shipping-progress-text');
-  const progressFill = document.getElementById('shipping-progress-fill');
-  if (repriceData.subtotal >= 2999) {
-    if (progressText) progressText.textContent = '✓ You qualify for Complimentary Secure Express Delivery';
-    if (progressFill) progressFill.style.width = '100%';
-  } else {
-    const diff = 2999 - repriceData.subtotal;
-    if (progressText) progressText.textContent = `Add ₹${diff.toLocaleString('en-IN')} more for Complimentary Secure Delivery`;
-    if (progressFill) progressFill.style.width = `${Math.min(100, Math.round((repriceData.subtotal / 2999) * 100))}%`;
-  }
+  const shippingNote = document.getElementById('shipping-progress-text');
+  if (shippingNote) shippingNote.textContent = shipping === 0 ? 'No delivery charge on this bag.' : 'Delivery charge included in the total.';
 }
 
 async function repriceCartOnBackend() {
   if (state.cart.length === 0) return null;
   try {
+    const scope = activeStore, snapshot = JSON.stringify(state.cart);
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2429,7 +2589,7 @@ async function repriceCartOnBackend() {
     });
     const json = await res.json();
     if (json.success) {
-      state.repricedCart = json.data;
+      if (scope === activeStore && snapshot === JSON.stringify(state.cart)) state.repricedCart = json.data;
       return json.data;
     }
   } catch (err) {
@@ -2439,6 +2599,18 @@ async function repriceCartOnBackend() {
 }
 
 async function addVariantToCart(variantId, qty = 1) {
+  const pendingKey = JSON.stringify([activeStore,variantId]);
+  if (pendingAdds.has(pendingKey)) return false;
+  pendingAdds.add(pendingKey);
+  try {
+    return await commitBagLine(variantId, qty);
+  } finally {
+    pendingAdds.delete(pendingKey);
+  }
+}
+
+const pendingAdds = new Set();
+async function commitBagLine(variantId, qty) {
   const existing = state.cart.find((i) => i.variantId === variantId);
   if (existing) {
     existing.quantity += qty;
@@ -2626,14 +2798,86 @@ async function submitPatronOrder(e) {
 // --------------------------------------------------------------------------
 // PAGE 10, 11, 12, 13: PATRON DASHBOARD, ORDERS & RETURNS
 // --------------------------------------------------------------------------
-function renderAccountOverview() {
-  const emailEl = document.getElementById('acc-user-email');
-  if (emailEl) {
-    emailEl.textContent = state.customerEmail || '';
-  }
+let accountProfileEpoch=0;
+async function renderAccountOverview() {
+  const epoch=++accountProfileEpoch,token=state.customerToken,route=routeEpoch;
+  const current=()=>epoch===accountProfileEpoch&&token===state.customerToken&&route===routeEpoch;
+  const form=document.getElementById('account-profile-form'), status=document.getElementById('account-profile-status');
+  if(!form||!status||!token)return;
+  form.hidden=true;form.reset();status.textContent='Loading your profile…';
+  document.getElementById('acc-user-email').textContent=state.customerEmail||'';
+  try{
+    const res=await fetch('/api/v1/customer/profile',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const result=await res.json();
+    if(!current())return;
+    if(res.status===401){saveCustomerSession(null);state.customerToken=null;await showPortalSignIn('customer');return;}
+    if(!res.ok||!result.success)throw new Error('Profile unavailable.');
+    const profile=result.data;
+    const staffId=document.getElementById('staff-member-id');
+    if(staffId) staffId.textContent=profile.id;
+    document.getElementById('acc-user-email').textContent=profile.email;
+    form.elements.displayName.value=profile.displayName||'';
+    form.elements.phone.value=profile.phone||'';
+    form.hidden=false;status.textContent='';
+  }catch(err){if(current())status.textContent='Unable to load your profile. Reload to retry.';}
+  const toggle=document.getElementById('account-history-enabled');
+  if(toggle)toggle.checked=recentHistoryEnabled();
+}
+async function saveAccountProfile(event){
+  event.preventDefault();
+  const form=event.currentTarget,button=event.submitter,status=document.getElementById('account-profile-status');
+  const token=state.customerToken,epoch=routeEpoch;
+  if(!token||!button)return;
+  const current=()=>token===state.customerToken&&epoch===routeEpoch&&form.isConnected;
+  button.disabled=true;status.textContent='Saving…';
+  try{
+    const response=await fetch('/api/v1/customer/profile',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({displayName:form.elements.displayName.value.trim()||null,phone:form.elements.phone.value.trim()||null})});
+    const result=await response.json();
+    if(!current())return;
+    if(!response.ok||!result.success)throw new Error(result.error?.message||'Could not save profile.');
+    form.elements.displayName.value=result.data.displayName||'';
+    form.elements.phone.value=result.data.phone||'';
+    status.textContent='Profile saved.';
+  }catch(err){if(current())status.textContent=err.message||'Could not save profile.';}
+  finally{button.disabled=false;}
+}
+async function signOutAllCustomerSessions(){
+  const token=state.customerToken;
+  if(!token||!confirm('Sign out every session for this account?'))return;
+  const status=document.getElementById('account-profile-status');
+  const button=document.getElementById('account-sign-out-all');
+  button.disabled=true;
+  try{
+    const response=await fetch('/api/v1/auth/logout-all',{method:'POST',headers:{Authorization:'Bearer '+token}});
+    if(!response.ok)throw new Error('Could not confirm session revocation.');
+    if(token!==state.customerToken)return;
+    saveCustomerSession(null);state.customerToken=null;state.customerEmail='';
+    location.reload();
+  }catch(err){if(token===state.customerToken)status.textContent=err.message;}
+  finally{button.disabled=false;}
+}
+function recentHistoryEnabled(){
+  try{return sessionStorage.getItem('ikio_recent_history_disabled')!=='1';}catch{return false;}
+}
+function setRecentHistoryEnabled(enabled){
+  try{
+    if(enabled)sessionStorage.removeItem('ikio_recent_history_disabled');
+    else {sessionStorage.setItem('ikio_recent_history_disabled','1');clearRecentlyViewed();}
+  }catch{showToast('Browser storage unavailable.');}
+}
+function clearDeviceWishlist(){
+  if(!confirm('Remove all items from the wishlist stored in this browser?'))return;
+  state.wishlist=[];writeList('icm_wishlist',[]);updateWishlistBadge();
+  document.querySelectorAll('.card-wishlist-btn,.btn-wishlist-pdp').forEach(btn=>{btn.classList.remove('active');btn.querySelector('svg')?.setAttribute('fill','none');btn.setAttribute('aria-label','Save to Wishlist');});
+  showToast('Browser wishlist cleared.');
 }
 
-async function renderAccountOrders() {
+let accountOrdersEpoch=0;
+async function renderAccountOrders(offset=0) {
+  const epoch=++accountOrdersEpoch,route=routeEpoch,token=state.customerToken;
+  const current=()=>epoch===accountOrdersEpoch&&route===routeEpoch&&token===state.customerToken;
+  offset=Number.isSafeInteger(offset)&&offset>=0&&offset<=100000?offset:0;
+  const status=document.getElementById('account-orders-status'),pages=document.getElementById('account-orders-pages');
   const container = document.getElementById('account-orders-list');
   const emptyState = document.getElementById('orders-empty-state');
   if (!container) return;
@@ -2644,11 +2888,19 @@ async function renderAccountOrders() {
   }
 
   try {
-    const res = await fetch('/api/v1/customer/orders', {
-      headers: { Authorization: `Bearer ${state.customerToken}` },
+    container.replaceChildren();pages?.replaceChildren();if(emptyState)emptyState.style.display='none';
+    if(status)status.textContent='Loading orders…';
+    const res = await fetch('/api/v1/customer/orders?limit=20&offset='+offset, {
+      headers: { Authorization: `Bearer ${token}` },cache:'no-store',
     });
-    const json = await res.json();
-    const orders = json.success ? json.data : [];
+    const json=await res.json();if(!current())return;
+    if(res.status===401){saveCustomerSession(null);state.customerToken=null;await showPortalSignIn('customer');return;}
+    if(!res.ok||!json.success)throw new Error('Orders unavailable.');
+    const orders=json.data;
+    if(status)status.textContent=orders.length?'Showing orders '+(offset+1)+'–'+(offset+orders.length):'No orders on this page.';
+    for(const [label,target,enabled] of [['Previous',Math.max(0,offset-20),offset>0],['Next',offset+20,json.hasMore]]){
+      if(!enabled||!pages)continue;const button=document.createElement('button');button.type='button';button.className='btn btn-outline-dark';button.textContent=label;button.addEventListener('click',()=>renderAccountOrders(target));pages.append(button);
+    }
 
     if (orders.length === 0) {
       container.innerHTML = '';
@@ -2675,8 +2927,8 @@ async function renderAccountOrders() {
             <span class="status-pill ${ord.paymentStatus === 'PAID' ? 'paid' : 'pending'}">${ord.paymentStatus}</span>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-            <span style="font-size: 0.85rem; color: var(--color-stone-muted);">${ord.subOrders.reduce((count, subOrder) => count + subOrder.items.length, 0)} Item(s) in Parcel</span>
-            <a href="/account/orders/${ord.id}" class="btn btn-outline-gold btn-sm">Inspect Order Package →</a>
+            <span style="font-size: 0.85rem; color: var(--color-stone-muted);">${ord.subOrders.reduce((count, subOrder) => count + subOrder.items.reduce((sum,item)=>sum+item.quantity,0), 0)} item(s)</span>
+            <a href="/account/orders/${encodeURIComponent(ord.id)}" class="btn btn-outline-gold btn-sm">Inspect Order Package →</a>
           </div>
         </div>
       `
@@ -2684,7 +2936,7 @@ async function renderAccountOrders() {
         .join('');
     }
   } catch (err) {
-    console.error('Error loading account orders:', err);
+    if(current()&&status)status.textContent='Unable to load orders. Please reload to try again.';
   }
 }
 
@@ -2711,8 +2963,8 @@ async function renderAccountOrderDetail(orderId) {
     const json = await res.json();
     if (!isCurrentOrder()) return;
 
-    if (!json.success || !json.data) {
-      container.innerHTML = '<p class="text-center">Order details not found.</p>';
+    if (!res.ok || !json.success || !json.data) {
+      container.textContent = res.status===404?'Order details not found.':'Unable to load order details. Please try again.';
       return;
     }
 
@@ -2905,7 +3157,7 @@ function showToast(message) {
   toast.style.display = 'block';
   toast.style.animation = 'none';
   void toast.offsetWidth; // Reflow
-  toast.style.animation = 'toastFadeIn 0.3s ease-out';
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) toast.style.animation = 'toastFadeIn 0.3s ease-out';
   toastTimer = setTimeout(() => {
     toast.style.display = 'none';
   }, 3200);
@@ -3228,7 +3480,7 @@ function initScrollReveals() {
 // RECENTLY VIEWED STORAGE & RENDERER (PRIVACY-CONSCIOUS)
 // ==========================================================================
 function trackRecentlyViewed(productId) {
-  if (!productId) return;
+  if (!productId || !recentHistoryEnabled()) return;
   try {
     let recent = JSON.parse(sessionStorage.getItem('icm_recently_viewed') || '[]');
     recent = recent.filter((id) => id !== productId);
@@ -3246,7 +3498,7 @@ async function renderRecentlyViewed() {
   if (!section || !grid) return;
 
   try {
-    const raw = sessionStorage.getItem('icm_recently_viewed');
+    const raw = recentHistoryEnabled()?sessionStorage.getItem('icm_recently_viewed'):null;
     if (!raw) {
       section.style.display = 'none';
       return;
@@ -3292,28 +3544,27 @@ function clearRecentlyViewed() {
 // ==========================================================================
 // PRODUCT QUICK VIEW MODAL (Lightweight Visual Inspection)
 // ==========================================================================
-async function openQuickView(productId) {
+let quickViewEpoch=0;
+async function openQuickView(slug, store=activeStore) {
+  const epoch=++quickViewEpoch, route=routeEpoch;
   const backdrop = document.getElementById('quick-view-backdrop');
   const modal = document.getElementById('quick-view-modal');
   const content = document.getElementById('quick-view-content');
   if (!backdrop || !modal || !content) return;
 
-  let item = (state.products || []).find((p) => p.product.id === productId);
-  if (!item) {
-    try {
-      const res = await fetch(scopedURL('/api/v1/products/' + encodeURIComponent(productId)));
-      const json = await res.json();
-      if (json.success && json.data) {
-        item = json.data;
-      }
-    } catch (e) {}
-  }
-  if (!item) return;
-
-  trackRecentlyViewed(productId);
+  let item;
+  try {
+    const res=await fetch(scopedURL('/api/v1/products/'+encodeURIComponent(slug),store));
+    const json=await res.json();
+    if(epoch!==quickViewEpoch||route!==routeEpoch)return;
+    if(!res.ok||!json.success)throw new Error('Preview unavailable');
+    item=json.data;
+  }catch{if(epoch===quickViewEpoch&&route===routeEpoch)showToast('Product preview unavailable. Open the product page to retry.');return;}
+  trackRecentlyViewed(item.product.id);
 
   const prod = item.product;
-  const primaryVariant = item.variants?.find(v => v.availableStock > 0) || item.variants?.[0] || {};
+  const available = (item.variants || []).filter(v=>v.availableStock>0).sort((a,b)=>a.price-b.price);
+  const primaryVariant = available[0] || item.variants?.[0] || {};
   const discountPct =
     primaryVariant.mrp && primaryVariant.price
       ? Math.round(((primaryVariant.mrp - primaryVariant.price) / primaryVariant.mrp) * 100)
@@ -3342,7 +3593,7 @@ async function openQuickView(productId) {
         <span class="quick-view-seller">By ${escapeHtml(item.sellerStoreName || 'Seller')}</span>
         <h2 class="quick-view-title" id="quick-view-title">${escapeHtml(prod.title)}</h2>
         <div class="quick-view-price-row">
-          <span class="quick-view-price">${formatPrice(primaryVariant.price)}</span>
+          <span class="quick-view-price">${available.length ? (available.some(v=>v.price!==primaryVariant.price)?"From ":"")+formatPrice(primaryVariant.price) : "Unavailable"}</span>
           ${primaryVariant.mrp && primaryVariant.mrp > primaryVariant.price ? `<span class="quick-view-mrp">${formatPrice(primaryVariant.mrp)}</span>` : ''}
           ${discountPct > 0 ? `<span class="quick-view-discount">${discountPct}% OFF</span>` : ''}
         </div>
@@ -3356,12 +3607,10 @@ async function openQuickView(productId) {
           <li><strong>Occasion & Fit:</strong> ${escapeHtml(prod.occasion || 'Not specified')} • ${escapeHtml(prod.fit || 'Not specified')}</li>
         </ul>
         <div class="quick-view-actions-stack">
-          <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(prod.slug)))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
+          <a href="${escapeHtml(scopedURL('/product/' + encodeURIComponent(prod.slug),store))}" class="btn btn-gold btn-block" onclick="closeQuickView()">
             View Full Product Details →
           </a>
-          <button type="button" class="btn btn-outline-dark btn-block" ${primaryVariant.availableStock > 0 ? '' : 'disabled'} onclick="quickAddProductToCart('${primaryVariant.id}'); closeQuickView();">
-            ${primaryVariant.availableStock > 0 ? 'Quick Add to Bag (' + formatPrice(primaryVariant.price) + ')' : 'Out of stock'}
-          </button>
+          ${item.variants.length===1 ? `<button type="button" class="btn btn-outline-dark btn-block" data-variant-id="${escapeHtml(primaryVariant.id)}" ${primaryVariant.availableStock > 0 ? '' : 'disabled'} onclick="quickAddProductToCart(this.dataset.variantId); closeQuickView();">${primaryVariant.availableStock>0?'Add to bag':'Out of stock'}</button>` : '<p>Choose your colour and size on the product page.</p>'}
         </div>
       </div>
     </div>
@@ -3406,6 +3655,7 @@ function switchQuickViewImg(src, thumbEl) {
 }
 
 function closeQuickView() {
+  ++quickViewEpoch;
   const backdrop = document.getElementById('quick-view-backdrop');
   const modal = document.getElementById('quick-view-modal');
   if (backdrop) backdrop.style.display = 'none';
@@ -3441,3 +3691,124 @@ function scrollToTop() {
   });
 }
 
+
+// Local filters for the currently authorized table. Never issue writes while filtering.
+function mountWorklist(body, label, groups = {}, channels = {}) {
+  const table = body.closest('table');
+  const anchor = body.closest('.table-responsive') || table;
+  if (!anchor) return;
+  const id = body.id + '-filters';
+  const previous = document.getElementById(id);
+  const bar = document.createElement('div');
+  bar.className = 'ik-worklist';
+  bar.id = id;
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.autocomplete = 'off';
+  search.placeholder = label;
+  search.setAttribute('aria-label', label);
+  search.setAttribute('aria-controls', body.id);
+  search.value = previous?.querySelector('input')?.value || '';
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Filter ' + label.toLowerCase());
+  select.setAttribute('aria-controls', body.id);
+  const rows = Array.from(body.rows).filter(row => row.cells.length > 1);
+  select.add(new Option('All (' + rows.length + ')', ''));
+  for (const [key, name] of Object.entries(groups)) {
+    const count = rows.filter(row => row.dataset.priority === key).length;
+    select.add(new Option(name + ' (' + count + ')', key));
+  }
+  select.value = previous?.querySelector('select')?.value || '';
+  const channel = document.createElement('select');
+  channel.name = 'sales-channel';
+  channel.setAttribute('aria-label', 'Sales channel');
+  channel.setAttribute('aria-controls', body.id);
+  channel.add(new Option('All channels (' + rows.length + ')', ''));
+  for (const [key, name] of Object.entries(channels)) {
+    const total = rows.filter(row => row.dataset.channel === key).length;
+    channel.add(new Option(name + ' (' + total + ')', key));
+  }
+  channel.value = previous?.querySelector('[name="sales-channel"]')?.value || '';
+  const count = document.createElement('output');
+  count.setAttribute('aria-live','polite');
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.textContent = 'Reset';
+  const index = rows.map(row => [row, row.textContent.toLowerCase().replace(/\s+/g,' ')]);
+  const refresh = () => {
+    const term = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const [row, text] of index) {
+      row.classList.add('ik-filtered');
+      row.hidden = (!!select.value && row.dataset.priority !== select.value) ||
+        (!!channel.value && row.dataset.channel !== channel.value) || !text.includes(term);
+      if (!row.hidden) shown++;
+    }
+    count.textContent = shown + ' of ' + rows.length + ' shown';
+  };
+  clear.onclick = () => { search.value = ''; select.value = ''; channel.value = ''; refresh(); search.focus(); };
+  channel.onchange = select.onchange = search.oninput = refresh;
+  bar.append(search);
+  if (Object.keys(groups).length) bar.append(select);
+  if (Object.keys(channels).length) bar.append(channel);
+  bar.append(count, clear);
+  previous?.remove();
+  if (rows.length) anchor.before(bar);
+  refresh();
+}
+
+const staffPanelVersions = {seller:0,customer:0};
+async function staffPanel(portal,method='GET',suffix='',memberId) {
+  const node = document.getElementById(portal+'-staff');
+  const token = state[portal+'Token'];
+  if (!node || !token) return;
+  const version = ++staffPanelVersions[portal];
+  const current = () => node.isConnected && token === state[portal+'Token'] && version === staffPanelVersions[portal];
+  const base = '/api/v1/'+portal+'/staff';
+  node.textContent = 'Loading…';
+  async function send(path,verb,body) {
+    const response = await fetch(base+path, {
+      method:verb,cache:'no-store',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:body && JSON.stringify(body)
+    });
+    if (!response.ok) throw Error('Request failed');
+    return (await response.json()).data;
+  }
+  try {
+    if (method !== 'GET') await send(suffix,method,memberId ? {memberId:memberId.trim()} : undefined);
+    if (!current()) return;
+    const rows = await send('','GET');
+    if (!current()) return;
+    node.replaceChildren();
+    if (!rows.length) node.textContent = 'No invitations or team access.';
+    for (const row of rows) {
+      const line = document.createElement('p');
+      line.style.overflowWrap='anywhere';
+      line.textContent = (portal==='seller'?row.memberId:row.storeName)+' · '+(row.accepted?'Accepted':'Invited')+' ';
+      const key = '/'+encodeURIComponent(row.id);
+      const button = (label,fn) => {
+        const b=document.createElement('button');
+        b.type='button'; b.className='btn btn-outline-gold btn-sm'; b.textContent=label;
+        b.addEventListener('click',fn); line.append(b);
+      };
+      if (portal==='customer' && row.available && !row.accepted) button('Accept',()=>staffPanel(portal,'POST',key+'/accept'));
+      if (portal==='customer' && row.available && row.accepted) {
+        const output=document.createElement('span');
+        line.append(output);
+        button('View counts',async()=>{
+          output.textContent=' Loading… ';
+          try {
+            const counts=await send(key+'/summary','GET');
+            if(current()) output.textContent=' Open orders: '+counts.openOrders+' · Low stock: '+counts.lowStock+' · Sold out: '+counts.soldOut+' ';
+          } catch { if(current()) output.textContent=' Counts unavailable. '; }
+        });
+      }
+      const action=portal==='seller'?'Revoke':row.accepted?'Leave':'Decline';
+      button(action,()=>{if(window.confirm(action+' this store invitation or access?')) staffPanel(portal,'DELETE',key);});
+      node.append(line);
+    }
+  } catch {
+    if(current()) node.textContent='Request unsuccessful. Check the member ID and refresh the list.';
+  }
+}

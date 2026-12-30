@@ -1,6 +1,6 @@
 function switchSellerSubRoute(sub) {
   if (sub === "dispatch") sub = "orders";
-  if (!["orders","catalogue","inventory","settlements","onboarding","documents"].includes(sub)) sub = "orders";
+  if (!["overview","orders","catalogue","inventory","settlements","onboarding","documents"].includes(sub)) sub = "orders";
   if (state.sellerRole !== "APPROVED_SELLER" && sub !== "documents") sub = "onboarding";
   document.querySelectorAll('.seller-sub-tab').forEach((el) => (el.style.display = 'none'));
   const target = document.getElementById(`seller-tab-${sub}`);
@@ -11,6 +11,7 @@ function switchSellerSubRoute(sub) {
   if (activeBtn) activeBtn.classList.add('active');
   document.querySelectorAll('#view-seller .tab-btn').forEach(b => b.setAttribute('aria-pressed', String(b === activeBtn)));
 
+  resetSellerOverview();
   initSellerWorkspace(sub);
 }
 
@@ -29,6 +30,7 @@ function initSellerWorkspace(sub = 'orders') {
     return;
   }
   document.getElementById('seller-application-status').textContent = 'Approved seller';
+  if (sub === 'overview') return loadSellerOverview();
   if (sub === 'orders') loadSellerOrders();
   if (sub === 'catalogue' || sub === 'inventory') loadSellerListings();
   if (sub === 'catalogue') loadSellerStoreAddress();
@@ -76,7 +78,11 @@ async function submitSellerApplication(event) {
 
 
 
+const orderChannels = {store: 'Storefront', marketplace: 'Marketplace'};
+const listingChannels = {both: 'Shared stock', store: 'Storefront only', marketplace: 'Marketplace only'};
+let sellerOrdersVersion = 0;
 async function loadSellerOrders() {
+  const version = ++sellerOrdersVersion, token = state.sellerToken;
   const tbody = document.getElementById('seller-orders-table-body');
   if (!tbody || !state.sellerToken) return;
   try {
@@ -85,6 +91,7 @@ async function loadSellerOrders() {
     });
     const json = await res.json();
     if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load orders.');
+    if (version !== sellerOrdersVersion || token !== state.sellerToken) return;
     tbody.innerHTML = json.data.map(order => {
       const label = orderStatusLabel(order.status);
       const next = { PLACED: ['PROCESSING', 'Start processing'], PROCESSING: ['DISPATCHED', 'Mark dispatched'],
@@ -93,13 +100,16 @@ async function loadSellerOrders() {
         ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
         <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
       </form>` : '—';
-      return `<tr><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
+      return `<tr data-channel="${order.storeSellerId ? 'store' : 'marketplace'}" data-priority="${order.paymentStatus !== 'PAID' ? 'payment' : next ? 'action' : 'other'}"><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
         <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
         <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
         ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
         <td>${formatPrice(order.netSellerAmount)}</td><td>${form}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="text-center">No orders assigned.</td></tr>';
+    mountWorklist(tbody, 'Search orders', {action:'Ready for action', payment:'Payment not confirmed', other:'Other paid orders'}, orderChannels);
   } catch (error) {
+    if (version !== sellerOrdersVersion || token !== state.sellerToken) return;
+    document.getElementById(tbody.id + '-filters')?.remove();
     tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
   }
 }
@@ -141,6 +151,103 @@ async function loadSellerListings() {
     document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
     document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
   }
+}
+
+function sellerPageMarkup(data, draft, preview = false) {
+  const { seller, products } = data;
+  const accent = ({ wine: '#65223b', forest: '#163f38', ink: '#28232c' })[draft.theme];
+  const color = typeof accent === 'string' ? accent : '#65223b';
+  const origin = location.origin;
+  const slug = encodeURIComponent(seller.storeSlug);
+  const shop = escapeHtml(origin + '/shops/' + slug);
+  const entries = products.filter(({product}) =>
+    product.sellerId === seller.id && product.storeListed !== false && product.slug);
+  const feature = entries.find(row => row.product.slug === draft.feature);
+  const ordered = feature ? [feature, ...entries.filter(row => row !== feature)] : entries;
+  const cards = ordered.slice(0, 12).map(({product}) => {
+    const path = product.images?.[0];
+    const photo = typeof path === 'string' && /^\/assets\/[\w./-]+\.(?:jpg|jpeg|webp|png|avif)$/i.test(path)
+      && !path.includes('..') ? '<img loading="lazy" alt="" src="' + escapeHtml(origin + path) + '">' : '';
+    const url = origin + '/product/' + encodeURIComponent(product.slug) + '?store=' + slug;
+    return '<a href="' + escapeHtml(url) + '">' + photo + escapeHtml(product.title) + ' ↗</a>';
+  }).join('');
+  const style = `<style>
+    :host,body{margin:0;display:block;background:#faf6ee;color:${color};font:16px/1.5 Georgia,serif;overflow-wrap:anywhere}
+    header{background:${color};color:#fffaf0;padding:8% 7%;text-align:center}
+    small{font:600 12px system-ui;letter-spacing:.15em;text-transform:uppercase}
+    h1{font:normal clamp(2rem,6vw,5rem)/1.08 Georgia;margin:.45em auto;max-width:22ch}
+    p{max-width:48ch;margin:1em auto}a{color:inherit;text-decoration:none}
+    header a{display:inline-block;border-bottom:1px solid;padding:.5em 0}
+    main{padding:5%;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+    img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;margin-bottom:12px}
+    a:focus-visible{outline:3px solid;outline-offset:5px}
+  </style>`;
+  const body = `<header><small>${escapeHtml(seller.storeName)}</small>
+    <h1>${escapeHtml(draft.title.trim().slice(0,80) || seller.storeName)}</h1>
+    <p>${escapeHtml(draft.intro.trim().slice(0,240))}</p>
+    <a href="${shop}">Shop the collection ↗</a></header><main>${cards}</main>`;
+  if (preview) return style + body;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${escapeHtml(origin)}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <title>${escapeHtml(seller.storeName)}</title>${style}</head><body>${body}</body></html>`;
+}
+
+function mountSellerPageBuilder(panel, slug) {
+  const section = document.createElement('details');
+  section.style.cssText = 'flex:1 0 100%;min-width:0;padding:1rem 0';
+  section.innerHTML = '<summary style="cursor:pointer">Build a shop page</summary><div></div>';
+  panel.append(section);
+  const box = section.lastElementChild;
+  let loaded = false;
+  section.addEventListener('toggle', async () => {
+    if (!section.open || loaded) return;
+    loaded = true;
+    box.textContent = 'Loading public collection…';
+    try {
+      const result = await fetch('/api/v1/sellers/' + encodeURIComponent(slug), {credentials:'omit'});
+      if (!result.ok) throw new Error();
+      const {data} = await result.json();
+      if (!section.isConnected || data.seller.storeSlug !== slug) throw new Error();
+      box.innerHTML = `<p>Private preview. Download before leaving. Your published shop stays unchanged.</p>
+        <form style="display:grid;gap:12px;grid-template-columns:100%">
+          <label>Headline <input name="headline" maxlength="80" style="width:100%"></label>
+          <label>Introduction <textarea name="intro" maxlength="240" style="width:100%"></textarea></label>
+          <label>Palette <select name="theme"><option value="wine">Wine</option><option value="forest">Forest</option><option value="ink">Ink</option></select></label>
+          <label>First product <select name="feature" style="max-width:100%"><option value="">Catalogue order</option></select></label>
+          <button class="btn btn-outline-dark btn-sm" type="submit">Download HTML</button>
+        </form><p>Up to 12 public listings. Images and shopping links use this server. Prices and stock are checked in the shop.</p>
+        <div inert></div>`;
+      const form = box.querySelector('form');
+      const fields = form.elements;
+      fields.headline.value = data.seller.storeName.slice(0,80);
+      for (const {product} of data.products) {
+        if (product.sellerId === data.seller.id && product.storeListed !== false && product.slug) {
+          fields.feature.add(new Option(product.title, product.slug));
+        }
+      }
+      const preview = box.lastElementChild.attachShadow({mode:'open'});
+      const render = isPreview => sellerPageMarkup(data, {
+        title: fields.headline.value, intro: fields.intro.value,
+        theme: fields.theme.value, feature: fields.feature.value
+      }, isPreview);
+      const update = () => { preview.innerHTML = render(true); };
+      form.addEventListener('input', update);
+      update();
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([render(false)], {type:'text/html;charset=utf-8'}));
+        link.download = 'shop.html';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      });
+    } catch {
+      loaded = false;
+      box.textContent = 'Could not load the shop. Close and reopen to retry.';
+    }
+  });
 }
 
 async function loadSellerStoreAddress() {
@@ -194,6 +301,7 @@ async function loadSellerStoreAddress() {
       });
       panel.append(form);
     }
+    mountSellerPageBuilder(panel, data.storeSlug);
   } catch { panel.textContent = 'Shop address could not be loaded. Refresh to try again.'; }
 }
 
@@ -259,11 +367,13 @@ function renderSellerInventory(products) {
       allVariants.push({
         ...v,
         productTitle: p.product.title,
+        channel: p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both',
       });
     });
   });
 
   if (allVariants.length === 0) {
+    document.getElementById(tbody.id + '-filters')?.remove();
     tbody.innerHTML = '<tr><td colspan="7" class="text-center">No inventory variants found.</td></tr>';
     return;
   }
@@ -271,19 +381,19 @@ function renderSellerInventory(products) {
   tbody.innerHTML = allVariants
     .map(
       (v) => `
-    <tr>
-      <td><code>${escapeHtml(v.sku)}</code></td>
+    <tr data-channel="${v.channel}" data-priority="${v.availableStock <= 0 ? 'empty' : v.availableStock <= 3 ? 'low' : 'available'}">
+      <td><strong>${escapeHtml(v.productTitle)}</strong><br><code>${escapeHtml(v.sku)}</code><br><small>${listingChannels[v.channel]}</small></td>
       <td>${escapeHtml(v.colorName)}</td>
       <td><strong>${escapeHtml(v.sizeName)}</strong></td>
       <td>₹${v.price.toLocaleString('en-IN')}</td>
       <td>
         <span class="${v.availableStock > 0 ? 'text-success' : 'text-danger'}" style="font-weight: 600;">
-          ${v.availableStock} units
+          ${v.availableStock} units${v.availableStock <= 0 ? " · Sold out" : v.availableStock <= 3 ? " · Low stock" : ""}
         </span>
       </td>
       <td>${v.reservedStock || 0}</td>
       <td>
-        <button class="btn btn-outline-dark btn-sm" onclick="promptUpdateStock('${v.id}', ${v.availableStock})">
+        <button class="btn btn-outline-dark btn-sm" data-variant="${escapeHtml(v.id)}" onclick="promptUpdateStock(this.dataset.variant, ${Number(v.availableStock)})">
           Update Stock
         </button>
       </td>
@@ -291,6 +401,7 @@ function renderSellerInventory(products) {
   `
     )
     .join('');
+  mountWorklist(tbody, 'Search product or SKU', {empty:'Sold out', low:'Low stock (1–3)', available:'4+ units'}, listingChannels);
 }
 
 function openAddProductModal() {
@@ -653,4 +764,62 @@ async function submitSellerDocument(event) {
     if(!response.ok||!result.success)throw new Error(result.error?.message||'Upload failed.');
     form.reset();status.textContent='Document submitted for verification.';await loadSellerDocuments();
   }catch(error){status.textContent=error.message||'Upload failed.'}finally{button.disabled=false}
+}
+
+let sellerOverviewVersion = 0;
+function resetSellerOverview() {
+  ++sellerOverviewVersion;
+  for (const name of ['orders', 'inventory', 'settlements', 'status']) {
+    const node = document.getElementById('hq-' + name);
+    if (node) node.textContent = name === 'status' ? '' : '—';
+  }
+}
+
+async function loadSellerOverview() {
+  resetSellerOverview();
+  const version = sellerOverviewVersion;
+  const token = state.sellerToken;
+  const status = document.getElementById('hq-status');
+  if (!status || !token || state.sellerRole !== 'APPROVED_SELLER') return;
+  const current = () => version === sellerOverviewVersion && token === state.sellerToken &&
+    state.sellerRole === 'APPROVED_SELLER' && status === document.getElementById('hq-status');
+  status.textContent = 'Updating overview…';
+  const cards = [
+    ['orders', 'orders', rows => {
+      const open = rows.filter(row => row.paymentStatus === 'PAID' &&
+        ['PLACED', 'PROCESSING', 'DISPATCHED', 'IN_TRANSIT'].includes(row.status));
+      const direct = open.filter(row => row.storeSellerId).length;
+      return direct + ' storefront · ' + (open.length - direct) + ' marketplace';
+    }],
+    ['inventory', 'products', rows => {
+      const stock = rows.flatMap(row => row.variants.map(v => v.availableStock));
+      if (!stock.every(Number.isFinite)) throw new Error('Invalid stock');
+      return stock.filter(q => q > 0 && q <= 3).length + ' low · ' +
+        stock.filter(q => q <= 0).length + ' sold out';
+    }],
+    ['settlements', 'settlements', ledger => {
+      if (!Number.isFinite(ledger.currentBalance) || ledger.currency !== 'INR') throw new Error('Invalid balance');
+      return formatPrice(ledger.currentBalance);
+    }],
+  ];
+  let failed = 0;
+  await Promise.all(cards.map(async ([id, path, summarize]) => {
+    const node = document.getElementById('hq-' + id);
+    if (!node) return;
+    try {
+      const response = await fetch('/api/v1/seller/' + path, {
+        headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error('Unavailable');
+      const result = await response.json();
+      if (!result.success) throw new Error('Unavailable');
+      if (current()) node.textContent = summarize(result.data);
+    } catch {
+      ++failed;
+      if (current()) node.textContent = 'Unavailable';
+    }
+  }));
+  if (current()) status.textContent = failed ? 'Some figures are unavailable. Refresh to retry.' :
+    'Updated at ' + new Date().toLocaleTimeString('en-IN');
 }

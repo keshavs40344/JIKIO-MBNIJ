@@ -12,6 +12,10 @@ function selectLook(index) {
   const [title, description, action, category, photo, label] = looks[index];
   const image = document.getElementById('look-photo');
   const frame = image.closest('.ik-hero-frame');
+  const cover = frame.querySelector('.ik-cover');
+  frame.closest('.ik-hero').dataset.edit = photo;
+  cover.href = '/category/' + category;
+  cover.setAttribute('aria-label', action);
   const message = document.getElementById('look-copy-content');
   const base = '/assets/lookbook/' + photo;
   const number = String(index + 1).padStart(2, '0');
@@ -36,6 +40,29 @@ function selectLook(index) {
 for (const button of lookButtons) button.addEventListener('click', () => selectLook(Number(button.dataset.look)));
 for (const button of document.querySelectorAll('[data-look-step]')) {
   button.addEventListener('click', () => selectLook((currentLook + Number(button.dataset.lookStep) + looks.length) % looks.length));
+}
+
+// Keep the lookbook manual and let normal vertical scrolling and pinch zoom pass through.
+const coverRail = document.querySelector('.ik-cover');
+if (coverRail) {
+  let origin;
+  coverRail.addEventListener('touchstart', e => {
+    origin = e.touches.length === 1 ? e.touches[0] : null;
+  }, { passive: true });
+  coverRail.addEventListener('touchcancel', () => { origin = null; });
+  coverRail.addEventListener('touchend', e => {
+    const start = origin;
+    origin = null;
+    if (!start || e.touches.length || !e.cancelable) return;
+    const dx = e.changedTouches[0].clientX - start.clientX;
+    const dy = e.changedTouches[0].clientY - start.clientY;
+    if (Math.abs(dx) < 55 || Math.abs(dx) < 1.6 * Math.abs(dy)) return;
+    e.preventDefault();
+    selectLook((currentLook + (dx < 0 ? 1 : -1) + looks.length) % looks.length);
+  }, { passive: false });
+}
+for (const control of document.querySelectorAll('.ik-refine input,.ik-refine select')) {
+  control.addEventListener('change', () => renderHomeDiscovery());
 }
 
 const sellerGrid = document.getElementById('ik-seller-grid');
