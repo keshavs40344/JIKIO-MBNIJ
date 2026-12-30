@@ -2412,7 +2412,7 @@ function renderWishlistPage() {
   const emptyState = document.getElementById('wishlist-empty-state');
   const countBadge = document.getElementById('wishlist-page-count');
 
-  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id));
+  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id) && (activeStore ? p.product.storeListed!==false : p.product.marketplaceListed!==false));
 
   if (countBadge) {
     countBadge.textContent = `${savedProducts.length} Saved Creation${savedProducts.length === 1 ? '' : 's'}`;
@@ -2798,14 +2798,86 @@ async function submitPatronOrder(e) {
 // --------------------------------------------------------------------------
 // PAGE 10, 11, 12, 13: PATRON DASHBOARD, ORDERS & RETURNS
 // --------------------------------------------------------------------------
-function renderAccountOverview() {
-  const emailEl = document.getElementById('acc-user-email');
-  if (emailEl) {
-    emailEl.textContent = state.customerEmail || '';
-  }
+let accountProfileEpoch=0;
+async function renderAccountOverview() {
+  const epoch=++accountProfileEpoch,token=state.customerToken,route=routeEpoch;
+  const current=()=>epoch===accountProfileEpoch&&token===state.customerToken&&route===routeEpoch;
+  const form=document.getElementById('account-profile-form'), status=document.getElementById('account-profile-status');
+  if(!form||!status||!token)return;
+  form.hidden=true;form.reset();status.textContent='Loading your profile…';
+  document.getElementById('acc-user-email').textContent=state.customerEmail||'';
+  try{
+    const res=await fetch('/api/v1/customer/profile',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const result=await res.json();
+    if(!current())return;
+    if(res.status===401){saveCustomerSession(null);state.customerToken=null;await showPortalSignIn('customer');return;}
+    if(!res.ok||!result.success)throw new Error('Profile unavailable.');
+    const profile=result.data;
+    const staffId=document.getElementById('staff-member-id');
+    if(staffId) staffId.textContent=profile.id;
+    document.getElementById('acc-user-email').textContent=profile.email;
+    form.elements.displayName.value=profile.displayName||'';
+    form.elements.phone.value=profile.phone||'';
+    form.hidden=false;status.textContent='';
+  }catch(err){if(current())status.textContent='Unable to load your profile. Reload to retry.';}
+  const toggle=document.getElementById('account-history-enabled');
+  if(toggle)toggle.checked=recentHistoryEnabled();
+}
+async function saveAccountProfile(event){
+  event.preventDefault();
+  const form=event.currentTarget,button=event.submitter,status=document.getElementById('account-profile-status');
+  const token=state.customerToken,epoch=routeEpoch;
+  if(!token||!button)return;
+  const current=()=>token===state.customerToken&&epoch===routeEpoch&&form.isConnected;
+  button.disabled=true;status.textContent='Saving…';
+  try{
+    const response=await fetch('/api/v1/customer/profile',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({displayName:form.elements.displayName.value.trim()||null,phone:form.elements.phone.value.trim()||null})});
+    const result=await response.json();
+    if(!current())return;
+    if(!response.ok||!result.success)throw new Error(result.error?.message||'Could not save profile.');
+    form.elements.displayName.value=result.data.displayName||'';
+    form.elements.phone.value=result.data.phone||'';
+    status.textContent='Profile saved.';
+  }catch(err){if(current())status.textContent=err.message||'Could not save profile.';}
+  finally{button.disabled=false;}
+}
+async function signOutAllCustomerSessions(){
+  const token=state.customerToken;
+  if(!token||!confirm('Sign out every session for this account?'))return;
+  const status=document.getElementById('account-profile-status');
+  const button=document.getElementById('account-sign-out-all');
+  button.disabled=true;
+  try{
+    const response=await fetch('/api/v1/auth/logout-all',{method:'POST',headers:{Authorization:'Bearer '+token}});
+    if(!response.ok)throw new Error('Could not confirm session revocation.');
+    if(token!==state.customerToken)return;
+    saveCustomerSession(null);state.customerToken=null;state.customerEmail='';
+    location.reload();
+  }catch(err){if(token===state.customerToken)status.textContent=err.message;}
+  finally{button.disabled=false;}
+}
+function recentHistoryEnabled(){
+  try{return sessionStorage.getItem('ikio_recent_history_disabled')!=='1';}catch{return false;}
+}
+function setRecentHistoryEnabled(enabled){
+  try{
+    if(enabled)sessionStorage.removeItem('ikio_recent_history_disabled');
+    else {sessionStorage.setItem('ikio_recent_history_disabled','1');clearRecentlyViewed();}
+  }catch{showToast('Browser storage unavailable.');}
+}
+function clearDeviceWishlist(){
+  if(!confirm('Remove all items from the wishlist stored in this browser?'))return;
+  state.wishlist=[];writeList('icm_wishlist',[]);updateWishlistBadge();
+  document.querySelectorAll('.card-wishlist-btn,.btn-wishlist-pdp').forEach(btn=>{btn.classList.remove('active');btn.querySelector('svg')?.setAttribute('fill','none');btn.setAttribute('aria-label','Save to Wishlist');});
+  showToast('Browser wishlist cleared.');
 }
 
-async function renderAccountOrders() {
+let accountOrdersEpoch=0;
+async function renderAccountOrders(offset=0) {
+  const epoch=++accountOrdersEpoch,route=routeEpoch,token=state.customerToken;
+  const current=()=>epoch===accountOrdersEpoch&&route===routeEpoch&&token===state.customerToken;
+  offset=Number.isSafeInteger(offset)&&offset>=0&&offset<=100000?offset:0;
+  const status=document.getElementById('account-orders-status'),pages=document.getElementById('account-orders-pages');
   const container = document.getElementById('account-orders-list');
   const emptyState = document.getElementById('orders-empty-state');
   if (!container) return;
@@ -2816,11 +2888,19 @@ async function renderAccountOrders() {
   }
 
   try {
-    const res = await fetch('/api/v1/customer/orders', {
-      headers: { Authorization: `Bearer ${state.customerToken}` },
+    container.replaceChildren();pages?.replaceChildren();if(emptyState)emptyState.style.display='none';
+    if(status)status.textContent='Loading orders…';
+    const res = await fetch('/api/v1/customer/orders?limit=20&offset='+offset, {
+      headers: { Authorization: `Bearer ${token}` },cache:'no-store',
     });
-    const json = await res.json();
-    const orders = json.success ? json.data : [];
+    const json=await res.json();if(!current())return;
+    if(res.status===401){saveCustomerSession(null);state.customerToken=null;await showPortalSignIn('customer');return;}
+    if(!res.ok||!json.success)throw new Error('Orders unavailable.');
+    const orders=json.data;
+    if(status)status.textContent=orders.length?'Showing orders '+(offset+1)+'–'+(offset+orders.length):'No orders on this page.';
+    for(const [label,target,enabled] of [['Previous',Math.max(0,offset-20),offset>0],['Next',offset+20,json.hasMore]]){
+      if(!enabled||!pages)continue;const button=document.createElement('button');button.type='button';button.className='btn btn-outline-dark';button.textContent=label;button.addEventListener('click',()=>renderAccountOrders(target));pages.append(button);
+    }
 
     if (orders.length === 0) {
       container.innerHTML = '';
@@ -2847,8 +2927,8 @@ async function renderAccountOrders() {
             <span class="status-pill ${ord.paymentStatus === 'PAID' ? 'paid' : 'pending'}">${ord.paymentStatus}</span>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-            <span style="font-size: 0.85rem; color: var(--color-stone-muted);">${ord.subOrders.reduce((count, subOrder) => count + subOrder.items.length, 0)} Item(s) in Parcel</span>
-            <a href="/account/orders/${ord.id}" class="btn btn-outline-gold btn-sm">Inspect Order Package →</a>
+            <span style="font-size: 0.85rem; color: var(--color-stone-muted);">${ord.subOrders.reduce((count, subOrder) => count + subOrder.items.reduce((sum,item)=>sum+item.quantity,0), 0)} item(s)</span>
+            <a href="/account/orders/${encodeURIComponent(ord.id)}" class="btn btn-outline-gold btn-sm">Inspect Order Package →</a>
           </div>
         </div>
       `
@@ -2856,7 +2936,7 @@ async function renderAccountOrders() {
         .join('');
     }
   } catch (err) {
-    console.error('Error loading account orders:', err);
+    if(current()&&status)status.textContent='Unable to load orders. Please reload to try again.';
   }
 }
 
@@ -2883,8 +2963,8 @@ async function renderAccountOrderDetail(orderId) {
     const json = await res.json();
     if (!isCurrentOrder()) return;
 
-    if (!json.success || !json.data) {
-      container.innerHTML = '<p class="text-center">Order details not found.</p>';
+    if (!res.ok || !json.success || !json.data) {
+      container.textContent = res.status===404?'Order details not found.':'Unable to load order details. Please try again.';
       return;
     }
 
@@ -3400,7 +3480,7 @@ function initScrollReveals() {
 // RECENTLY VIEWED STORAGE & RENDERER (PRIVACY-CONSCIOUS)
 // ==========================================================================
 function trackRecentlyViewed(productId) {
-  if (!productId) return;
+  if (!productId || !recentHistoryEnabled()) return;
   try {
     let recent = JSON.parse(sessionStorage.getItem('icm_recently_viewed') || '[]');
     recent = recent.filter((id) => id !== productId);
@@ -3418,7 +3498,7 @@ async function renderRecentlyViewed() {
   if (!section || !grid) return;
 
   try {
-    const raw = sessionStorage.getItem('icm_recently_viewed');
+    const raw = recentHistoryEnabled()?sessionStorage.getItem('icm_recently_viewed'):null;
     if (!raw) {
       section.style.display = 'none';
       return;
@@ -3663,4 +3743,60 @@ function mountWorklist(body, label, groups = {}) {
   previous?.remove();
   if (rows.length) anchor.before(bar);
   refresh();
+}
+
+const staffPanelVersions = {seller:0,customer:0};
+async function staffPanel(portal,method='GET',suffix='',memberId) {
+  const node = document.getElementById(portal+'-staff');
+  const token = state[portal+'Token'];
+  if (!node || !token) return;
+  const version = ++staffPanelVersions[portal];
+  const current = () => node.isConnected && token === state[portal+'Token'] && version === staffPanelVersions[portal];
+  const base = '/api/v1/'+portal+'/staff';
+  node.textContent = 'Loading…';
+  async function send(path,verb,body) {
+    const response = await fetch(base+path, {
+      method:verb,cache:'no-store',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:body && JSON.stringify(body)
+    });
+    if (!response.ok) throw Error('Request failed');
+    return (await response.json()).data;
+  }
+  try {
+    if (method !== 'GET') await send(suffix,method,memberId ? {memberId:memberId.trim()} : undefined);
+    if (!current()) return;
+    const rows = await send('','GET');
+    if (!current()) return;
+    node.replaceChildren();
+    if (!rows.length) node.textContent = 'No invitations or team access.';
+    for (const row of rows) {
+      const line = document.createElement('p');
+      line.style.overflowWrap='anywhere';
+      line.textContent = (portal==='seller'?row.memberId:row.storeName)+' · '+(row.accepted?'Accepted':'Invited')+' ';
+      const key = '/'+encodeURIComponent(row.id);
+      const button = (label,fn) => {
+        const b=document.createElement('button');
+        b.type='button'; b.className='btn btn-outline-gold btn-sm'; b.textContent=label;
+        b.addEventListener('click',fn); line.append(b);
+      };
+      if (portal==='customer' && row.available && !row.accepted) button('Accept',()=>staffPanel(portal,'POST',key+'/accept'));
+      if (portal==='customer' && row.available && row.accepted) {
+        const output=document.createElement('span');
+        line.append(output);
+        button('View counts',async()=>{
+          output.textContent=' Loading… ';
+          try {
+            const counts=await send(key+'/summary','GET');
+            if(current()) output.textContent=' Open orders: '+counts.openOrders+' · Low stock: '+counts.lowStock+' · Sold out: '+counts.soldOut+' ';
+          } catch { if(current()) output.textContent=' Counts unavailable. '; }
+        });
+      }
+      const action=portal==='seller'?'Revoke':row.accepted?'Leave':'Decline';
+      button(action,()=>{if(window.confirm(action+' this store invitation or access?')) staffPanel(portal,'DELETE',key);});
+      node.append(line);
+    }
+  } catch {
+    if(current()) node.textContent='Request unsuccessful. Check the member ID and refresh the list.';
+  }
 }

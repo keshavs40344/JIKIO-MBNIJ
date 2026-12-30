@@ -96,3 +96,56 @@ test('Discovery combines occasion, fabric and colour with stock and prices witho
   assert.equal(ctx.homeMatches([a,b,c],{...options,occasion:'Party'},false,'edit').length,0);
   assert.equal(a.variants.length,2);
 });
+
+function overviewFixture() {
+  const {ctx,nodes,state}=setup();
+  ctx.AbortSignal=AbortSignal;
+  vm.runInContext(readFileSync('src/server/views/seller.js','utf8'),ctx);
+  for(const key of ['orders','inventory','settlements','status']) nodes['hq-'+key]={};
+  state.sellerToken='synthetic';
+  state.sellerRole='APPROVED_SELLER';
+  return {ctx,nodes,state};
+}
+test('Seller HQ separates paid work by channel and preserves partial results',async()=>{
+  const {ctx,nodes}=overviewFixture();
+  const calls=[];
+  ctx.fetch=async(url,options)=>{
+    calls.push([url,options.headers.Authorization,options.cache]);
+    const data=url.endsWith('/orders') ? [
+      {status:'PLACED',paymentStatus:'PAID',storeSellerId:'one'},
+      {status:'PROCESSING',paymentStatus:'PAID'},
+      {status:'DELIVERED',paymentStatus:'PAID'},
+      {status:'PLACED',paymentStatus:'PENDING'}
+    ] : [item('one',1,3),item('two',1,4),item('three',1,0)];
+    return {ok:!url.endsWith('/settlements'),json:async()=>({success:true,data})};
+  };
+  await ctx.loadSellerOverview();
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(([url,auth,cache])=>url.startsWith('/api/v1/seller/')&&auth==='Bearer synthetic'&&cache==='no-store'));
+  assert.equal(nodes['hq-orders'].textContent,'1 storefront · 1 marketplace');
+  assert.equal(nodes['hq-inventory'].textContent,'1 low · 1 sold out');
+  assert.equal(nodes['hq-settlements'].textContent,'Unavailable');
+  assert.match(nodes['hq-status'].textContent,/retry/);
+});
+test('Seller HQ denies applicants and ignores stale session responses',async()=>{
+  const {ctx,nodes,state}=overviewFixture();
+  let calls=0,release;
+  const pending=new Promise(resolve=>{release=resolve});
+  ctx.fetch=async url=>{
+    calls++;
+    await pending;
+    return {ok:true,json:async()=>({success:true,data:url.endsWith('settlements')?{currency:'INR',currentBalance:1200}:[]})};
+  };
+  state.sellerRole='SELLER_APPLICANT';
+  await ctx.loadSellerOverview();
+  assert.equal(calls,0);
+  state.sellerRole='APPROVED_SELLER';
+  const old=ctx.loadSellerOverview();
+  state.sellerToken='another-session';
+  release();
+  await old;
+  assert.equal(nodes['hq-settlements'].textContent,'—');
+  await ctx.loadSellerOverview();
+  assert.equal(nodes['hq-settlements'].textContent,'₹1,200');
+  assert.match(nodes['hq-status'].textContent,/Updated/);
+});

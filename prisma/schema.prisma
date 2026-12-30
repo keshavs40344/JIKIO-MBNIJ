@@ -169,6 +169,7 @@ enum NotificationStatus {
 // ==============================================================================
 
 model User {
+  staffInvitations SellerStaff[]
   id                        String    @id @default(uuid())
   email                     String    @unique
   phone                     String?   @unique
@@ -270,6 +271,7 @@ model MfaRecoveryMetadata {
 // ==============================================================================
 
 model SellerProfile {
+  staff SellerStaff[]
   id                 String             @id @default(uuid())
   userId             String             @unique
   user               User               @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -1012,4 +1014,15 @@ model SystemConfiguration {
   valueJson       Json
   updatedByUserId String?
   updatedAt       DateTime @updatedAt
+}
+
+model SellerStaff {
+  id String @id
+  sellerId String
+  memberId String
+  accepted Boolean @default(false)
+  seller SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  member User @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  @@unique([sellerId, memberId])
+  @@index([memberId])
 }

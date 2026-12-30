@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { verifyPreview } from './verify-ikio-preview.mjs';
 import puppeteer from 'puppeteer';
@@ -27,6 +27,7 @@ let browser;
 try {
   browser = await puppeteer.launch({ executablePath, headless: true, pipe: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   await verifyPreview(browser);
+  await verifySellerWorkspace(browser);
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on('pageerror', error => consoleErrors.push(error.message));
@@ -183,4 +184,51 @@ try {
 } finally {
   await browser?.close();
   server.close();
+}
+
+// Isolated template smoke test. No credentials, network or actual identity files.
+async function verifySellerWorkspace(browser) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.setContent(readFileSync('src/server/views/view-seller.html', 'utf8'));
+    await page.evaluate(() => {
+      window.state = { sellerRole: 'APPROVED_SELLER', sellerToken: 'fixture' };
+      window.formatPrice = value => '₹' + value;
+      const docs = [];
+      window.fetch = async (url, options) => {
+        if (options.headers.Authorization !== 'Bearer fixture') throw Error('Missing seller session');
+        if (url.endsWith('/documents/upload')) {
+          const file = JSON.parse(options.body);
+          if (file.fileName !== 'sample.pdf' || !file.base64Content) throw Error('Missing file');
+          docs.push({documentType:file.documentType, originalFileName:file.fileName,
+            verificationStatus:'PENDING', documentId:'sample'});
+          return Response.json({success:true});
+        }
+        const payload = { orders:[{status:'PLACED',paymentStatus:'PAID'}],
+          products:[{variants:[{availableStock:2}]}], settlements:{currency:'INR', currentBalance:430},
+          documents:docs };
+        return Response.json({success:true,data:payload[url.split('/').pop()]});
+      };
+    });
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    await page.click('[data-seller-tab="overview"]');
+    await page.waitForFunction(() => document.querySelector('#hq-status').textContent.startsWith('Updated'));
+    assert.equal(await page.$eval('#hq-orders', e=>e.textContent),'0 storefront · 1 marketplace');
+    assert.equal(await page.$eval('#hq-inventory', e=>e.textContent),'1 low · 0 sold out');
+    assert.equal(await page.$eval('#hq-settlements', e=>e.textContent),'₹430');
+    await page.click('[data-seller-tab="documents"]');
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['%PDF-1.4 fixture'], 'sample.pdf', {type:'application/pdf'}));
+      document.querySelector('#seller-document-file').files = transfer.files;
+      document.querySelector('#seller-document-type').selectedIndex =
+        Array.from(document.querySelector('#seller-document-type').options).findIndex(o=>o.value && !o.disabled);
+    });
+    await page.click('#seller-tab-documents button[type=submit]');
+    await page.waitForFunction(() => document.querySelector('#seller-documents-list').textContent.includes('sample.pdf'));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 }

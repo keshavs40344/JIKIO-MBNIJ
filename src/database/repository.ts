@@ -1,3 +1,5 @@
+import type { StaffInvite } from "./repository.interface.js";
+import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
 import { buildDefaultCategoriesList } from "./marketplace-helpers.js";
@@ -68,6 +70,7 @@ const fulfillmentTransitions: Partial<Record<FulfilmentStatus, FulfilmentStatus[
 
 export class FoundationRepository implements ISessionRepository, IAuditRepository {
   private users: Map<string, UserRecord> = new Map();
+  private customerProfiles = new Map<string, {displayName:string|null;preferences:CustomerProfileDetails["preferences"]}>();
   private sessions: Map<string, SessionRecord> = new Map();
   private sellerProfiles: Map<string, SellerProfileRecord> = new Map();
   private sellerDocuments: Map<string, SellerDocumentRecord> = new Map();
@@ -544,6 +547,25 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
     }
     return null;
+  }
+
+  public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
+    const user=this.users.get(userId);
+    if(!user)throw new Error("User not found.");
+    const profile=this.customerProfiles.get(userId);
+    return {phone:user.phone??null,displayName:profile?.displayName??null,preferences:safePreferences(profile?.preferences)};
+  }
+  public async updateCustomerProfile(userId:string,updates:CustomerProfilePatch):Promise<CustomerProfileDetails>{
+    const user=this.users.get(userId);
+    if(!user)throw new Error("User not found.");
+    if(updates.phone && [...this.users.values()].some(other=>other.id!==userId&&other.phone===updates.phone))
+      throw Object.assign(new Error("That phone is already in use."),{code:"P2002"});
+    const old=this.customerProfiles.get(userId);
+    const profile={displayName:updates.displayName!==undefined?updates.displayName:old?.displayName??null,preferences:{...safePreferences(old?.preferences),...updates.preferences}};
+    this.customerProfiles.set(userId,profile);
+    if(updates.phone!==undefined)user.phone=updates.phone;
+    user.updatedAt=new Date();
+    return this.getCustomerProfileDetails(userId);
   }
 
   public async updateUserRole(userId: string, role: UserRole): Promise<void> {
@@ -1731,14 +1753,15 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }));
   }
 
-  public async listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]> {
+  public async listCustomerOrders(customerId:string,paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]> {
     const list: CustomerOrderRecord[] = [];
     for (const o of this.orders.values()) {
       if (o.customerId === customerId) {
         list.push({ ...o });
       }
     }
-    return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    list.sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime() || (a.id<b.id?-1:a.id>b.id?1:0));
+    return paging?list.slice(paging.offset,paging.offset+paging.limit):list;
   }
 
   public async findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null> {
@@ -1890,5 +1913,29 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         return true;
       })
       .slice(0, filter.limit || 50);
+  }
+
+  private staff = new Map<string, StaffInvite>();
+  async inviteStaff(row: StaffInvite) {
+    for (const entry of this.staff.values()) {
+      if (entry.sellerId === row.sellerId && entry.memberId === row.memberId) return false;
+    }
+    this.staff.set(row.id, {...row, accepted:false});
+    return true;
+  }
+  async staffFor(filter: {sellerId:string} | {memberId:string}) {
+    return [...this.staff.values()].filter(row => 'sellerId' in filter ?
+      row.sellerId === filter.sellerId : row.memberId === filter.memberId).map(row => ({...row}));
+  }
+  async acceptStaff(id:string, memberId:string) {
+    const row = this.staff.get(id);
+    if (!row || row.memberId !== memberId || row.accepted) return false;
+    row.accepted = true;
+    return true;
+  }
+  async removeStaff(id:string, filter:{sellerId:string} | {memberId:string}) {
+    const row = this.staff.get(id);
+    if (!row || ('sellerId' in filter ? row.sellerId !== filter.sellerId : row.memberId !== filter.memberId)) return false;
+    return this.staff.delete(id);
   }
 }

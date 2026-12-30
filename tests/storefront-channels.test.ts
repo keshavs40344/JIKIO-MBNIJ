@@ -80,6 +80,86 @@ describe("JIKIO sales channels", () => {
     expect((await repo.findVariantById(items[0].variantId))?.availableStock).toBe(initial - 1);
   });
 
+  it("keeps private settlements off buyer responses and routes a valid cart only to its seller", async () => {
+    const { app, own, banaras, jaipur, createToken } = await setup();
+    const buyer = "Bearer " + await createToken("scoped-buyer", UserRole.CUSTOMER);
+    const seller = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);
+    const other = "Bearer " + await createToken(jaipur.userId, UserRole.APPROVED_SELLER);
+    const result = await app.post("/api/v1/checkout/create-order").set("Authorization", buyer)
+      .send({ items: [{ variantId: own.variants[0].id, quantity: 1, price: 0 }],
+        shippingAddress: address, paymentMethod: "DEMO", storefront: "banaras-heritage" }).expect(201);
+    const [part] = result.body.data.subOrders;
+    expect(part.subtotal).toBeGreaterThan(0);
+    for (const key of ["commissionAmount", "commissionRate", "netSellerAmount"]) {
+      expect(part).not.toHaveProperty(key);
+    }
+    for (const route of ["orders", "settlements"]) {
+      await app.get("/api/v1/seller/" + route).set("Authorization", buyer).expect(403);
+    }
+    const orders = (auth: string) => app.get("/api/v1/seller/orders").set("Authorization", auth).expect(200);
+    expect((await orders(seller)).body.data).toContainEqual(expect.objectContaining({ id: part.id }));
+    expect((await orders(other)).body.data).not.toContainEqual(expect.objectContaining({ id: part.id }));
+  });
+
+  it("restricts staff counts to the invited account and supports revocation",async()=>{
+    const {app,banaras,jaipur,createToken}=await setup();
+    const owner="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+    const other="Bearer "+await createToken(jaipur.userId,UserRole.APPROVED_SELLER);
+    const member="Bearer "+await createToken("staff-a",UserRole.CUSTOMER);
+    const stranger="Bearer "+await createToken("staff-b",UserRole.CUSTOMER);
+    const team="/api/v1/seller/staff";
+    const invite=()=>app.post(team).set("Authorization",owner).send({memberId:"staff-a"});
+    await app.post(team).set("Authorization",member).send({memberId:"staff-b"}).expect(403);
+    await app.post(team).set("Authorization",owner).send({memberId:"staff-a",role:"SUPER_ADMIN"}).expect(400);
+    const id=(await invite().expect(201)).body.data.id;
+    await invite().expect(409);
+    const url="/api/v1/customer/staff/"+id;
+    const counts=(auth:string)=>app.get(url+"/summary").set("Authorization",auth);
+    await counts(member).expect(404);
+    await app.post(url+"/accept").set("Authorization",stranger).expect(404);
+    await app.post(url+"/accept").set("Authorization",member).expect(200);
+    await app.delete(team+"/"+id).set("Authorization",other).expect(404);
+    await counts(stranger).expect(404);
+    const result=await counts(member).expect(200);
+    expect(Object.keys(result.body.data).sort()).toEqual(["lowStock","openOrders","soldOut"]);
+    await app.get("/api/v1/seller/orders").set("Authorization",member).expect(403);
+    await app.delete(team+"/"+id).set("Authorization",owner).expect(200);
+    await counts(member).expect(404);
+    const again=(await invite().expect(201)).body.data.id;
+    expect(again).not.toBe(id);
+    await app.delete("/api/v1/customer/staff/"+again).set("Authorization",member).expect(200);
+    expect((await app.get(team).set("Authorization",owner)).body.data).toEqual([]);
+  });
+
+  it("rejects malformed or oversized carts before repository or checkout work", async () => {
+    const { repo, app, own, createToken } = await setup();
+    const token = await createToken("cart-contract-buyer", UserRole.CUSTOMER);
+    const id = own.variants[0].id;
+    const initial = own.variants[0].availableStock;
+    const reprice = vi.spyOn(repo, "repriceCart");
+    const create = vi.spyOn(repo, "createCustomerOrder");
+    const malformed = [null, {}, [null], [{ variantId: "", quantity: 1 }],
+      [{ variantId: " ", quantity: 1 }], [{ variantId: "x".repeat(129), quantity: 1 }],
+      [{ variantId: id, quantity: "1" }], [{ variantId: id, quantity: 0 }],
+      [{ variantId: id, quantity: -1 }], [{ variantId: id, quantity: 1.5 }],
+      [{ variantId: id, quantity: Number.MAX_SAFE_INTEGER + 1 }],
+      Array.from({ length: 101 }, () => ({ variantId: id, quantity: 1 }))];
+    for (const items of malformed) {
+      await app.post("/api/v1/cart/reprice").send({ items }).expect(400)
+        .expect(res => expect(res.body.error.code).toBe("INVALID_CART_ITEMS"));
+      await app.post("/api/v1/checkout/create-order").set("Authorization", "Bearer " + token)
+        .send({ items, shippingAddress: address, paymentMethod: "DEMO" }).expect(400)
+        .expect(res => expect(res.body.error.code).toBe("INVALID_CART_ITEMS"));
+    }
+    expect(reprice).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect((await repo.findVariantById(id))?.availableStock).toBe(initial);
+    await app.post("/api/v1/cart/reprice").send({ items: [] }).expect(200)
+      .expect(res => expect(res.body.data.isValidForCheckout).toBe(false));
+    await app.post("/api/v1/cart/reprice").send({ items: [{ variantId: id, quantity: 1, price: 0 }] }).expect(200);
+    expect(reprice).toHaveBeenLastCalledWith([{ variantId: id, quantity: 1 }], undefined);
+  });
+
   it("persists seller requests without attaching unverified domains and rejects edits to another seller's listing", async () => {
     const { repo, app, own, other, banaras, createToken } = await setup();
     const token = await createToken(banaras.userId, UserRole.APPROVED_SELLER);
