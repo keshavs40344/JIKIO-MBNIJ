@@ -47,6 +47,8 @@ import { createDurableAdaptersFromClient } from "../database/durable-contracts.j
 import { buildDemoMarketplaceDataset, summarizeDemoDataset } from "../demo/demo-marketplace-seed.js";
 import { buildHomepageExperience } from "../storefront/marketplace-experience.js";
 import { ContentWorkflowStore } from "../admin/operations-hub.js";
+import { computeMarketingMetrics, evaluateCouponDiscountPaise } from "../marketing/marketing-agency.js";
+import { AutomationEngine, buildDefaultAutomationWorkflows } from "../automation/workflow-engine.js";
 
 declare global {
   namespace Express {
@@ -225,6 +227,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const checkoutInFlight = new Map<string, { fingerprint: string; promise: Promise<{ order: ReturnType<typeof customerOrder>; payment: any }> }>();
   const supportCases = new SupportCaseStore();
   const cmsWorkflow = new ContentWorkflowStore();
+  const automationEngine = new AutomationEngine();
+  const wfEnv = resolveMarketplaceMode(process.env).mode === "live" ? "LIVE" : "DEMO";
+  for (const wf of buildDefaultAutomationWorkflows(wfEnv)) {
+    automationEngine.register(wf);
+  }
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
   const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
   // Authentication Middleware
@@ -2420,6 +2427,74 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         items: items.slice(start, start + limit),
       },
     });
+  });
+
+  // --------------------------------------------------------------------------
+  // PHASE 11: INTEGRATED MARKETING AGENCY & BUSINESS AUTOMATION APIS
+  // --------------------------------------------------------------------------
+  app.get("/api/v1/admin/marketing/analytics", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      // Honest baseline: zero fabricated traffic, conversions, spend, or ROAS.
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: computeMarketingMetrics({}),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/v1/marketing/coupons/evaluate", (req: Request, res: Response) => {
+    const parsed = z.object({
+      code: z.string().trim().min(1).max(40),
+      orderSubtotalPaise: z.number().int().min(0),
+      sellerId: z.string().trim().max(120).optional().nullable(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { message: "Provide a valid coupon code and integer orderSubtotalPaise." } });
+      return;
+    }
+    const isDemo = resolveMarketplaceMode(process.env).mode !== "live";
+    if (!isDemo) {
+      res.status(503).json({ success: false, error: { message: "Live coupon catalog is not yet configured." } });
+      return;
+    }
+    if (parsed.data.code.toUpperCase() !== "MITHILA10") {
+      res.status(404).json({ success: false, error: { message: "Coupon code not found." } });
+      return;
+    }
+    const result = evaluateCouponDiscountPaise(
+      {
+        code: "MITHILA10",
+        kind: "PERCENT",
+        value: 10,
+        minOrderPaise: 200000,
+        maxDiscountPaise: 150000,
+        usageLimit: 100,
+        usedCount: 0,
+        expiresAt: new Date("2027-12-31T23:59:59Z"),
+      },
+      parsed.data.orderSubtotalPaise,
+      { sellerId: parsed.data.sellerId }
+    );
+    res.status(result.valid ? 200 : 400).json({ success: result.valid, isSyntheticDemo: true, data: result });
+  });
+
+  app.get("/api/v1/admin/automation/workflows", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: {
+          environment: wfEnv,
+          workflows: automationEngine.listWorkflows(),
+          executionLogs: automationEngine.listLogs(),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get("/api/v1/admin/operations/cms-revisions", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
