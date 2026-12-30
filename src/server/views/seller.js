@@ -139,17 +139,28 @@ async function fulfillOrder(event) {
   }
 }
 
+let sellerListingRevision = 0;
+let sellerListingPending = false;
 async function loadSellerListings() {
-  if (!state.sellerToken) return;
+  const token = state.sellerToken;
+  if (!token) return;
+  const revision = ++sellerListingRevision;
+  const current = () => revision === sellerListingRevision && token === state.sellerToken;
+  sellerListingPending = true;
   try {
-    const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${state.sellerToken}` } });
+    const res = await fetch('/api/v1/seller/products', { headers: { Authorization: `Bearer ${token}` } });
     const json = await res.json();
+    if (!current()) return;
     if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not load seller listings.');
     renderSellerCatalog(json.data);
     renderSellerInventory(json.data);
   } catch (error) {
+    if (!current()) return;
+    document.getElementById('seller-inventory-table-body-filters')?.remove();
     document.getElementById('seller-catalog-table-body').innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
     document.getElementById('seller-inventory-table-body').innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
+  } finally {
+    if (revision === sellerListingRevision) sellerListingPending = false;
   }
 }
 
@@ -208,19 +219,29 @@ async function loadSellerStoreAddress() {
 }
 
 async function updateListingChannel(select) {
+  const token = state.sellerToken;
+  if (!token || select.disabled) return;
+  const revision = sellerListingRevision;
+  const overlappingRead = sellerListingPending;
   const previous = select.dataset.saved;
   select.disabled = true;
   try {
     const response = await fetch('/api/v1/seller/products/' + encodeURIComponent(select.dataset.listingChannel) + '/channel', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: JSON.stringify({ marketplaceListed: select.value !== 'store', storeListed: select.value !== 'marketplace' }),
     });
+    if (token !== state.sellerToken) return;
     if (!response.ok) throw new Error('Channel could not be saved');
     select.dataset.saved = select.value;
     showToast('Listing channel saved.');
     state.products = [];
-  } catch { select.value = previous; showToast('Channel could not be saved. Try again.'); }
+    // A tab switch may have read the old channel while the save was pending.
+    if (overlappingRead || revision !== sellerListingRevision) await loadSellerListings();
+  } catch {
+    select.value = previous;
+    if (token === state.sellerToken) showToast('Channel could not be saved. Try again.');
+  }
   finally { select.disabled = false; }
 }
 document.addEventListener('change', event => {
