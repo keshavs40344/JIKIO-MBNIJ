@@ -1,6 +1,6 @@
 function switchSellerSubRoute(sub) {
   if (sub === "dispatch") sub = "orders";
-  if (!["orders","catalogue","inventory","settlements","onboarding","documents"].includes(sub)) sub = "orders";
+  if (!["overview","orders","catalogue","inventory","settlements","onboarding","documents"].includes(sub)) sub = "orders";
   if (state.sellerRole !== "APPROVED_SELLER" && sub !== "documents") sub = "onboarding";
   document.querySelectorAll('.seller-sub-tab').forEach((el) => (el.style.display = 'none'));
   const target = document.getElementById(`seller-tab-${sub}`);
@@ -11,6 +11,7 @@ function switchSellerSubRoute(sub) {
   if (activeBtn) activeBtn.classList.add('active');
   document.querySelectorAll('#view-seller .tab-btn').forEach(b => b.setAttribute('aria-pressed', String(b === activeBtn)));
 
+  resetSellerOverview();
   initSellerWorkspace(sub);
 }
 
@@ -29,6 +30,7 @@ function initSellerWorkspace(sub = 'orders') {
     return;
   }
   document.getElementById('seller-application-status').textContent = 'Approved seller';
+  if (sub === 'overview') return loadSellerOverview();
   if (sub === 'orders') loadSellerOrders();
   if (sub === 'catalogue' || sub === 'inventory') loadSellerListings();
   if (sub === 'catalogue') loadSellerStoreAddress();
@@ -661,4 +663,62 @@ async function submitSellerDocument(event) {
     if(!response.ok||!result.success)throw new Error(result.error?.message||'Upload failed.');
     form.reset();status.textContent='Document submitted for verification.';await loadSellerDocuments();
   }catch(error){status.textContent=error.message||'Upload failed.'}finally{button.disabled=false}
+}
+
+let sellerOverviewVersion = 0;
+function resetSellerOverview() {
+  ++sellerOverviewVersion;
+  for (const name of ['orders', 'inventory', 'settlements', 'status']) {
+    const node = document.getElementById('hq-' + name);
+    if (node) node.textContent = name === 'status' ? '' : '—';
+  }
+}
+
+async function loadSellerOverview() {
+  resetSellerOverview();
+  const version = sellerOverviewVersion;
+  const token = state.sellerToken;
+  const status = document.getElementById('hq-status');
+  if (!status || !token || state.sellerRole !== 'APPROVED_SELLER') return;
+  const current = () => version === sellerOverviewVersion && token === state.sellerToken &&
+    state.sellerRole === 'APPROVED_SELLER' && status === document.getElementById('hq-status');
+  status.textContent = 'Updating overview…';
+  const cards = [
+    ['orders', 'orders', rows => {
+      const open = rows.filter(row => row.paymentStatus === 'PAID' &&
+        ['PLACED', 'PROCESSING', 'DISPATCHED', 'IN_TRANSIT'].includes(row.status));
+      const direct = open.filter(row => row.storeSellerId).length;
+      return direct + ' storefront · ' + (open.length - direct) + ' marketplace';
+    }],
+    ['inventory', 'products', rows => {
+      const stock = rows.flatMap(row => row.variants.map(v => v.availableStock));
+      if (!stock.every(Number.isFinite)) throw new Error('Invalid stock');
+      return stock.filter(q => q > 0 && q <= 3).length + ' low · ' +
+        stock.filter(q => q <= 0).length + ' sold out';
+    }],
+    ['settlements', 'settlements', ledger => {
+      if (!Number.isFinite(ledger.currentBalance) || ledger.currency !== 'INR') throw new Error('Invalid balance');
+      return formatPrice(ledger.currentBalance);
+    }],
+  ];
+  let failed = 0;
+  await Promise.all(cards.map(async ([id, path, summarize]) => {
+    const node = document.getElementById('hq-' + id);
+    if (!node) return;
+    try {
+      const response = await fetch('/api/v1/seller/' + path, {
+        headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error('Unavailable');
+      const result = await response.json();
+      if (!result.success) throw new Error('Unavailable');
+      if (current()) node.textContent = summarize(result.data);
+    } catch {
+      ++failed;
+      if (current()) node.textContent = 'Unavailable';
+    }
+  }));
+  if (current()) status.textContent = failed ? 'Some figures are unavailable. Refresh to retry.' :
+    'Updated at ' + new Date().toLocaleTimeString('en-IN');
 }

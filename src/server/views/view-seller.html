@@ -7,6 +7,7 @@
           <h1 class="page-main-title">Seller workspace</h1>
         </div>
         <div class="portal-nav-tabs">
+          <button class="tab-btn" data-seller-tab="overview" aria-pressed="false" onclick="switchSellerSubRoute('overview')">Overview</button>
           <button class="tab-btn active" data-seller-tab="orders" aria-pressed="true" onclick="switchSellerSubRoute('orders')">Orders</button>
           <button class="tab-btn" data-seller-tab="catalogue" aria-pressed="false" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
           <button class="tab-btn" data-seller-tab="inventory" aria-pressed="false" onclick="switchSellerSubRoute('inventory')">Inventory</button>
@@ -14,6 +15,31 @@
           <button class="tab-btn" data-seller-tab="documents" aria-pressed="false" onclick="switchSellerSubRoute('documents')">Documents</button>
         </div>
       </div>
+
+      <section id="seller-tab-overview" class="seller-sub-tab" style="display:none" aria-labelledby="hq-heading">
+        <div class="section-header">
+          <h2 id="hq-heading">Seller overview</h2>
+          <button class="btn btn-outline-gold btn-sm" type="button" onclick="loadSellerOverview()">Refresh overview</button>
+        </div>
+        <p id="hq-status" role="status" aria-live="polite"></p>
+        <div style="display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))">
+          <article class="account-card" style="min-width:0;overflow-wrap:anywhere">
+            <h3>Orders</h3><p>Paid orders awaiting action</p>
+            <p id="hq-orders" style="font-size:1.3rem;font-weight:600">—</p>
+            <button type="button" class="btn btn-gold btn-sm" onclick="switchSellerSubRoute('orders')">View orders</button>
+          </article>
+          <article class="account-card" style="min-width:0;overflow-wrap:anywhere">
+            <h3>Inventory</h3><p>Low stock and sold-out sizes</p>
+            <p id="hq-inventory" style="font-size:1.3rem;font-weight:600">—</p>
+            <button type="button" class="btn btn-gold btn-sm" onclick="switchSellerSubRoute('inventory')">View inventory</button>
+          </article>
+          <article class="account-card" style="min-width:0;overflow-wrap:anywhere">
+            <h3>Settlements</h3><p>Current ledger balance</p>
+            <p id="hq-settlements" style="font-size:1.3rem;font-weight:600">—</p>
+            <button type="button" class="btn btn-gold btn-sm" onclick="switchSellerSubRoute('settlements')">View settlements</button>
+          </article>
+        </div>
+      </section>
 
       <section id="seller-tab-onboarding" class="seller-sub-tab" style="display: none">
         <h2>Seller application</h2>
