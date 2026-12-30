@@ -160,6 +160,28 @@ describe("JIKIO sales channels", () => {
     expect(reprice).toHaveBeenLastCalledWith([{ variantId: id, quantity: 1 }], undefined);
   });
 
+  it("keeps a marketplace-only listing off the shop during partial channel edits", async () => {
+    const { repo, app, own, banaras, createToken } = await setup();
+    const auth = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);
+    const patch = (body: object) => app.patch("/api/v1/seller/products/" + own.product.id + "/channel")
+      .set("Authorization", auth).send(body);
+    const href = "/api/v1/products/" + own.product.slug;
+    const marketOnly = { marketplaceListed: true, storeListed: false };
+    await patch(marketOnly).expect(200);
+    await patch({ marketplaceListed: true }).expect(200).expect(res => {
+      expect(res.body.data).toEqual(marketOnly);
+    });
+    await patch({ marketplaceListed: false }).expect(400);
+    await patch({ marketplaceListed: true, storeListed: null }).expect(400);
+    await patch({ marketplaceListed: false, storeListed: false }).expect(400);
+    expect(await repo.findProductById(own.product.id)).toMatchObject(marketOnly);
+    await app.get(href).expect(200);
+    await app.get(href).set("Host", "weaves.example").expect(404);
+    await patch({ marketplaceListed: false, storeListed: true }).expect(200);
+    await app.get(href).expect(404);
+    await app.get(href).set("Host", "weaves.example").expect(200);
+  });
+
   it("persists seller requests without attaching unverified domains and rejects edits to another seller's listing", async () => {
     const { repo, app, own, other, banaras, createToken } = await setup();
     const token = await createToken(banaras.userId, UserRole.APPROVED_SELLER);
