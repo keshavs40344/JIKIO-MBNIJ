@@ -176,3 +176,61 @@ test('Seller orders classify sales origin independently of payment and fulfillme
   assert.match(body.innerHTML,/data-channel="marketplace" data-priority="payment"/);
   assert.equal((body.innerHTML.match(/Start processing/g)||[]).length,1);
 });
+
+function listingFixture() {
+  const fixture=overviewFixture();
+  const {ctx,nodes}=fixture;
+  ctx.mountWorklist=()=>{};
+  ctx.showToast=()=>{};
+  fixture.catalog=nodes['seller-catalog-table-body']={};
+  fixture.inventory=nodes['seller-inventory-table-body']={};
+  fixture.response=(storeOnly=false)=>{
+    const listing=item('s',100,2);
+    listing.product.marketplaceListed=!storeOnly;
+    return {ok:true,json:async()=>({success:true,data:[listing]})};
+  };
+  return fixture;
+}
+
+test('Switching to inventory during a channel save cannot restore stale shared stock',async()=>{
+  const {ctx,inventory,catalog,response}=listingFixture();
+  let finishSave,finishOldRead,reads=0;
+  ctx.fetch=async(url,options)=>{
+    if(options.method==='PATCH') return new Promise(resolve=>{finishSave=resolve});
+    if(++reads===1) return new Promise(resolve=>{finishOldRead=resolve});
+    return response(true);
+  };
+  const select={dataset:{saved:'both',listingChannel:'s'},value:'store'};
+  const save=ctx.updateListingChannel(select);
+  const stale=ctx.loadSellerListings();
+  finishSave({ok:true});
+  await save;
+  finishOldRead(response());
+  await stale;
+  assert.match(inventory.innerHTML,/data-channel="store"/);
+  assert.match(catalog.innerHTML,/data-saved="store"/);
+  assert.equal(select.disabled,false);
+});
+
+test('Late seller listing successes and errors cannot overwrite a new session',async()=>{
+  for(const fails of [false,true]){
+    const {ctx,state,inventory,catalog,response}=listingFixture();
+    ctx.fetch=async()=>{if(fails) throw new Error('old session');return response()};
+    const request=ctx.loadSellerListings();
+    state.sellerToken='second';
+    await request;
+    assert.equal(inventory.innerHTML,undefined);
+    assert.equal(catalog.innerHTML,undefined);
+  }
+});
+
+test('Rejected channel update restores the selection without reloading stock',async()=>{
+  const {ctx}=listingFixture();
+  let calls=0;
+  ctx.fetch=async()=>{calls++;return {ok:false}};
+  const select={dataset:{saved:'both',listingChannel:'s'},value:'store'};
+  await ctx.updateListingChannel(select);
+  assert.equal(calls,1);
+  assert.equal(select.value,'both');
+  assert.equal(select.disabled,false);
+});
