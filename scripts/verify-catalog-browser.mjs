@@ -29,6 +29,7 @@ try {
   await verifyPreview(browser);
   await verifySellerWorkspace(browser);
   await verifyChannelFilters(browser);
+  await verifyShopExport(browser);
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on('pageerror', error => consoleErrors.push(error.message));
@@ -270,5 +271,54 @@ async function verifyChannelFilters(browser) {
       assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
     }
     console.log('Seller inventory channel filters passed at five widths.');
+  } finally { await page.close(); }
+}
+
+async function verifyShopExport(browser) {
+  const page = await browser.newPage();
+  try {
+    page.setDefaultTimeout(8000);
+    await page.setContent(`<!doctype html><div class="seller-store-address"></div>
+      <script>${readFileSync('public/app.js','utf8')}
+      document.removeEventListener('DOMContentLoaded', initApp);
+      </script>`);
+    for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
+    await page.addScriptTag({path:'src/server/views/seller.js'});
+    await page.evaluate(() => {
+      window.fetch = async (url, init) => {
+        if (url !== '/api/v1/sellers/loom' || init.credentials !== 'omit') throw Error('Unexpected request');
+        return {ok:true,json:async()=>({data:{
+          seller:{storeSlug:'loom',storeName:'ICM',id:'one'},
+          products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}}]
+        }})};
+      };
+      mountSellerPageBuilder(document.querySelector('.seller-store-address'), 'loom');
+    });
+    await page.click('summary');
+    await page.waitForSelector('[name="headline"]');
+    await page.type('[name="intro"]','Mithila silk');
+    await page.select('[name="theme"]','forest');
+    await page.select('[name="feature"]','silk');
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewport({width,height:880});
+      assert.ok(await page.$eval('details', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1),
+        'Shop builder overflow at ' + width);
+    }
+    const output = await page.evaluate(async () => {
+      const shadow = document.querySelector('details [inert]').shadowRoot;
+      let blob;
+      URL.createObjectURL = file => { blob=file; return 'blob:test'; };
+      let name;
+      HTMLAnchorElement.prototype.click = function () { name=this.download; };
+      document.querySelector('details form').requestSubmit();
+      return {name, intro:shadow.querySelector('p').textContent, html:await blob.text()};
+    });
+    assert.equal(output.name,'shop.html');
+    assert.equal(output.intro,'Mithila silk');
+    assert.match(output.html,/Mithila silk/);
+    assert.match(output.html,/#163f38/);
+    assert.match(output.html,/silk\?store=loom/);
+    assert.doesNotMatch(output.html,/<script/i);
+    console.log('Shop builder preview and export passed at five widths.');
   } finally { await page.close(); }
 }
