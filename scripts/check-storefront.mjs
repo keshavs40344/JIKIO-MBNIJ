@@ -176,3 +176,26 @@ test('Seller orders classify sales origin independently of payment and fulfillme
   assert.match(body.innerHTML,/data-channel="marketplace" data-priority="payment"/);
   assert.equal((body.innerHTML.match(/Start processing/g)||[]).length,1);
 });
+
+test('Shop export limits public listings, escapes text and preserves channel links',()=>{
+  const {ctx}=overviewFixture();
+  const seller={id:'one',storeName:'A & B',storeSlug:'loom'};
+  const products=Array.from({length:14},(_,i)=>item('sku'+i,500));
+  products[0].product.storeListed=false;
+  products[1].product.images=['https://example.org/tracker.jpg'];
+  products[13].product.images=['/assets/weave.webp'];
+  products.unshift(item('foreign',100,2,'other'));
+  const draft={title:'</title><script>alert(1)</script>',intro:'Cotton & silk',theme:'forest',feature:'sku13'};
+  const html=ctx.sellerPageMarkup({seller,products},draft);
+  assert.match(html,/Cotton &amp; silk/);
+  assert.match(html,/A &amp; B/);
+  assert.match(html,/https:\/\/example.test\/assets\/weave.webp/);
+  assert.match(html,/#163f38/);
+  assert.doesNotMatch(html,/<script|sku0\?|foreign|tracker|synthetic|Bearer/);
+  assert.equal((html.match(/\?store=loom/g)||[]).length,12);
+  assert.ok(html.indexOf('sku13?')<html.indexOf('sku1?'));
+  const empty=ctx.sellerPageMarkup({seller,products:[]},{...draft,title:'',theme:'invalid'});
+  assert.match(empty,/<h1>A &amp; B<\/h1>/);
+  assert.match(empty,/shops\/loom/);
+  assert.doesNotMatch(empty,/\/product\//);
+});
