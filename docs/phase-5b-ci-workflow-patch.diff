@@ -18,11 +18,11 @@ index 778f461..f38eff4 100644
 +          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE jikio_restore_drill;"
 +          RESTORE_URL="postgresql://postgres:disposable-local-fixture@127.0.0.1:5432/jikio_restore_drill"
 +          psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -f "$BACKUP" > /dev/null
-+          ORIG_TABLES=$(psql "$DATABASE_URL" -t -A -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';")
-+          REST_TABLES=$(psql "$RESTORE_URL" -t -A -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';")
++          ORIG_TABLES=$(psql "$DATABASE_URL" -t -A -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='jikio_app';")
++          REST_TABLES=$(psql "$RESTORE_URL" -t -A -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='jikio_app';")
 +          echo "Backup/restore drill: original_tables=$ORIG_TABLES restored_tables=$REST_TABLES"
 +          test "$ORIG_TABLES" -eq "$REST_TABLES"
-+          psql "$RESTORE_URL" -t -A -c "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('CommerceIdempotencyKey','SupportCase','SupportCaseMessage','FinanceJournalEntry') ORDER BY table_name;" | wc -l | grep -q '^4$'
++          psql "$RESTORE_URL" -t -A -c "SELECT table_name FROM information_schema.tables WHERE table_schema='jikio_app' AND table_name IN ('CommerceIdempotencyKey','SupportCase','SupportCaseMessage','FinanceJournalEntry') ORDER BY table_name;" | wc -l | grep -q '^4$'
 +          echo "Verified all 4 durable tables restored cleanly."
 +      - name: Run storefront checks and dependency audit
 +        run: |
