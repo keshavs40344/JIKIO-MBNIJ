@@ -119,6 +119,26 @@ try {
   assert.equal(marketOnly.body.data.products.length, 0);
   await submit(storeSellerId).expect(400);
   await setVisibility("BOTH").expect(200);
+  // An approved store must not be able to sell another store's shared SKU.
+  const secondApplicant = await login("second-seller", true);
+  const secondProfile = await api.post("/api/v1/seller/onboard").set("Authorization", secondApplicant)
+    .send({ storeName: `Second Store ${id}`, registeredAddress: "Second address, New Delhi" }).expect(201);
+  const secondId = secondProfile.body.data.id as string;
+  assert.ok(secondId && secondId !== storeSellerId);
+  await api.post(`/api/v1/admin/sellers/${secondId}/decision`).set("Authorization", admin)
+    .send({ status: "APPROVED", reason: "Isolation fixture" }).expect(200);
+  await api.get(`/api/v1/sellers/${secondId}`).expect(200);
+  await api.get(productPath).query({ store: secondId }).expect(404);
+  const foreignCart = await api.post("/api/v1/cart/reprice")
+    .send({ items: checkout.items, storefront: secondId }).expect(200);
+  assert.equal(foreignCart.body.data.isValidForCheckout, false);
+  const initialOrders = await repo.prisma.customerOrder.count();
+  const inventory = () => repo.prisma.inventory.findUniqueOrThrow({ where: { variantId: variant.id } });
+  const initialInventory = await inventory();
+  await submit(secondId).expect(400);
+  assert.equal(await repo.prisma.customerOrder.count(), initialOrders);
+  assert.deepEqual(await inventory(), initialInventory);
+
   const results = await Promise.all([submit(storeSellerId), submit()]);
   const successful = results.find(result => result.status === 201);
   assert.ok(successful, JSON.stringify(results.map(result => result.body)));
@@ -285,9 +305,11 @@ try {
   const peer = connect().repo;
   try {
     await peer.initialize();
-    const directBuyer = await peer.findUserByEmail(`trend-0-${id}@example.test`);
-    const marketBuyer = await repo.findUserByEmail(`trend-1-${id}@example.test`);
-    assert.ok(directBuyer && marketBuyer);
+    const buyers = await Promise.all(ordersForTrending.map(async (_, index) => {
+      const buyer = await repo.findUserByEmail(`trend-${index}-${id}@example.test`);
+      assert.ok(buyer);
+      return buyer;
+    }));
     const stock = async () => {
       const row = await repo.prisma.inventory.findUniqueOrThrow({ where: { variantId: variant.id } });
       return [row.availableStock, row.reservedStock];
@@ -296,21 +318,27 @@ try {
     const unit = [{ variantId: variant.id, quantity: 1 }];
     assert.deepEqual(await stock(), [1, 0]);
     for (let round = 0; round < 3; round++) {
-      const attempts: PromiseSettledResult<{ id: string }>[] = await Promise.allSettled([
-        peer.createCustomerOrder(directBuyer.id, directBuyer.email, unit, checkout.shippingAddress,
-          OrderPaymentStatus.PENDING, { storefrontSellerId: storeSellerId, paymentMethod: "DEMO" }),
-        repo.createCustomerOrder(marketBuyer.id, marketBuyer.email, unit, checkout.shippingAddress,
-          OrderPaymentStatus.PENDING, { paymentMethod: "DEMO" }),
-      ]);
-      const winner = attempts.find(attempt => attempt.status === "fulfilled");
-      const loser = attempts.find(attempt => attempt.status === "rejected");
-      assert.ok(winner && loser, "Expected exactly one reservation");
-      assert.match(String(loser.reason), /Checkout failed: Only 0 units remaining|Inventory race: .*ran out of stock/i);
+      const entrants = buyers.map((buyer, index) => ({
+        buyer, client: index % 2 ? peer : repo,
+        storefrontSellerId: (index + round) % 2 ? storeSellerId : undefined,
+      }));
+      const attempts = await Promise.allSettled(entrants.map(({ buyer, client, storefrontSellerId }) =>
+        client.createCustomerOrder(buyer.id, buyer.email, unit, checkout.shippingAddress,
+          OrderPaymentStatus.PENDING, { paymentMethod: "DEMO", ...(storefrontSellerId ? { storefrontSellerId } : {}) })
+      ));
+      const winners = attempts.filter(attempt => attempt.status === "fulfilled");
+      assert.equal(winners.length, 1, "Expected exactly one reservation");
+      for (const attempt of attempts) {
+        if (attempt.status === "rejected") {
+          assert.match(String(attempt.reason), /Checkout failed: Only 0 units remaining|Inventory race: .*ran out of stock/i);
+        }
+      }
+      const winner = winners[0]!;
+      const entrant = entrants[attempts.indexOf(winner)]!;
       const orderId = winner.value.id;
       const saved = await peer.prisma.customerOrder.findUniqueOrThrow({ where: { id: orderId } });
-      const direct = attempts[0] === winner;
-      assert.equal(saved.customerId, direct ? directBuyer.id : marketBuyer.id);
-      assert.equal(saved.storeSellerId, direct ? storeSellerId : null);
+      assert.equal(saved.customerId, entrant.buyer.id);
+      assert.equal(saved.storeSellerId, entrant.storefrontSellerId ?? null);
       assert.equal(await repo.prisma.customerOrder.count(), before + round + 1);
       assert.deepEqual(await stock(), [0, 1]);
       const active = () => repo.prisma.stockReservation.count({ where: { variantId: variant.id, status: "ACTIVE" } });
@@ -323,7 +351,7 @@ try {
       assert.equal(await repo.prisma.inventoryMovement.count({ where: { referenceId: orderId, movementType: "RELEASE" } }), 1);
       assert.equal((await peer.findCustomerOrderById(orderId))?.paymentStatus, "FAILED");
     }
-    console.log("Three cross-channel last-unit races and duplicate payment releases passed.");
+    console.log("Three four-buyer cross-channel last-unit races and duplicate payment releases passed.");
   } finally {
     await peer.disconnect();
   }
