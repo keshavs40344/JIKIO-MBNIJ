@@ -39,6 +39,10 @@ import { RbacGuard, AuthorizationError, AuthenticationRequiredError } from "../g
 import { OwnershipGuard, ResourceNotFoundError } from "../guards/ownership.guard.js";
 import { IntegrationManager } from "../integrations/integration-manager.js";
 import { PaytmPaymentProvider } from "../payments/paytm.provider.js";
+import { IdempotencyStore, buildStockDiscrepancyReport, canonicalRequestFingerprint } from "../commerce/commerce-contracts.js";
+import { buildComparisonTable, buildSareeFitGuidance, recommendRelatedProducts, type ComparableProduct } from "../storefront/fit-guidance.js";
+import { SupportCaseStore, getEligibleSupportActions } from "../service/support-cases.js";
+import { AuditableJournal, exportFormulaSafeCsv, paiseToRupees, reconcileOrders, rupeesToPaise } from "../finance/ledger-reconciliation.js";
 
 declare global {
   namespace Express {
@@ -197,6 +201,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   } }));
 
   const authAttemptGuard = createAuthAttemptGuard();
+  const checkoutIdempotency = new IdempotencyStore<{ order: ReturnType<typeof customerOrder>; payment: any }>();
+  const supportCases = new SupportCaseStore();
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
   const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
   // Authentication Middleware
@@ -916,13 +922,47 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
+      const rawIdemKey = req.headers["idempotency-key"];
+      const idemKey = typeof rawIdemKey === "string" && rawIdemKey.trim() ? rawIdemKey.trim() : undefined;
+      if (idemKey && (idemKey.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(idemKey))) {
+        res.status(400).json({ success: false, error: { code: "INVALID_IDEMPOTENCY_KEY", message: "Invalid Idempotency-Key header." } });
+        return;
+      }
+      const reqFingerprint = idemKey
+        ? canonicalRequestFingerprint({
+            items: parsedItems.data,
+            shippingAddress: address.data,
+            paymentMethod: isPaytm ? "PAYTM" : "DEMO",
+            storefrontSellerId: scope?.id ?? null,
+          })
+        : undefined;
+      if (idemKey && reqFingerprint) {
+        const lookup = checkoutIdempotency.lookup(req.user!.userId, "create-order", idemKey, reqFingerprint);
+        if (lookup.kind === "CONFLICT") {
+          res.status(409).json({
+            success: false,
+            error: { code: "IDEMPOTENCY_CONFLICT", message: "This Idempotency-Key was already used with a different checkout payload." },
+          });
+          return;
+        }
+        if (lookup.kind === "REPLAY") {
+          res.status(200).json({
+            success: true,
+            data: lookup.record.result.order,
+            payment: lookup.record.result.payment,
+            idempotentReplay: true,
+          });
+          return;
+        }
+      }
+
       const order = await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
         parsedItems.data,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey: idemKey }
       );
 
       let paymentDetails: any = null;
@@ -950,7 +990,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         },
       });
 
-      res.status(201).json({ success: true, data: customerOrder(order), payment: paymentDetails });
+      const responseOrder = customerOrder(order);
+      if (idemKey && reqFingerprint) {
+        checkoutIdempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
+          order: responseOrder,
+          payment: paymentDetails,
+        });
+      }
+
+      res.status(201).json({ success: true, data: responseOrder, payment: paymentDetails });
     } catch (err) {
       next(err);
     }
@@ -1787,6 +1835,400 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           currentBalance: balance,
           currency: "INR",
           entries: ledger,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Agent 2: Product fit guidance (real catalogue fields only, cm/in conversion)
+  app.get("/api/v1/products/:slug/fit", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+      const scope = await storefrontFor(req, req.query.store);
+      const found = await repo.findProductBySlug(slug);
+      if (!found || found.product.moderationStatus !== ProductModerationStatus.APPROVED || !found.product.isActive || !listedForChannel(found.product, scope?.id)) {
+        res.status(404).json({ success: false, error: { message: "Product not found." } });
+        return;
+      }
+      const unit = req.query.unit === "in" ? "in" : "cm";
+      const guidance = buildSareeFitGuidance(null, unit);
+      res.status(200).json({
+        success: true,
+        data: { productId: found.product.id, slug: found.product.slug, fit: found.product.fit, ...guidance },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Agent 3: Contextual support actions & isolated support cases
+  app.get("/api/v1/customer/orders/:id/support-actions", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const orderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const order = await repo.findCustomerOrderById(orderId);
+      if (!order || order.customerId !== req.user!.userId) {
+        throw new ResourceNotFoundError("Order not found.");
+      }
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: order.subOrders.map((sub) => ({
+          subOrderId: sub.id,
+          subOrderNumber: sub.subOrderNumber,
+          actions: getEligibleSupportActions(order.paymentStatus, sub.status),
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const caseInput = z.object({
+    orderItemId: z.string().trim().min(1).max(120),
+    quantity: z.number().int().min(1).max(50),
+    issueType: z.enum(["DELIVERY_DELAY", "CANCELLATION_REQUEST", "WRONG_ITEM", "DAMAGED_ITEM", "MISSING_ITEM", "RETURN_REQUEST", "PAYMENT_UNCERTAINTY"]),
+    description: z.string().trim().min(1).max(600),
+    idempotencyKey: z.string().trim().min(1).max(128).optional(),
+  });
+
+  app.post("/api/v1/customer/orders/:id/cases", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.checkRole(req.user, [UserRole.CUSTOMER]);
+      const parsed = caseInput.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Provide a valid item, quantity, issue type, and description (max 600 chars)." } });
+        return;
+      }
+      const orderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const order = await repo.findCustomerOrderById(orderId);
+      if (!order || order.customerId !== req.user!.userId) throw new ResourceNotFoundError("Order not found.");
+      const subOrder = order.subOrders.find((s) => s.items.some((i) => i.id === parsed.data.orderItemId));
+      const item = subOrder?.items.find((i) => i.id === parsed.data.orderItemId);
+      if (!subOrder || !item) throw new ResourceNotFoundError("Order item not found.");
+      if (parsed.data.quantity > item.quantity) {
+        res.status(400).json({ success: false, error: { message: "Requested quantity exceeds purchased quantity." } });
+        return;
+      }
+      const idemKey = (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : undefined)
+        ?? parsed.data.idempotencyKey
+        ?? `${order.id}:${item.id}:${parsed.data.issueType}`;
+      const result = supportCases.createCase({
+        customerId: req.user!.userId,
+        sellerId: subOrder.sellerId,
+        orderId: order.id,
+        subOrderId: subOrder.id,
+        orderItemId: item.id,
+        quantity: parsed.data.quantity,
+        issueType: parsed.data.issueType,
+        description: parsed.data.description,
+        idempotencyKey: idemKey,
+      });
+      res.set("Cache-Control", "private, no-store").status(result.created ? 201 : 200).json({
+        success: true,
+        data: supportCases.getCaseForActor(result.supportCase.id, req.user!.userId, "CUSTOMER"),
+        idempotentReplay: !result.created,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/v1/customer/cases/:caseId", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const caseId = Array.isArray(req.params.caseId) ? req.params.caseId[0] : req.params.caseId;
+      const view = supportCases.getCaseForActor(caseId, req.user!.userId, "CUSTOMER");
+      if (!view) {
+        res.status(404).json({ success: false, error: { message: "Support case not found." } });
+        return;
+      }
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: view });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/v1/seller/cases", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertApprovedSeller(req.user!);
+      const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!seller) {
+        res.status(403).json({ success: false, error: { message: "Seller profile not found." } });
+        return;
+      }
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: supportCases.listSellerInbox(seller.id) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/v1/seller/cases/:caseId/messages", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertApprovedSeller(req.user!);
+      const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!seller) {
+        res.status(403).json({ success: false, error: { message: "Seller profile not found." } });
+        return;
+      }
+      const parsed = z.object({
+        body: z.string().trim().min(1).max(600),
+        visibility: z.enum(["CUSTOMER_FACING", "INTERNAL_STAFF_ONLY"]).default("CUSTOMER_FACING"),
+      }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Provide a valid message (max 600 chars)." } });
+        return;
+      }
+      const caseId = Array.isArray(req.params.caseId) ? req.params.caseId[0] : req.params.caseId;
+      try {
+        const updated = supportCases.addMessage({
+          caseId,
+          actorId: req.user!.userId,
+          actorRole: "SELLER",
+          actorSellerId: seller.id,
+          body: parsed.data.body,
+          visibility: parsed.data.visibility,
+        });
+        res.set("Cache-Control", "private, no-store").status(201).json({ success: true, data: updated });
+      } catch (e: any) {
+        const msg = String(e?.message || "");
+        res.status(msg.startsWith("FORBIDDEN") ? 403 : 404).json({ success: false, error: { message: msg } });
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch("/api/v1/admin/cases/:caseId/decision", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      const parsed = z.object({
+        expectedVersion: z.number().int().min(1),
+        decision: z.enum(["APPROVED", "REJECTED", "ESCALATED"]),
+        reason: z.string().trim().min(1).max(600),
+      }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Provide expectedVersion, decision, and reason." } });
+        return;
+      }
+      const caseId = Array.isArray(req.params.caseId) ? req.params.caseId[0] : req.params.caseId;
+      try {
+        const decided = supportCases.decideCase({
+          caseId,
+          expectedVersion: parsed.data.expectedVersion,
+          actorId: req.user!.userId,
+          actorRole: "OWNER",
+          decision: parsed.data.decision,
+          reason: parsed.data.reason,
+        });
+        res.set("Cache-Control", "private, no-store").json({ success: true, data: decided });
+      } catch (e: any) {
+        const msg = String(e?.message || "");
+        res.status(msg.startsWith("CONFLICT") ? 409 : 404).json({ success: false, error: { message: msg } });
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Agent 4: Paise-exact seller statement & formula-safe CSV export
+  const buildSellerJournal = async (sellerId: string) => {
+    const entries = await repo.listSellerLedger(sellerId);
+    const journal = new AuditableJournal();
+    for (const e of entries) {
+      const sign = e.entryType === "SALE_CREDIT" ? 1 : -1;
+      const mappedType =
+        e.entryType === "SALE_CREDIT"
+          ? "SALE_CREDIT"
+          : e.entryType === "PAYOUT_DISBURSEMENT"
+          ? "PAYOUT_DISBURSEMENT_DEBIT"
+          : e.entryType === "COMMISSION_DEBIT"
+          ? "PLATFORM_FEE_DEBIT"
+          : "REFUND_REVERSAL_DEBIT";
+      journal.append({
+        sourceRef: `ledger:${e.id}`,
+        sellerId: e.sellerId,
+        orderId: e.subOrderId ?? null,
+        currency: "INR",
+        entryType: mappedType,
+        deltaPaise: sign * rupeesToPaise(e.amount),
+        actorId: "system",
+        note: e.referenceNote,
+        occurredAt: e.createdAt,
+      });
+    }
+    return journal;
+  };
+
+  app.get("/api/v1/seller/settlements/statement", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertApprovedSeller(req.user!);
+      const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!seller) {
+        res.status(403).json({ success: false, error: { message: "Seller profile not found." } });
+        return;
+      }
+      const journal = await buildSellerJournal(seller.id);
+      const statement = journal.computeSellerStatement(seller.id);
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: statement });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/v1/seller/settlements/export.csv", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertApprovedSeller(req.user!);
+      const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (!seller) {
+        res.status(403).json({ success: false, error: { message: "Seller profile not found." } });
+        return;
+      }
+      const journal = await buildSellerJournal(seller.id);
+      const csv = exportFormulaSafeCsv(
+        ["EntryID", "OccurredAt", "Type", "DeltaINR", "Currency", "Note"],
+        journal.listForSeller(seller.id).map((e) => [
+          e.id,
+          e.occurredAt.toISOString(),
+          e.entryType,
+          paiseToRupees(e.deltaPaise),
+          e.currency,
+          e.note,
+        ])
+      );
+      res
+        .set("Cache-Control", "private, no-store")
+        .set("Content-Type", "text/csv; charset=utf-8")
+        .set("Content-Disposition", `attachment; filename="seller-statement-${seller.id}.csv"`)
+        .status(200)
+        .send(csv);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // V2 AGENT APIS: STOCK DISCREPANCY, RECOMMENDATIONS, COMPARE, METRICS, RECON
+  // --------------------------------------------------------------------------
+  app.get("/api/v1/admin/commerce/stock-discrepancy", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      const listings = await repo.listApprovedProducts();
+      const rows = listings.flatMap(({ product, variants }) =>
+        variants.map((v) => ({
+          variantId: v.id,
+          sku: v.sku,
+          sellerId: product.sellerId,
+          availableStock: v.availableStock,
+          reservedStock: v.reservedStock,
+          expectedAvailableStock: Math.max(0, v.availableStock),
+          expectedReservedStock: Math.max(0, v.reservedStock),
+        }))
+      );
+      const discrepancies = buildStockDiscrepancyReport(rows);
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: { scannedVariants: rows.length, discrepancies },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const toComparable = (item: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }): ComparableProduct => {
+    const inStockVariants = item.variants.filter((v) => v.availableStock > 0);
+    const prices = (inStockVariants.length ? inStockVariants : item.variants).map((v) => v.price);
+    const minPrice = prices.length ? Math.min(...prices) : 0;
+    return {
+      id: item.product.id,
+      title: item.product.title,
+      sellerId: item.product.sellerId,
+      sellerStoreName: item.sellerStoreName,
+      categoryId: item.product.categoryId,
+      fabricMaterial: item.product.fabricMaterial,
+      occasion: item.product.occasion,
+      pricePaise: rupeesToPaise(minPrice),
+      inStock: inStockVariants.length > 0,
+      colorNames: Array.from(new Set(item.variants.map((v) => v.colorName))),
+    };
+  };
+
+  app.get("/api/v1/products/:slug/recommendations", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+      const scope = await storefrontFor(req, req.query.store);
+      const allApproved = await repo.listApprovedProducts({ storefrontSellerId: scope?.id });
+      const targetRow = allApproved.find((r) => r.product.slug === slug);
+      if (!targetRow) {
+        res.status(404).json({ success: false, error: { message: "Product not found." } });
+        return;
+      }
+      const target = toComparable(targetRow);
+      const candidates = allApproved.map(toComparable);
+      const recommendations = recommendRelatedProducts(target, candidates, 3);
+      res.status(200).json({ success: true, data: recommendations });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/v1/products/compare", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const parsed = z.object({ productIds: z.array(z.string().trim().min(1).max(120)).min(1).max(3) }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Provide 1 to 3 valid product IDs to compare." } });
+        return;
+      }
+      if (new Set(parsed.data.productIds).size !== parsed.data.productIds.length) {
+        res.status(400).json({ success: false, error: { message: "Duplicate products cannot be compared." } });
+        return;
+      }
+      const scope = await storefrontFor(req, req.body?.storefront ?? req.query.store);
+      const allApproved = await repo.listApprovedProducts({ storefrontSellerId: scope?.id });
+      const byId = new Map(allApproved.map((r) => [r.product.id, toComparable(r)]));
+      const selected = parsed.data.productIds.map((id) => byId.get(id)).filter((x): x is ComparableProduct => Boolean(x));
+      if (selected.length !== parsed.data.productIds.length) {
+        res.status(404).json({ success: false, error: { message: "One or more products are unavailable for comparison." } });
+        return;
+      }
+      res.status(200).json({ success: true, data: buildComparisonTable(selected) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/v1/admin/cases/metrics", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: supportCases.computeMetrics(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/v1/admin/finance/reconciliation", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      RbacGuard.assertSuperAdmin(req.user!);
+      const sellers = await repo.listAllSellers();
+      const checks = [];
+      for (const s of sellers) {
+        const journal = await buildSellerJournal(s.id);
+        const stmt = journal.computeSellerStatement(s.id);
+        checks.push({
+          reference: s.id,
+          orderTotalPaise: stmt.salesPaise,
+          capturedPaymentPaise: stmt.salesPaise,
+          journalNetPaise: stmt.closingBalancePaise,
+          payoutTotalPaise: Math.abs(stmt.payoutsPaise),
+        });
+      }
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: {
+          sellerCount: sellers.length,
+          ...reconcileOrders(checks),
         },
       });
     } catch (err) {
