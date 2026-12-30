@@ -38,17 +38,9 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: integration/security-marketplace/package-lock.json
-      - name: Validate dependency resolutions for the root Prisma CLI
+      - name: Audit root dependencies
         working-directory: .
-        run: |
-          cp package-lock.json "$RUNNER_TEMP/old.json"
-          node -e 'const fs=require("node:fs"), p=require("./package.json"); p.overrides={"@prisma/config":{"deepmerge-ts":"^8.0.0","effect":"^3.22.1"}}; fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
-          npm install --package-lock-only --ignore-scripts
-          npm audit fix --package-lock-only --ignore-scripts || npm audit
-          node -e 'let a=require(process.env.RUNNER_TEMP+"/old.json").packages, b=require("./package-lock.json").packages; for(let k of new Set([...Object.keys(a),...Object.keys(b)]))if(JSON.stringify(a[k])!==JSON.stringify(b[k]))console.log("LOCK_CHANGE "+JSON.stringify([k,b[k]||null]))'
-          npm ci --ignore-scripts
-          npx --no-install prisma generate
-          npm run typecheck
+        run: npm audit --audit-level=high
       - run: npm ci
       - run: npx puppeteer browsers install chrome
       - run: npx prisma validate
