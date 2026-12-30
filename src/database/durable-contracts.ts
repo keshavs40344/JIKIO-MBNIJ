@@ -288,6 +288,14 @@ export class PrismaSupportCaseAdapter {
     return c;
   }
 
+  async listSellerInbox(sellerId: string) {
+    return this.prisma.supportCase.findMany({
+      where: { sellerId },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
   async computeMetrics() {
     const all = await this.prisma.supportCase.findMany({
       select: { status: true, reopenCount: true, createdAt: true, firstResponseAt: true, resolvedAt: true, dueAt: true },

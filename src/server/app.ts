@@ -219,6 +219,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     return null;
   };
   const checkoutIdempotency = new IdempotencyStore<{ order: ReturnType<typeof customerOrder>; payment: any }>();
+  const checkoutInFlight = new Map<string, { fingerprint: string; promise: Promise<{ order: ReturnType<typeof customerOrder>; payment: any }> }>();
   const supportCases = new SupportCaseStore();
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
   const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
@@ -953,7 +954,27 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
             storefrontSellerId: scope?.id ?? null,
           })
         : undefined;
-      if (idemKey && reqFingerprint) {
+      const inFlightKey = idemKey ? `${req.user!.userId}::${idemKey}` : undefined;
+      if (idemKey && reqFingerprint && inFlightKey) {
+        const pending = checkoutInFlight.get(inFlightKey);
+        if (pending) {
+          if (pending.fingerprint !== reqFingerprint) {
+            res.status(409).json({
+              success: false,
+              error: { code: "IDEMPOTENCY_CONFLICT", message: "This Idempotency-Key is already in progress with a different checkout payload." },
+            });
+            return;
+          }
+          const settled = await pending.promise;
+          res.status(200).json({
+            success: true,
+            data: settled.order,
+            payment: settled.payment,
+            idempotentReplay: true,
+            storageBackend: durableAdapters ? "postgres" : "memory",
+          });
+          return;
+        }
         const durable = requireDurable();
         const lookup = durable
           ? await durable.idempotency.lookup<{ order: ReturnType<typeof customerOrder>; payment: any }>(req.user!.userId, "create-order", idemKey, reqFingerprint)
@@ -978,23 +999,41 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         }
       }
 
-      const order = await repo.createCustomerOrder(
-        req.user!.userId,
-        req.user!.email,
-        parsedItems.data,
-        address.data,
-        initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey: idemKey }
-      );
+      let resolveInFlight: ((val: { order: ReturnType<typeof customerOrder>; payment: any }) => void) | undefined;
+      let rejectInFlight: ((err: unknown) => void) | undefined;
+      if (inFlightKey && reqFingerprint) {
+        checkoutInFlight.set(inFlightKey, {
+          fingerprint: reqFingerprint,
+          promise: new Promise((resFn, rejFn) => { resolveInFlight = resFn; rejectInFlight = rejFn; }),
+        });
+      }
 
+      let order: Awaited<ReturnType<typeof repo.createCustomerOrder>>;
       let paymentDetails: any = null;
-      if (isPaytm) {
-        try {
-          paymentDetails = await paytmProvider.initiatePayment(order);
-        } catch (error) {
-          await repo.failOrderPayment(order.id, "Payment initiation failed");
-          throw error;
+      try {
+        order = await repo.createCustomerOrder(
+          req.user!.userId,
+          req.user!.email,
+          parsedItems.data,
+          address.data,
+          initialStatus,
+          { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey: idemKey }
+        );
+
+        if (isPaytm) {
+          try {
+            paymentDetails = await paytmProvider.initiatePayment(order);
+          } catch (error) {
+            await repo.failOrderPayment(order.id, "Payment initiation failed");
+            throw error;
+          }
         }
+      } catch (err) {
+        if (inFlightKey) {
+          rejectInFlight?.(err);
+          checkoutInFlight.delete(inFlightKey);
+        }
+        throw err;
       }
 
       await auditLogger.logSecurityEvent({
@@ -1013,18 +1052,26 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       });
 
       const responseOrder = customerOrder(order);
-      if (idemKey && reqFingerprint) {
-        const durable = requireDurable();
-        if (durable) {
-          await durable.idempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
-            order: responseOrder,
-            payment: paymentDetails,
-          });
-        } else {
-          checkoutIdempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
-            order: responseOrder,
-            payment: paymentDetails,
-          });
+      if (idemKey && reqFingerprint && inFlightKey) {
+        try {
+          const durable = requireDurable();
+          if (durable) {
+            await durable.idempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
+              order: responseOrder,
+              payment: paymentDetails,
+            });
+          } else {
+            checkoutIdempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
+              order: responseOrder,
+              payment: paymentDetails,
+            });
+          }
+          resolveInFlight?.({ order: responseOrder, payment: paymentDetails });
+        } catch (err) {
+          rejectInFlight?.(err);
+          throw err;
+        } finally {
+          checkoutInFlight.delete(inFlightKey);
         }
       }
 
@@ -2011,7 +2058,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         res.status(403).json({ success: false, error: { message: "Seller profile not found." } });
         return;
       }
-      res.set("Cache-Control", "private, no-store").json({ success: true, data: supportCases.listSellerInbox(seller.id) });
+      const durable = requireDurable();
+      const inbox = durable
+        ? await durable.supportCases.listSellerInbox(seller.id)
+        : supportCases.listSellerInbox(seller.id);
+      res.set("Cache-Control", "private, no-store").json({
+        success: true,
+        data: inbox,
+        storageBackend: durable ? "postgres" : "memory",
+      });
     } catch (err) {
       next(err);
     }
@@ -2035,16 +2090,31 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
       const caseId = Array.isArray(req.params.caseId) ? req.params.caseId[0] : req.params.caseId;
       try {
-        const updated = supportCases.addMessage({
-          caseId,
-          actorId: req.user!.userId,
-          actorRole: "SELLER",
-          actorSellerId: seller.id,
-          body: parsed.data.body,
-          visibility: parsed.data.visibility,
+        const durable = requireDurable();
+        const updated = durable
+          ? await durable.supportCases.addMessage({
+              caseId,
+              actorId: req.user!.userId,
+              actorRole: "SELLER",
+              actorSellerId: seller.id,
+              body: parsed.data.body,
+              visibility: parsed.data.visibility,
+            })
+          : supportCases.addMessage({
+              caseId,
+              actorId: req.user!.userId,
+              actorRole: "SELLER",
+              actorSellerId: seller.id,
+              body: parsed.data.body,
+              visibility: parsed.data.visibility,
+            });
+        res.set("Cache-Control", "private, no-store").status(201).json({
+          success: true,
+          data: updated,
+          storageBackend: durable ? "postgres" : "memory",
         });
-        res.set("Cache-Control", "private, no-store").status(201).json({ success: true, data: updated });
       } catch (e: any) {
+        if (e?.code === "DURABLE_STORAGE_REQUIRED") { next(e); return; }
         const msg = String(e?.message || "");
         res.status(msg.startsWith("FORBIDDEN") ? 403 : 404).json({ success: false, error: { message: msg } });
       }
