@@ -78,6 +78,8 @@ async function submitSellerApplication(event) {
 
 
 
+const orderChannels = {store: 'Storefront', marketplace: 'Marketplace'};
+const listingChannels = {both: 'Shared stock', store: 'Storefront only', marketplace: 'Marketplace only'};
 let sellerOrdersVersion = 0;
 async function loadSellerOrders() {
   const version = ++sellerOrdersVersion, token = state.sellerToken;
@@ -98,13 +100,13 @@ async function loadSellerOrders() {
         ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
         <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
       </form>` : '—';
-      return `<tr data-priority="${order.paymentStatus !== 'PAID' ? 'payment' : next ? 'action' : 'other'}"><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
+      return `<tr data-channel="${order.storeSellerId ? 'store' : 'marketplace'}" data-priority="${order.paymentStatus !== 'PAID' ? 'payment' : next ? 'action' : 'other'}"><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
         <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
         <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
         ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
         <td>${formatPrice(order.netSellerAmount)}</td><td>${form}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="text-center">No orders assigned.</td></tr>';
-    mountWorklist(tbody, 'Search orders', {action:'Ready for action', payment:'Payment not confirmed', other:'Other paid orders'});
+    mountWorklist(tbody, 'Search orders', {action:'Ready for action', payment:'Payment not confirmed', other:'Other paid orders'}, orderChannels);
   } catch (error) {
     if (version !== sellerOrdersVersion || token !== state.sellerToken) return;
     document.getElementById(tbody.id + '-filters')?.remove();
@@ -267,6 +269,7 @@ function renderSellerInventory(products) {
       allVariants.push({
         ...v,
         productTitle: p.product.title,
+        channel: p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both',
       });
     });
   });
@@ -280,8 +283,8 @@ function renderSellerInventory(products) {
   tbody.innerHTML = allVariants
     .map(
       (v) => `
-    <tr data-priority="${v.availableStock <= 0 ? 'empty' : v.availableStock <= 3 ? 'low' : 'available'}">
-      <td><strong>${escapeHtml(v.productTitle)}</strong><br><code>${escapeHtml(v.sku)}</code></td>
+    <tr data-channel="${v.channel}" data-priority="${v.availableStock <= 0 ? 'empty' : v.availableStock <= 3 ? 'low' : 'available'}">
+      <td><strong>${escapeHtml(v.productTitle)}</strong><br><code>${escapeHtml(v.sku)}</code><br><small>${listingChannels[v.channel]}</small></td>
       <td>${escapeHtml(v.colorName)}</td>
       <td><strong>${escapeHtml(v.sizeName)}</strong></td>
       <td>₹${v.price.toLocaleString('en-IN')}</td>
@@ -300,7 +303,7 @@ function renderSellerInventory(products) {
   `
     )
     .join('');
-  mountWorklist(tbody, 'Search product or SKU', {empty:'Sold out', low:'Low stock (1–3)', available:'4+ units'});
+  mountWorklist(tbody, 'Search product or SKU', {empty:'Sold out', low:'Low stock (1–3)', available:'4+ units'}, listingChannels);
 }
 
 function openAddProductModal() {
