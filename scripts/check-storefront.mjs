@@ -1,0 +1,98 @@
+// Run with node --test scripts/check-storefront.mjs. No real users, services or writes.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const code = readFileSync('public/app.js','utf8');
+function setup() {
+  const nodes = {};
+  const document = { readyState:'loading', addEventListener(){}, querySelectorAll:()=>[],
+    getElementById:id=>nodes[id] || null, createElement:()=>({}), querySelector:()=>null };
+  const ctx = vm.createContext({URLSearchParams, URL, document, window:{}, history:{},
+    location:{search:'',origin:'https://example.test'}, console});
+  vm.runInContext(code,ctx);
+  return {ctx,nodes,state:vm.runInContext('state',ctx)};
+}
+function item(id,price,qty=1,seller='one') {
+  return {product:{id,slug:id,title:'Silk & cotton',categoryId:'linen',sellerId:seller,images:['/a.jpg','/b.jpg']},
+    variants:[{id:'v'+id,availableStock:qty,price}],sellerStoreName:'Maker'};
+}
+test('Price uses the cheapest available option and sorting leaves source order intact',()=>{
+  const {ctx}=setup(),a=item('a',5000),b=item('b',2000),c=item('c',1,0);
+  a.variants.unshift({price:10,availableStock:0});
+  const rows=[a,c,b];
+  assert.equal(ctx.listingPrice(a),5000);
+  assert.deepEqual(ctx.refineSelection(rows,'low',true),[b,a]);
+  assert.deepEqual(ctx.refineSelection(rows,'high',false),[a,b,c]);
+  assert.deepEqual(rows,[a,c,b]);
+});
+test('Suggestions respect seller scope, listing channel, duplicates and stock',()=>{
+  const {ctx}=setup(),a=item('a',300),b=item('b',500,1,'two'),c=item('c',320),d=item('d',400);
+  c.product.marketplaceListed=false;
+  d.product.storeListed=false;
+  const rows=[a,b,c,d,c,item('empty',110,0)];
+  assert.deepEqual(ctx.relatedSelection(rows,'linen','a','one','store',null,300),[c]);
+  assert.deepEqual(ctx.relatedSelection(rows,'linen','a','one','',null,300),[d,b]);
+});
+test('Catalog renders scoped cards and filters against visible pricing',async()=>{
+  const {ctx,nodes,state}=setup();
+  for(const id of ['shop-title','shop-desc','shop-breadcrumbs','catalog-products-grid']) nodes[id]={};
+  vm.runInContext("activeStore='silks'",ctx);
+  state.activePrice='under_5000';
+  ctx.fetch=async()=>({ok:true,json:async()=>({success:true,data:[item('good',2500),item('dear',7000)]})});
+  await ctx.renderCatalogPage();
+  const html=nodes['catalog-products-grid'].innerHTML;
+  assert.match(html,/good\?store=silks/);
+  assert.doesNotMatch(html,/dear/);
+  assert.match(html,/Silk &amp; cotton/);
+});
+test('Slow category request cannot overwrite latest results',async()=>{
+  const {ctx,nodes}=setup();
+  for(const id of ['shop-title','shop-desc','shop-breadcrumbs','catalog-products-grid']) nodes[id]={};
+  const pending=[];
+  ctx.fetch=()=>new Promise(resolve=>pending.push(resolve));
+  const first=ctx.renderCatalogPage(),second=ctx.renderCatalogPage();
+  const result=id=>({ok:true,json:async()=>({success:true,data:[item(id,800)]})});
+  pending[1](result('new')); await second;
+  pending[0](result('old')); await first;
+  assert.match(nodes['catalog-products-grid'].innerHTML,/product\/new/);
+});
+test('A double tap sends one repricing request and adds one item',async()=>{
+  const {ctx,state}=setup();
+  let calls=0;
+  ctx.fetch=async()=>{calls++;return {json:async()=>({success:true,data:{items:[{variantId:'v'}]}})}};
+  const results=await Promise.all([ctx.addVariantToCart('v'),ctx.addVariantToCart('v')]);
+  assert.deepEqual(results,[true,false]);
+  assert.equal(calls,1);
+  assert.equal(state.cart[0].quantity,1);
+});
+test('Stock rejection rolls back the bag',async()=>{
+  const {ctx,state}=setup();
+  ctx.fetch=async()=>({json:async()=>({success:true,data:{items:[]}})});
+  assert.equal(await ctx.addVariantToCart('gone'),false);
+  assert.equal(state.cart.length,0);
+});
+test('Seller inventory labels the low-stock boundary without writing stock',()=>{
+  const {ctx,nodes}=setup();
+  vm.runInContext(readFileSync('src/server/views/seller.js','utf8'),ctx);
+  ctx.mountWorklist=()=>{};
+  const body=nodes['seller-inventory-table-body']={};
+  ctx.renderSellerInventory([item('a',100,0),item('b',100,3),item('c',100,4)]);
+  for(const key of ['empty','low','available']) assert.ok(body.innerHTML.includes('data-priority="'+key+'"'));
+});
+test('Discovery combines occasion, fabric and colour with stock and prices without dropping variants',()=>{
+  const {ctx}=setup(),a=item('a',100),b=item('b',500),c=item('c',50);
+  for(const row of [a,b,c]){
+    row.product.occasion='Wedding';
+    row.product.fabricMaterial='Silk';
+    row.variants[0].colorName='Gold';
+  }
+  c.product.fabricMaterial='Cotton';
+  a.variants.unshift({availableStock:1,colorName:'Blue',price:1});
+  const options={occasion:'Wedding',fabric:'Silk',colour:'Gold'};
+  assert.deepEqual(Array.from(ctx.homeMatches([a,b,c],options,true,'high')),[b,a]);
+  a.variants[1].availableStock=0;
+  assert.deepEqual(Array.from(ctx.homeMatches([a,b,c],options,true,'low')),[b]);
+  assert.equal(ctx.homeMatches([a,b,c],{...options,occasion:'Party'},false,'edit').length,0);
+  assert.equal(a.variants.length,2);
+});

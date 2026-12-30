@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#401625"><meta name="robots" content="noindex">
+<meta name="description" content="An interactive design preview of IKIO by ICM Madhubani. Sample pieces only.">
+<title>IKIO — The occasion edit • Design preview</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="ikio-icon-192.png">
+<link rel="stylesheet" href="edition.css"><script defer src="icm.js"></script><script defer src="operations.js"></script>
+<link rel="stylesheet" href="atelier.css"><script defer src="atelier.js"></script>
+<link rel="stylesheet" href="lens.css"><script defer src="lens.js"></script>
+<link rel="stylesheet" href="planning.css"><script defer src="planning.js"></script>
+<script defer src="edition.js"></script>
+<script defer src="discovery.js"></script>
+<script defer src="buyer.js"></script>
+<script defer src="insights.js"></script>
+<script defer src="cart.js"></script>
+<script defer src="tracking.js"></script>
+<script defer src="access.js"></script>
+
+
+</head>
+<body id="top">
+<div class="notice">DEMO · Simulated orders only &nbsp; | &nbsp; <a href="?page=shop">Customer storefront</a> &nbsp; · &nbsp; <a href="?page=seller">ICM seller workspace ↗</a> &nbsp; · &nbsp; <a href="?page=operations">Owner overview (read-only)</a> &nbsp; · &nbsp; <a href="https://github.com/keshavs40344/JIKIO-MBNIJ#original-marketplace-demo">Original local demo</a></div>
+<header>
+<nav aria-label="Main"><a href="?page=shop">Collection</a><a href="./#edits">Occasions</a><a href="?page=stores">Stores</a></nav>
+<a class="mark" href="./">IKIO<small>ICM MADHUBANI</small></a>
+<nav aria-label="Personal"><button id="search" aria-label="Search the collection"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.4"/><path d="m16 16 6 6"/></svg><span>Search sarees, styles and stores</span><kbd>Ctrl K</kbd></button><a class="order-link" href="?page=orders">Orders</a>
+<button id="saved" aria-label="Saved pieces"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7 0 12 6 17 0 27 4 21 12Z"/></svg><span>0</span></button>
+<button id="bag" aria-label="Preview bag"><svg viewBox="0 0 24 24"><path d="M4 7h16l1 15H3zM8 10V6a4 4 0 0 1 8 0v4"/></svg><span>0</span></button></nav>
+</header>
+<nav id="departments" aria-label="Departments"></nav><details id="market-menu"><summary>Explore IKIO <span aria-hidden="true">+</span></summary><div class="market-menu-grid"><section><h2>Departments</h2><div id="menu-categories"></div></section><section><h2>Discover</h2><a href="?page=shop">All collections ↗</a><a href="?page=studio">Style studio ↗</a><a href="?page=stores">Independent stores ↗</a></section><section><h2>The price edit</h2><a href="?page=shop&amp;budget=5000">Under ₹5,000</a><a href="?page=shop&amp;budget=10000">Under ₹10,000</a><a href="?page=shop&amp;budget=20000">Under ₹20,000</a></section><section class="menu-editorial"><div class="kicker">The lookbook</div><h2>Explore the edits</h2><div id="menu-looks"></div></section></div></details>
+<main>
+<section id="screen" hidden><nav id="crumbs" aria-label="Breadcrumb"></nav><h1 id="page-title" tabindex="-1"></h1><div id="body-copy"></div></section>
+<section id="cover" aria-label="Lookbook">
+<div class="lead"><svg class="loom" aria-hidden="true" viewBox="0 0 300 300"><defs><g id="thread"><path d="M150 150Q100 104 150 8Q200 104 150 150ZM150 150Q120 100 150 36Q180 100 150 150Z"/><circle cx="150" cy="70" r="7"/></g></defs><use href="#thread" transform="rotate(0 150 150)"/><use href="#thread" transform="rotate(20 150 150)"/><use href="#thread" transform="rotate(40 150 150)"/><use href="#thread" transform="rotate(60 150 150)"/><use href="#thread" transform="rotate(80 150 150)"/><use href="#thread" transform="rotate(100 150 150)"/><use href="#thread" transform="rotate(120 150 150)"/><use href="#thread" transform="rotate(140 150 150)"/><use href="#thread" transform="rotate(160 150 150)"/><use href="#thread" transform="rotate(180 150 150)"/><use href="#thread" transform="rotate(200 150 150)"/><use href="#thread" transform="rotate(220 150 150)"/><use href="#thread" transform="rotate(240 150 150)"/><use href="#thread" transform="rotate(260 150 150)"/><use href="#thread" transform="rotate(280 150 150)"/><use href="#thread" transform="rotate(300 150 150)"/><use href="#thread" transform="rotate(320 150 150)"/><use href="#thread" transform="rotate(340 150 150)"/><circle cx="150" cy="150" r="144"/><circle cx="150" cy="150" r="148"/></svg><div class="kicker">The occasion issue</div>
+<div id="copy" aria-live="polite"><h1>The silk<br><i>edit</i></h1><p>Crimson silk, gold motifs and a border that catches the light.</p></div>
+<button class="primary" id="explore">Explore sarees <span>↗</span></button>
+<div class="hero-shopping-links" aria-label="Explore marketplace"><a href="?page=shop">Shop all collections <span aria-hidden="true">↗</span></a><a href="?page=stores">Discover independent stores <span aria-hidden="true">↗</span></a></div>
+<div id="campaign-index" aria-label="Choose a lookbook campaign"><button type="button" data-look="0" aria-pressed="true">01 <span>Silk</span></button><button type="button" data-look="1" aria-pressed="false">02 <span>Bridal</span></button><button type="button" data-look="2" aria-pressed="false">03 <span>Tailoring</span></button></div><div class="controls"><button id="prev" aria-label="Previous look">←</button><span id="progress">01 &nbsp; / &nbsp; 03</span><button id="next" aria-label="Next look">→</button></div></div>
+<button class="portrait" id="photo" aria-label="View featured piece"><img width="896" height="1200" src="sarees-896.webp" alt="Red and gold saree in an arched courtyard" fetchpriority="high"><span>View piece &nbsp; ↗</span></button>
+</section>
+<section id="studio-strip" aria-label="Style studio">
+<a href="?page=studio"><span class="studio-monogram" aria-hidden="true">✳</span><span><b>Style <i>studio</i></b><small>Find a look by occasion and budget</small></span><span aria-hidden="true">↗</span></a>
+<nav aria-label="Find an outfit"><a href="?page=studio&amp;occasion=Wedding">Wedding</a><a href="?page=studio&amp;occasion=Festive">Festive</a><a href="?page=studio&amp;occasion=Evening">Evening</a></nav>
+</section>
+<section id="price-edit" aria-label="Shop by budget" hidden><div class="kicker">The price edit</div><h2>Considered style, <i>your budget</i></h2><div class="price-edit-grid"><a href="?page=shop&amp;budget=5000"><small>01 / THE PRICE EDIT</small><strong>Under ₹5,000</strong><span>Explore collection ↗</span></a><a href="?page=shop&amp;budget=10000"><small>02 / THE PRICE EDIT</small><strong>Under ₹10,000</strong><span>Explore collection ↗</span></a><a href="?page=shop&amp;budget=20000"><small>03 / THE PRICE EDIT</small><strong>Under ₹20,000</strong><span>Explore collection ↗</span></a></div></section>
+<section id="quick-picks" aria-label="Shop by department"></section>
+<section id="palette" aria-label="Browse by colour"></section>
+<section id="spotlight" aria-label="Featured seller"></section><section id="edits" aria-label="Shop by occasion">
+<div class="kicker">Curated collections</div>
+<h2>Dress for the <i>occasion</i></h2>
+<div id="campaigns"></div>
+</section>
+<section id="curated-edit" hidden aria-labelledby="curated-title"><div class="kicker">The IKIO selection</div><h2 id="curated-title">Curated <i>for you</i></h2><div id="curated-grid"></div></section>
+<section id="fabric-edit" hidden aria-labelledby="fabric-title"><div class="kicker">Material stories</div><h2 id="fabric-title">Find your <i>fabric</i></h2><p>Explore the sample collection by material.</p><div id="fabric-grid"></div></section>
+<section id="lookbook-edit" hidden aria-labelledby="lookbook-title"><div class="kicker">IKIO / The editorial</div><h2 id="lookbook-title">A wardrobe <i>in stories</i></h2><div id="lookbook-tabs" role="group" aria-label="Choose an editorial look"><button type="button" data-editorial="0" aria-pressed="true">01 · Silk</button><button type="button" data-editorial="1" aria-pressed="false">02 · Bridal</button><button type="button" data-editorial="2" aria-pressed="false">03 · Tailoring</button></div><div id="lookbook-content"></div></section>
+<section id="signature-edit" hidden aria-labelledby="signature-title"><div class="kicker">The marketplace edit</div><div class="bar"><h2 id="signature-title">Discover <i>signature pieces</i></h2><a href="?page=shop">Explore all ↗</a></div><div id="signature-grid"></div></section>
+<section id="studio-services" hidden aria-labelledby="studio-services-title"><div class="kicker">IKIO Studio · Service preview</div><h2 id="studio-services-title">Build your <i>brand</i></h2><p>Explore the seller workspace and its existing catalogue, offers and performance tools.</p><div class="studio-service-grid"><a href="?page=seller/catalogue"><small>01 / BRAND</small><strong>Catalogue studio</strong><span>Manage your collection ↗</span></a><a href="?page=seller/offers"><small>02 / CAMPAIGNS</small><strong>Offer studio</strong><span>Manage sample promotions ↗</span></a><a href="?page=seller"><small>03 / BUSINESS</small><strong>Seller workspace</strong><span>Explore seller tools ↗</span></a></div></section>
+<section id="designer-edit" hidden aria-labelledby="designer-title"><div class="kicker">Independent fashion</div><div class="bar"><h2 id="designer-title">Meet the <i>stores</i></h2><a href="?page=stores">View all stores ↗</a></div><div id="designer-grid"></div></section>
+<section id="collection">
+<div class="kicker">01 &nbsp; / &nbsp; The selection</div>
+<div class="bar"><h2 id="listing-title" tabindex="-1">Collection</h2><select id="sort" aria-label="Sort pieces"><option value="0">Featured</option><option value="1">Price ↑</option><option value="-1">Price ↓</option></select></div>
+<div id="tabs" role="group" aria-label="Categories"></div>
+<div class="tools"><input id="query" type="search" placeholder="Search by piece, fabric or colour" aria-label="Search by piece, fabric or colour"><span id="count" role="status"></span></div>
+<div id="store-filter" hidden></div><div class="refine">
+<label>Occasion <select id="occasion"></select></label>
+<label>Material <select id="fabric"></select></label>
+<label>Colour <select id="colour"></select></label><label>Budget <select id="budget"><option value="0">All prices</option><option value="5000">Up to ₹5,000</option><option value="10000">Up to ₹10,000</option><option value="20000">Up to ₹20,000</option></select></label>
+<button id="density" aria-pressed="false">Large photos</button><button id="reset">Clear filters</button></div>
+<div id="selected" aria-label="Applied filters"></div><div id="grid"></div>
+</section>
+<section id="outfit" aria-label="Style pairings">
+<div class="pair-photo"><img id="pair-img" src="bridal-896.webp" alt="Bridal lehenga" loading="lazy"></div>
+<div class="pair-copy"><div class="kicker">02 &nbsp; / &nbsp; Styling notes</div><h2>Complete<br><i>the look</i></h2>
+<div id="pair-tabs" role="group" aria-label="Choose occasion"><button aria-pressed="true">Wedding</button><button aria-pressed="false">Festive</button><button aria-pressed="false">Evening</button></div>
+<div id="pair-list" aria-live="polite"></div></div></section>
+<section id="history" hidden><div class="bar"><h2>Recently viewed</h2><button id="forget">Clear history</button></div><div id="recent"></div></section>
+<section id="journal"><img src="campaign-craft-storytelling.jpg" alt="Artisan working with cloth beside a window" loading="lazy" width="900" height="560">
+<div><div class="kicker">03 &nbsp; / &nbsp; The journal</div><h2>A closer look<br><i>at the weave</i></h2><p>Follow the gold detail from the edge of a silk drape to a hand-painted stole. A single accent can tie a whole look together.</p><button id="story">See the accessories &nbsp; ↗</button></div></section>
+</main>
+<footer><div class="mark">IKIO</div><p>Sample catalogue · Includes AI-generated product images. Seller changes and simulated orders stay in this browser. No purchases, payments or account details are collected. Saved pieces and bag selections stay in this browser.</p><a href="?page=account">My space</a><a href="?page=stores">Stores</a><a href="./#journal">Journal</a><button id="clear-local">Clear demo data</button><a href="#top">Back to top ↑</a></footer>
+<dialog aria-labelledby="heading"><div class="bar"><h2 id="heading" tabindex="-1">Piece</h2><button id="close" aria-label="Close">×</button></div><div id="content"></div></dialog>
+<noscript>Enable JavaScript to explore the sample collection.</noscript></body></html>
