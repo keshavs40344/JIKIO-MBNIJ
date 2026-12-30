@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
+import { marketplaceDatabaseUrl } from "../src/database/repository-factory.js";
 import {
   PrismaFinanceJournalAdapter,
   PrismaIdempotencyAdapter,
@@ -18,13 +19,14 @@ import { canonicalRequestFingerprint } from "../src/commerce/commerce-contracts.
  * Uses strictly isolated synthetic `p5b_*` keys and cleans them up in `finally`.
  */
 async function main() {
-  if (!process.env.DATABASE_URL) {
+  const url = marketplaceDatabaseUrl(process.env);
+  if (!url) {
     throw new Error("DATABASE_URL is required to run verify-durable-postgres.ts");
   }
 
   const runId = `p5b_${Date.now()}`;
-  const prisma1 = new PrismaClient();
-  const prisma2 = new PrismaClient();
+  const prisma1 = new PrismaClient({ datasourceUrl: url });
+  const prisma2 = new PrismaClient({ datasourceUrl: url });
 
   try {
     const idem1 = new PrismaIdempotencyAdapter(prisma1);
@@ -155,7 +157,63 @@ async function main() {
     assert.equal(stmt.closingBalancePaise, -150000); // 1250000 - 150000 - 1250000
     assert.equal(stmt.unexplainedDifferencePaise, 0);
 
-    console.log("VERIFIED: Durable PostgreSQL contracts (Agent 1 idempotency, Agent 3 support cases + concurrent lock, Agent 4 BigInt paise journal + reversal) passed.");
+    // 4. High-concurrency stress bursts (4, 10, 50 concurrent workers)
+    const burst50Idem = await Promise.all(
+      Array.from({ length: 50 }, (_, i) =>
+        (i % 2 === 0 ? idem1 : idem2).save(
+          `${runId}_burst_cust`,
+          "create-order",
+          `${runId}_burst_key_50`,
+          fpSame,
+          { orderNumber: "VA-BURST-50" }
+        )
+      )
+    );
+    assert.equal(burst50Idem.filter((r) => r.saved).length, 1, "50 concurrent idempotency saves must persist exactly 1 row");
+
+    const burstCase = await cases1.createCase({
+      customerId: `${runId}_burst_c`,
+      sellerId: `${runId}_burst_s`,
+      orderId: `${runId}_burst_o`,
+      subOrderId: `${runId}_burst_sub`,
+      orderItemId: `${runId}_burst_item`,
+      quantity: 1,
+      issueType: "RETURN_REQUEST",
+      description: "Concurrency burst case",
+      idempotencyKey: `${runId}_burst_case_10`,
+    });
+    const burst10Decisions = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) =>
+        (i % 2 === 0 ? cases1 : cases2).decideCase({
+          caseId: burstCase.supportCase.id,
+          expectedVersion: burstCase.supportCase.version,
+          actorId: `${runId}_owner_${i}`,
+          actorRole: "OWNER",
+          decision: "APPROVED",
+          reason: `Concurrent review ${i}`,
+        })
+      )
+    );
+    assert.equal(burst10Decisions.filter((r) => r.status === "fulfilled").length, 1, "10 concurrent owner decisions must allow exactly 1 win");
+    assert.equal(burst10Decisions.filter((r) => r.status === "rejected").length, 9);
+
+    const burst50Journal = await Promise.all(
+      Array.from({ length: 50 }, (_, i) =>
+        (i % 2 === 0 ? fin1 : fin2).append({
+          sourceRef: `${runId}:burst50:sale`,
+          sellerId: `${runId}_burst_seller`,
+          orderId: `${runId}_burst_o`,
+          entryType: "SALE_CREDIT",
+          deltaPaise: 500000,
+          actorId: `worker_${i}`,
+          note: "Burst duplicate event",
+        })
+      )
+    );
+    assert.equal(burst50Journal.filter((r) => r.appended).length, 1, "50 concurrent journal appends with same sourceRef must insert exactly 1 row");
+    assert.equal((await fin1.computeSellerStatement(`${runId}_burst_seller`)).closingBalancePaise, 500000);
+
+    console.log("VERIFIED: Durable PostgreSQL contracts + 4/10/50 concurrency stress bursts passed.");
   } finally {
     await prisma1.financeJournalEntry.deleteMany({ where: { sellerId: { startsWith: runId } } });
     await prisma1.supportCase.deleteMany({ where: { customerId: { startsWith: runId } } });

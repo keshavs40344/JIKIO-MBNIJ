@@ -43,6 +43,7 @@ import { IdempotencyStore, buildStockDiscrepancyReport, canonicalRequestFingerpr
 import { buildComparisonTable, buildSareeFitGuidance, recommendRelatedProducts, type ComparableProduct } from "../storefront/fit-guidance.js";
 import { SupportCaseStore, getEligibleSupportActions } from "../service/support-cases.js";
 import { AuditableJournal, exportFormulaSafeCsv, paiseToRupees, reconcileOrders, rupeesToPaise } from "../finance/ledger-reconciliation.js";
+import { createDurableAdaptersFromClient } from "../database/durable-contracts.js";
 
 declare global {
   namespace Express {
@@ -62,6 +63,7 @@ export interface AppDependencies {
   integrationManager?: IntegrationManager;
   paytmProvider?: PaytmPaymentProvider;
   allowSimulatedCheckout?: boolean;
+  durableAdapters?: ReturnType<typeof createDurableAdaptersFromClient>;
 }
 
 const productReview = z.strictObject({
@@ -201,6 +203,21 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   } }));
 
   const authAttemptGuard = createAuthAttemptGuard();
+  const durableAdapters =
+    deps?.durableAdapters ??
+    (repo && "prisma" in repo && (repo as { prisma?: unknown }).prisma
+      ? createDurableAdaptersFromClient((repo as { prisma: any }).prisma)
+      : null);
+  const requireDurable = () => {
+    if (durableAdapters) return durableAdapters;
+    if (resolveMarketplaceMode(process.env).mode === "live") {
+      const err: any = new Error("Durable PostgreSQL storage is required in live mode.");
+      err.statusCode = 503;
+      err.code = "DURABLE_STORAGE_REQUIRED";
+      throw err;
+    }
+    return null;
+  };
   const checkoutIdempotency = new IdempotencyStore<{ order: ReturnType<typeof customerOrder>; payment: any }>();
   const supportCases = new SupportCaseStore();
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
@@ -937,7 +954,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           })
         : undefined;
       if (idemKey && reqFingerprint) {
-        const lookup = checkoutIdempotency.lookup(req.user!.userId, "create-order", idemKey, reqFingerprint);
+        const durable = requireDurable();
+        const lookup = durable
+          ? await durable.idempotency.lookup<{ order: ReturnType<typeof customerOrder>; payment: any }>(req.user!.userId, "create-order", idemKey, reqFingerprint)
+          : checkoutIdempotency.lookup(req.user!.userId, "create-order", idemKey, reqFingerprint);
         if (lookup.kind === "CONFLICT") {
           res.status(409).json({
             success: false,
@@ -946,11 +966,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           return;
         }
         if (lookup.kind === "REPLAY") {
+          const replayData = "record" in lookup ? lookup.record.result : lookup.result;
           res.status(200).json({
             success: true,
-            data: lookup.record.result.order,
-            payment: lookup.record.result.payment,
+            data: replayData.order,
+            payment: replayData.payment,
             idempotentReplay: true,
+            storageBackend: durable ? "postgres" : "memory",
           });
           return;
         }
@@ -992,10 +1014,18 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
       const responseOrder = customerOrder(order);
       if (idemKey && reqFingerprint) {
-        checkoutIdempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
-          order: responseOrder,
-          payment: paymentDetails,
-        });
+        const durable = requireDurable();
+        if (durable) {
+          await durable.idempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
+            order: responseOrder,
+            payment: paymentDetails,
+          });
+        } else {
+          checkoutIdempotency.save(req.user!.userId, "create-order", idemKey, reqFingerprint, {
+            order: responseOrder,
+            payment: paymentDetails,
+          });
+        }
       }
 
       res.status(201).json({ success: true, data: responseOrder, payment: paymentDetails });
@@ -1913,6 +1943,27 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const idemKey = (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : undefined)
         ?? parsed.data.idempotencyKey
         ?? `${order.id}:${item.id}:${parsed.data.issueType}`;
+      const durable = requireDurable();
+      if (durable) {
+        const result = await durable.supportCases.createCase({
+          customerId: req.user!.userId,
+          sellerId: subOrder.sellerId,
+          orderId: order.id,
+          subOrderId: subOrder.id,
+          orderItemId: item.id,
+          quantity: parsed.data.quantity,
+          issueType: parsed.data.issueType,
+          description: parsed.data.description,
+          idempotencyKey: idemKey,
+        });
+        res.set("Cache-Control", "private, no-store").status(result.created ? 201 : 200).json({
+          success: true,
+          data: await durable.supportCases.getCaseForActor(result.supportCase.id, req.user!.userId, "CUSTOMER"),
+          idempotentReplay: !result.created,
+          storageBackend: "postgres",
+        });
+        return;
+      }
       const result = supportCases.createCase({
         customerId: req.user!.userId,
         sellerId: subOrder.sellerId,
@@ -1928,6 +1979,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         success: true,
         data: supportCases.getCaseForActor(result.supportCase.id, req.user!.userId, "CUSTOMER"),
         idempotentReplay: !result.created,
+        storageBackend: "memory",
       });
     } catch (err) {
       next(err);
@@ -1937,12 +1989,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/customer/cases/:caseId", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const caseId = Array.isArray(req.params.caseId) ? req.params.caseId[0] : req.params.caseId;
-      const view = supportCases.getCaseForActor(caseId, req.user!.userId, "CUSTOMER");
+      const durable = requireDurable();
+      const view = durable
+        ? await durable.supportCases.getCaseForActor(caseId, req.user!.userId, "CUSTOMER")
+        : supportCases.getCaseForActor(caseId, req.user!.userId, "CUSTOMER");
       if (!view) {
         res.status(404).json({ success: false, error: { message: "Support case not found." } });
         return;
       }
-      res.set("Cache-Control", "private, no-store").json({ success: true, data: view });
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: view, storageBackend: durable ? "postgres" : "memory" });
     } catch (err) {
       next(err);
     }
@@ -2012,16 +2067,27 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
       const caseId = Array.isArray(req.params.caseId) ? req.params.caseId[0] : req.params.caseId;
       try {
-        const decided = supportCases.decideCase({
-          caseId,
-          expectedVersion: parsed.data.expectedVersion,
-          actorId: req.user!.userId,
-          actorRole: "OWNER",
-          decision: parsed.data.decision,
-          reason: parsed.data.reason,
-        });
-        res.set("Cache-Control", "private, no-store").json({ success: true, data: decided });
+        const durable = requireDurable();
+        const decided = durable
+          ? await durable.supportCases.decideCase({
+              caseId,
+              expectedVersion: parsed.data.expectedVersion,
+              actorId: req.user!.userId,
+              actorRole: "OWNER",
+              decision: parsed.data.decision,
+              reason: parsed.data.reason,
+            })
+          : supportCases.decideCase({
+              caseId,
+              expectedVersion: parsed.data.expectedVersion,
+              actorId: req.user!.userId,
+              actorRole: "OWNER",
+              decision: parsed.data.decision,
+              reason: parsed.data.reason,
+            });
+        res.set("Cache-Control", "private, no-store").json({ success: true, data: decided, storageBackend: durable ? "postgres" : "memory" });
       } catch (e: any) {
+        if (e?.code === "DURABLE_STORAGE_REQUIRED") { next(e); return; }
         const msg = String(e?.message || "");
         res.status(msg.startsWith("CONFLICT") ? 409 : 404).json({ success: false, error: { message: msg } });
       }
@@ -2199,9 +2265,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.get("/api/v1/admin/cases/metrics", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.assertSuperAdmin(req.user!);
+      const durable = requireDurable();
+      const metrics = durable ? await durable.supportCases.computeMetrics() : supportCases.computeMetrics();
       res.set("Cache-Control", "private, no-store").json({
         success: true,
-        data: supportCases.computeMetrics(),
+        data: metrics,
+        storageBackend: durable ? "postgres" : "memory",
       });
     } catch (err) {
       next(err);
