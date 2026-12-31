@@ -730,6 +730,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CART REPRICING
   // --------------------------------------------------------------------------
+  // This offer is restricted to the isolated memory checkout. No production promotion is implied.
+  const demoCoupon = allowSimulatedCheckout && repo instanceof FoundationRepository ? "IKIODEMO" : null;
+  const couponValid = (value:unknown) => value === undefined || (demoCoupon !== null && value === demoCoupon);
+
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const parsed = cartItems.safeParse(req.body?.items);
@@ -739,8 +743,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      const repriced = await repo.repriceCart(parsed.data, scope?.id);
-      res.status(200).json({ success: true, data: repriced });
+      if(!couponValid(req.body.coupon)){
+        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
+        return;
+      }
+      const repriced = req.body.coupon && repo instanceof FoundationRepository ?
+        repo.demoQuote(parsed.data,scope?.id) : await repo.repriceCart(parsed.data, scope?.id);
+      res.status(200).json({ success: true, data: {...repriced,...(demoCoupon?{demoCoupon}:{})} });
     } catch (err) {
       next(err);
     }
@@ -1069,6 +1078,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
+      if(!couponValid(req.body.coupon)||(req.body.coupon && isPaytm)){
+        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
+        return;
+      }
+      const demoShippingCoupon=!!req.body.coupon;
       const key = req.get("Idempotency-Key");
       if (key !== undefined && (isPaytm || !z.string().uuid().safeParse(key).success)) {
         res.status(400).json({success:false,error:{message:"Use a UUID retry key for demo orders only."}});
@@ -1083,7 +1097,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         parsedItems.data,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey, demoShippingCoupon }
       );
 
       if (idempotencyKey) {
@@ -1092,7 +1106,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           for (const line of items) totals.set(line.variantId,(totals.get(line.variantId) ?? 0)+line.quantity);
           return JSON.stringify([...totals].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
         };
-        if (order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
+        if (!!order.demoShippingCoupon !== demoShippingCoupon || order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
           || Object.entries(address.data).some(([k,v]) => order.shippingAddress[k as keyof typeof address.data] !== v)
           || lines(order.subOrders.flatMap(part => part.items)) !== lines(parsedItems.data)) {
           res.status(409).json({success:false,error:{message:"This checkout key was already used with different order details."}});

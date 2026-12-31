@@ -1268,7 +1268,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       this.categories.get(product.categoryId)?.isActive !== false;
   }
 
-  private priceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): RepricedCart {
+  demoQuote(rawItems:{variantId:string;quantity:number}[],storefrontSellerId?:string) {
+    const normal=this.priceCart(rawItems,storefrontSellerId);
+    const discounted=this.priceCart(rawItems,storefrontSellerId,true);
+    return {...discounted,shippingSaved:Math.round((normal.shippingFee-discounted.shippingFee)*100)/100};
+  }
+
+  private priceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string, waivePlatform=false): RepricedCart {
     const repricedItems: RepricedCartItem[] = [];
     const validationErrors: string[] = [];
     let subtotal = 0;
@@ -1368,7 +1374,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       });
     }
 
-    const shippingFee = [...this.allocateShipping(repricedItems).values()]
+    const shippingFee = [...this.allocateShipping(repricedItems,waivePlatform).values()]
       .reduce((sum, fee) => sum + fee.managedPaise + fee.platformPaise, 0) / 100;
     const totalAmount = subtotal + totalTaxAmount + shippingFee;
 
@@ -1384,7 +1390,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     };
   }
 
-  private allocateShipping(items: RepricedCartItem[]) {
+  private allocateShipping(items: RepricedCartItem[],waivePlatform=false) {
     const fees = new Map<string, { managedPaise: number; platformPaise: number }>();
     const platformSellers = new Set<string>();
     let platformSubtotal = 0;
@@ -1398,7 +1404,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
       fees.set(item.sellerId, seller);
     }
-    if (platformSellers.size && platformSubtotal < this.policyConfig.freeShippingThreshold) {
+    if (!waivePlatform && platformSellers.size && platformSubtotal < this.policyConfig.freeShippingThreshold) {
       const platformPaise = Math.round(this.policyConfig.standardShippingFee * 100);
       const base = Math.floor(platformPaise / platformSellers.size);
       let remainder = platformPaise % platformSellers.size;
@@ -1422,7 +1428,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const replay = replayKey && this.checkoutKeys.get(replayKey);
     if (replay) return replay;
     // Reprice against the inventory and approved catalogue.
-    const repriced = this.priceCart(rawItems, options?.storefrontSellerId);
+    const waived=options?.demoShippingCoupon===true && options.paymentMethod==="DEMO";
+    const repriced = this.priceCart(rawItems, options?.storefrontSellerId,waived);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
     }
@@ -1438,7 +1445,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       sellerGroups.set(item.sellerId, list);
     }
 
-    const shippingBySeller = this.allocateShipping(repriced.items);
+    const shippingBySeller = this.allocateShipping(repriced.items,waived);
     const subOrdersList: FulfilmentSubOrderRecord[] = [];
     const ledgerEntries: SettlementLedgerRecord[] = [];
     let subOrderIndex = 1;
@@ -1512,6 +1519,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
 
     const customerOrder: CustomerOrderRecord = {
+      ...(waived?{demoShippingCoupon:true}:{}),
       id: parentOrderId,
       storeSellerId: options?.storefrontSellerId ?? null,
       customerId,

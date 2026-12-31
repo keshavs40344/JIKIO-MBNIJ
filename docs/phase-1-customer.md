@@ -46,6 +46,12 @@ Apply the additive buyer inquiry migration before using these features on Postgr
 - Enable account wishlist sync on each signed-in page session. Each change saves one item. Account items refresh when the window regains focus or Wishlist opens. Reload ends sync. The existing manual backup replaces account items only after confirmation.
 - Select Exchange request on a returnable delivered item and describe the requested size or colour. Existing return quantity and ownership rules apply. Approval does not reserve or ship a replacement.
 
+## Style journal and demo offer
+
+The Express homepage assembles styling stories from available marketplace pieces. Each story links two separately priced products. Totals use the minimum available price for each piece before taxes and delivery. Missing pairs are omitted.
+
+In memory simulation, apply IKIODEMO in the bag to waive platform shipping. Seller-managed charges remain payable. Orders are repriced and split by seller. The offer ends when switching stores or reloading. Database-backed and real payment attempts cannot use it.
+
 ## Open product acceptance
 
-Remaining work includes full merchandising and editorial coverage, full garment image matching beyond local colour search, seller-supplied sizing charts and video assets, final account erasure and retention rules, coupons, replacement fulfilment, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
+Remaining work includes full merchandising and editorial coverage, full garment image matching beyond local colour search, seller-supplied sizing charts and video assets, final account erasure and retention rules, production promotion rules, replacement fulfilment, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.

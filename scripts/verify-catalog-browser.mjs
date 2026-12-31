@@ -62,6 +62,14 @@ try {
   assert.equal(await buyer.$$eval('.saved-tools',nodes=>nodes.length),1);
   assert.equal(await buyer.$$eval('#saved-report table',nodes=>nodes.length),0);
   await buyer.goto(origin+'/',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#style-journal button');
+  for(const width of [320,390,768,1024,1440]){
+    await buyer.setViewport({width,height:900});
+    assert(await buyer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'journal overflow '+width);
+  }
+  await buyer.click('#style-journal button:nth-child(2)');
+  assert.equal(await buyer.$eval('#style-journal h2',node=>node.textContent),'A lighter layer');
+  assert.equal(await buyer.$$eval('#style-journal article a',links=>links.length),2);
   await buyer.waitForSelector('#price-edits a');
   await buyer.evaluate(async()=>{
     const canvas=document.createElement('canvas');

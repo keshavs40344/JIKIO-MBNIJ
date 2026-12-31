@@ -346,3 +346,11 @@ test('photo swatches and recent suggestions skip unavailable inventory',()=>{
   assert.deepEqual(Array.from(ctx.colourMatches([a,b,c],[153,0,0]),x=>x.row.product.id),['b','a']);
   assert.deepEqual(Array.from(ctx.suggestFromViews([a,b,c],[a]),x=>x.product.id),['b']);
 });
+test('journal includes only two available marketplace pieces from paired categories',()=>{
+  const {ctx}=setup(),a=item('a',2500),b=item('b',800),c=item('c',10,0);
+  a.product.categoryId='cat_ethnic';b.product.categoryId=c.product.categoryId='cat_footwear';
+  assert.equal(ctx.styleStories([a,c]).length,0);
+  assert.equal(ctx.styleStories([a,c,b])[0].accent.product.id,'b');
+  b.product.marketplaceListed=false;
+  assert.equal(ctx.styleStories([a,b]).length,0);
+});
