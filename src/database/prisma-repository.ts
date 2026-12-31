@@ -1,3 +1,4 @@
+import { BuyerInquiries } from "./buyer-inquiries.js";
 import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
@@ -594,6 +595,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapUser(row) : null;
   }
 
+  readonly inquiries = new BuyerInquiries(()=>this.prisma);
   public async deliveryAddress(userId:string):Promise<OrderAddress | null> {
     return this.prisma.address.findFirst({where:{customerId:userId,isDefault:true},
       select:{recipientName:true,street:true,city:true,state:true,postalCode:true,country:true,phone:true}});
@@ -608,6 +610,20 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const row = await this.prisma.wishlist.findUnique({where:{customerId:userId},
       select:{items:{select:{productId:true},orderBy:{productId:"asc"}}}});
     return row?.items.map((item:{productId:string}) => item.productId) ?? [];
+  }
+  public async changeSavedProduct(userId:string,productId:string,saved:boolean):Promise<boolean> {
+    return this.runSerializableTransaction(async tx=>{
+      const list=await tx.wishlist.upsert({where:{customerId:userId},update:{updatedAt:new Date()},create:{customerId:userId}});
+      const wishlistId=list.id;
+      if(!saved)await tx.wishlistItem.deleteMany({where:{wishlistId,productId}});
+      else {
+        const existing=await tx.wishlistItem.findUnique({where:{wishlistId_productId:{wishlistId,productId}}});
+        if(existing)return true;
+        if(await tx.wishlistItem.count({where:{wishlistId}})>=200)return false;
+        await tx.wishlistItem.create({data:{wishlistId,productId}});
+      }
+      return true;
+    });
   }
   public async replaceSavedProducts(userId:string, ids:string[]) {
     await this.runSerializableTransaction(async tx => {

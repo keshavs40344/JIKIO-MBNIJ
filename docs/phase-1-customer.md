@@ -36,6 +36,16 @@ Paytm has a simulation path. Razorpay and Cashfree identifiers alone do not esta
 
 Homepage price bands use the lowest in-stock variant and non-overlapping thresholds of ₹5,000, ₹15,000 and ₹30,000. Recent suggestions use the current tab’s viewed products, category, material and occasion. A photo search compares average centre RGB with available seller swatches in the browser. It cannot identify patterns or recognize a garment. Size options show seller labels and current variant prices without inventing measurements.
 
+## Customer support and saved products
+
+Apply the additive buyer inquiry migration before using these features on PostgreSQL. The static public preview has no customer accounts or moderation controls.
+
+- Ask a question on a listed product. One question may be pending per customer and piece. The original message stays private. Under Admin → Reviews, edit a public question and answer before publishing. Declining a published answer removes it from the public list. Keep contact information out of public answers.
+- Configure approved product videos in IKIO_PRODUCT_VIDEOS_JSON as a JSON object mapping exact product slugs to 11-character YouTube IDs. No player loads until the shopper clicks. Missing configuration leaves video hidden.
+- Account → Questions and deletion requests supports submission and withdrawal. Owners can mark requests under review or decline. This workflow does not erase data or claim to resolve retention obligations.
+- Enable account wishlist sync on each signed-in page session. Each change saves one item. Account items refresh when the window regains focus or Wishlist opens. Reload ends sync. The existing manual backup replaces account items only after confirmation.
+- Select Exchange request on a returnable delivered item and describe the requested size or colour. Existing return quantity and ownership rules apply. Approval does not reserve or ship a replacement.
+
 ## Open product acceptance
 
-Remaining work includes full merchandising and editorial coverage, full garment image matching beyond local colour search, seller-supplied sizing charts and product video, buyer questions, automated wishlist synchronization, account deletion with retention rules, coupons, exchanges, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
+Remaining work includes full merchandising and editorial coverage, full garment image matching beyond local colour search, seller-supplied sizing charts and video assets, final account erasure and retention rules, coupons, replacement fulfilment, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.

@@ -80,7 +80,7 @@ const returnSubmission = z.strictObject({
   quantity: z.number().int().min(1).max(2147483647),
   reason: z.enum(returnReasons),
   notes: z.string().trim().max(600).optional(),
-});
+}).refine(row=>row.reason!=="EXCHANGE"||!!row.notes);
 const returnDecision = z.strictObject({
   decision: z.enum(returnDecisions),
   response: z.string().trim().max(600).optional(),
@@ -571,6 +571,88 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   });
 
+  const inquiryText = z.string().trim().min(5).max(500);
+  const inquiryOffset = z.coerce.number().int().min(0).max(100000).default(0);
+  const publicText = inquiryText.refine(text=>!/@|https?:|www\.|(?:\d[\s()+-]*){8}/i.test(text));
+  const inquiryReview = z.discriminatedUnion("status",[
+    z.strictObject({status:z.literal("PUBLISHED"), publicQuestion:publicText,answer:publicText}),
+    z.strictObject({status:z.literal("DECLINED")}),
+    z.strictObject({status:z.literal("REVIEWING")}),
+  ]);
+  app.get("/api/v1/products/:slug/questions", async(req,res)=>{
+    const listing=await listingFor(req,String(req.params.slug));
+    if(!listing)throw new ResourceNotFoundError("Product not found.");
+    const page=inquiryOffset.safeParse(req.query.offset);
+    if(!page.success){res.status(400).json({success:false});return;}
+    const rows=await repo.inquiries.list({productId:listing.product.id,status:"PUBLISHED"},page.data);
+    // Optional curated video IDs. Never create an embed from seller or shopper text.
+    let videoId=null;
+    try {
+      const ids=JSON.parse(process.env.IKIO_PRODUCT_VIDEOS_JSON || "{}");
+      const id=ids[listing.product.slug];
+      if(typeof id==="string" && /^[A-Za-z0-9_-]{11}$/.test(id)) videoId=id;
+    } catch { /* Invalid optional video configuration must not hide questions. */ }
+    res.json({success:true,videoId,hasMore:rows.length>20,
+      data:rows.slice(0,20).map(({publicQuestion,answer})=>({question:publicQuestion,answer}))});
+  });
+
+  app.post("/api/v1/products/:slug/questions", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const input=z.strictObject({message:inquiryText}).safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const listing=await listingFor(req,String(req.params.slug));
+    if(!listing)throw new ResourceNotFoundError("Product not found.");
+    const row=await repo.inquiries.submit({buyerId:req.user!.userId,productId:listing.product.id,
+      title:listing.product.title,message:input.data.message});
+    res.status(row?201:409).json({success:!!row});
+  });
+
+  app.post("/api/v1/customer/deletion-request", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if(!z.strictObject({confirm:z.literal(true)}).safeParse(req.body).success){
+      res.status(400).json({success:false});return;
+    }
+    const row=await repo.inquiries.submit({buyerId:req.user!.userId,productId:null,
+      title:"Account deletion request",message:"Request for account and personal data deletion."});
+    res.status(row?201:409).json({success:!!row});
+  });
+
+  app.get("/api/v1/customer/inquiries", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const page=inquiryOffset.safeParse(req.query.offset);
+    if(!page.success){res.status(400).json({success:false});return;}
+    const rows=await repo.inquiries.list({buyerId:req.user!.userId},page.data);
+    res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
+      data:rows.slice(0,20).map(({id,title,message,status,answer})=>({id,title,message,status,answer:status==="PUBLISHED"?answer:null}))});
+  });
+
+  app.delete("/api/v1/customer/inquiries/:id", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const ok=await repo.inquiries.decide(String(req.params.id),req.user!.userId,{status:"WITHDRAWN"});
+    res.status(ok?200:404).json({success:ok});
+  });
+
+  app.get("/api/v1/admin/inquiries", authenticate, async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const page=z.object({status:z.enum(["OPEN","PUBLISHED","REVIEWING"]).default("OPEN"),offset:inquiryOffset}).safeParse(req.query);
+    if(!page.success){res.status(400).json({success:false});return;}
+    const rows=await repo.inquiries.list({status:page.data.status},page.data.offset);
+    res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
+      data:rows.slice(0,20).map(({id,title,message,status,productId,buyerId,publicQuestion,answer})=>
+        ({id,title,message,status,productId,publicQuestion,answer,...(!productId?{buyerId}:{})}))});
+  });
+
+  app.patch("/api/v1/admin/inquiries/:id", authenticate, async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input=inquiryReview.safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const id=String(req.params.id);
+    const ok=await repo.inquiries.decide(id,req.user!.userId,input.data);
+    if(ok)await auditLogger.logSecurityEvent({actorId:req.user!.userId,actorRole:req.user!.role,
+      targetType:"BuyerInquiry",targetId:id,action:"INQUIRY_REVIEWED",clientIp:req.ip,details:{status:input.data.status}});
+    res.status(ok?200:409).json({success:ok});
+  });
+
   app.get("/api/v1/products/:slug/reviews", optionalAuthenticate, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const listing = await listingFor(req, String(req.params.slug));
@@ -899,6 +981,24 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       await repo.replaceSavedProducts(userId,ids);
     }
     res.set("Cache-Control","private, no-store").json({success:true});
+  });
+
+  app.get("/api/v1/customer/wishlist",authenticate,async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    res.set("Cache-Control","private, no-store").json({success:true,data:await repo.savedProducts(req.user!.userId)});
+  });
+  app.patch("/api/v1/customer/wishlist",authenticate,async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const parsed=z.strictObject({productId:z.string().min(1).max(120),saved:z.boolean()}).safeParse(req.body);
+    if(!parsed.success){res.status(400).json({success:false});return;}
+    const {productId,saved}=parsed.data;
+    if(saved){
+      const scope=await storefrontFor(req);
+      const listings=await repo.listApprovedProducts({storefrontSellerId:scope?.id});
+      if(!listings.some(item=>item.product.id===productId))throw new ResourceNotFoundError("Unavailable product");
+    }
+    const ok=await repo.changeSavedProduct(req.user!.userId,productId,saved);
+    res.set("Cache-Control","private, no-store").status(ok?200:409).json({success:ok});
   });
 
   app.get("/api/v1/customer/profile", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {

@@ -116,10 +116,24 @@ try {
     .send({ visibility: "STORE" }).expect(403);
   await api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", seller)
     .send({ marketplaceListed: false, storeListed: false }).expect(400);
+  const wishlist="/api/v1/customer/wishlist";
+  const wish=(saved:boolean)=>api.patch(wishlist).set("Authorization",customer).send({productId:listing.id,saved});
+  await wish(false).expect(200);
+  await wish(true).expect(200);
+  await wish(true).expect(200);
+  const qPath=productPath+"/questions";
+  const ask=()=>api.post(qPath).set("Authorization",customer).send({message:"Private sample size question"});
+  assert.deepEqual((await Promise.all([ask(),ask()])).map(r=>r.status).sort(),[201,409]);
+  const question=(await api.get("/api/v1/customer/inquiries").set("Authorization",customer).expect(200)).body.data[0];
+  await api.patch("/api/v1/admin/inquiries/"+question.id).set("Authorization",admin)
+    .send({status:"PUBLISHED",publicQuestion:"Is sizing listed?",answer:"See the size and colour guide."}).expect(200);
   await setVisibility("STORE").expect(200);
   const marketplace = await api.get(`/api/v1/products?q=${encodeURIComponent(listing.title)}`).expect(200);
   assert.equal(marketplace.body.count, 0);
   await api.get(productPath).expect(404);
+  await wish(true).expect(404);
+  await api.get(qPath).expect(404);
+  await api.get(qPath+"?store="+storeSellerId).expect(200);
   await api.get(productPath + "/reviews").expect(404);
   await api.get(productPath + "?store=other_seller").expect(404);
   await api.get(productPath + "?store=" + storeSellerId).expect(200);
@@ -172,6 +186,8 @@ try {
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
   await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);
+  const replies=await api.get(qPath).expect(200);
+  assert.deepEqual(replies.body.data,[{question:"Is sizing listed?",answer:"See the size and colour guide."}]);
   const buyerSaved = await api.get(buyerSavedPath).set("Authorization",customer).expect(200);
   assert.deepEqual(buyerSaved.body.data,{address:checkout.shippingAddress,products:[listing.id]});
   await api.put(buyerSavedPath).set("Authorization",customer).send({address:null}).expect(200);

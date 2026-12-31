@@ -50,3 +50,8 @@
 .review-queue-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
 .review-panel [hidden], .review-panel[hidden], #pdp-reviews-jump[hidden] { display: none !important; }
 @media (max-width: 680px) { .review-layout { grid-template-columns: 1fr; } .review-queue-head { flex-wrap: wrap; } }
+#piece-questions,#buyer-requests,#inquiry-rows {overflow-wrap:anywhere}
+#piece-questions summary {padding-block:12px;cursor:pointer;font-weight:600}
+#piece-questions details {border-bottom:1px solid #c7b9ab;padding-bottom:12px}
+#piece-answers,#piece-video:not(:empty),#buyer-requests p {margin:16px 0}
+#piece-question textarea,#inquiry-rows textarea {display:block;width:100%;min-height:84px;padding:12px;font:inherit}

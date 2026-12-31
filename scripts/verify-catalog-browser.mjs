@@ -101,6 +101,25 @@ try {
   });
   await buyer.reload({waitUntil:'domcontentloaded'});
   await buyer.waitForSelector('#saved-account-status');
+  await buyer.evaluate(async()=>{
+    await setWishlistSync(true);
+    if(!syncActive)throw Error('Sync activation failed');
+    await editAccountWishlist('prod_katan_sari');
+    if(state.wishlist.includes('prod_katan_sari'))throw Error('Account removal failed');
+    await setWishlistSync(false);
+    if(!state.wishlist.includes('prod_katan_sari'))throw Error('Browser list changed');
+  });
+  await buyer.goto(origin+'/product/katan-silk-handloom-sari',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#piece-question textarea',{visible:true});
+  await buyer.type('#piece-question textarea','What type of weave is used?');
+  await buyer.click('#piece-question button');
+  await buyer.waitForFunction(()=>document.querySelector('#piece-feedback').textContent.includes('Question received'));
+  await buyer.goto(origin+'/account',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#buyer-requests');
+  await buyer.evaluate(async()=>{await requestRemoval();});
+  assert.match(await buyer.$eval('#buyer-requests',el=>el.textContent),/Account deletion request/);
+  await buyer.evaluate(()=>document.querySelector('#buyer-requests button').click());
+  await buyer.waitForFunction(()=>document.querySelector('#buyer-requests').textContent.includes('WITHDRAWN'));
   await buyer.close();
   const noScript = await browser.newPage();
   await noScript.setJavaScriptEnabled(false);
