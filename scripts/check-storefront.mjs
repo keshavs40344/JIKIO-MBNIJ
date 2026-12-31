@@ -169,12 +169,14 @@ test('Seller orders classify sales origin independently of payment and fulfillme
   const body=nodes['seller-orders-table-body']={};
   const order={id:'a',status:'PLACED',paymentStatus:'PAID',netSellerAmount:100,parentOrderNumber:'P',subOrderNumber:'S'};
   ctx.fetch=async()=>({ok:true,json:async()=>({success:true,data:[
-    {...order,storeSellerId:'icm'}, {...order,id:'b',paymentStatus:'PENDING'}
+    {...order,storeSellerId:'icm',cancellationAllowed:true}, {...order,id:'b',paymentStatus:'PENDING',cancellationAllowed:false}
   ]})});
   await ctx.loadSellerOrders();
   assert.match(body.innerHTML,/data-channel="store" data-priority="action"/);
   assert.match(body.innerHTML,/data-channel="marketplace" data-priority="payment"/);
   assert.equal((body.innerHTML.match(/Start processing/g)||[]).length,1);
+  assert.equal((body.innerHTML.match(/Confirm demo cancellation/g)||[]).length,1);
+  assert.match(body.innerHTML,/No real refund/);
 });
 
 function listingFixture() {

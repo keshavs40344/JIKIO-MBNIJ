@@ -2808,13 +2808,14 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async listSellerSubOrders(sellerId: string) {
     const rows = await this.prisma.fulfilmentSubOrder.findMany({
       where: { sellerId },
-      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true } } },
+      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true, paymentMethod: true } } },
       orderBy: { createdAt: "desc" },
     });
     return rows.map((row: any) => ({
       ...this.mapSubOrder(row), paymentStatus: row.parentOrder.paymentStatus as OrderPaymentStatus,
       parentOrderNumber: row.parentOrder.orderNumber,
       storeSellerId: row.parentOrder.storeSellerId ?? null,
+      orderPaymentMethod: row.parentOrder.paymentMethod,
     }));
   }
 
@@ -2893,11 +2894,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
   }
 
-  public async cancelSubOrder(subOrderId: string, reason: string): Promise<FulfilmentSubOrderRecord> {
+  public async cancelSubOrder(subOrderId: string, reason: string, demoOnly = false): Promise<FulfilmentSubOrderRecord> {
     const updated = await this.runSerializableTransaction(async (tx: any) => {
       const sub = await tx.fulfilmentSubOrder.findUnique({
         where: { id: subOrderId },
-        include: { items: true, parentOrder: { select: { paymentStatus: true } } },
+        include: { items: true, parentOrder: { select: { paymentStatus: true, paymentMethod: true } } },
       });
       if (!sub) throw new Error("Sub-order not found.");
       if (![FulfilmentStatus.PLACED, FulfilmentStatus.PROCESSING].includes(sub.status)) {
@@ -2905,6 +2906,9 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       }
       if (sub.parentOrder.paymentStatus !== OrderPaymentStatus.PAID) {
         throw new OrderStateError("Only paid orders can use seller cancellation.");
+      }
+      if (demoOnly && sub.parentOrder.paymentMethod !== "DEMO") {
+        throw new OrderStateError("Only explicit DEMO payments can be cancelled by sellers. Contact the owner for payment reconciliation.");
       }
 
       const prevStatus = sub.status;

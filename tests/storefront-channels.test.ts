@@ -4,7 +4,7 @@ import { createApp } from "../src/server/app.js";
 import { FoundationRepository } from "../src/database/repository.js";
 import { TokenService } from "../src/auth/token.service.js";
 import { UserRole, VerificationStatus } from "../src/types/auth.js";
-import { ProductModerationStatus } from "../src/types/marketplace.js";
+import { LedgerEntryType, OrderPaymentStatus, ProductModerationStatus } from "../src/types/marketplace.js";
 import { storefrontRouting } from "../src/storefront/channels.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -30,10 +30,57 @@ async function setup() {
   if (!banaras || !jaipur) throw new Error("Missing seller fixtures.");
   const own = (await repo.listApprovedProducts({ storefrontSellerId: banaras.id }))[0];
   const other = (await repo.listApprovedProducts({ storefrontSellerId: jaipur.id }))[0];
-  return { repo, app, banaras, jaipur, own, other, createToken };
+  return { repo, app, banaras, jaipur, own, other, createToken, tokens };
 }
 
 describe("JIKIO sales channels", () => {
+  it("allows explicit demo cancellation once, validates reasons and rejects live, foreign and unpaid packages", async () => {
+    const { repo, app, own, banaras, jaipur, createToken, tokens } = await setup();
+    const buyerId = "cancel-buyer";
+    const buyer = "Bearer " + await createToken(buyerId, UserRole.CUSTOMER);
+    const seller = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);
+    const second = "Bearer " + await createToken(jaipur.userId, UserRole.APPROVED_SELLER);
+    const admin = "Bearer " + await createToken("cancel-admin", UserRole.SUPER_ADMIN);
+    const variantId = own.variants[0].id;
+    const stock = async () => (await repo.findVariantById(variantId))?.availableStock;
+    const before = await stock();
+    const placed = await app.post("/api/v1/checkout/create-order").set("Authorization",buyer)
+      .send({items:[{variantId,quantity:1}],shippingAddress:address,paymentMethod:"DEMO"}).expect(201);
+    const id = placed.body.data.id;
+    const orders = async (server = app) => (await server.get("/api/v1/seller/orders").set("Authorization",seller).expect(200)).body.data;
+    const row = (await orders()).find((x:{parentOrderId:string})=>x.parentOrderId===id);
+    expect(row.cancellationAllowed).toBe(true);
+    expect(row.orderPaymentMethod).toBeUndefined();
+    const cancelPath = (partId:string) => "/api/v1/seller/sub-orders/"+partId+"/cancel";
+    const cancel = (auth:string, body:object = {reason:"Stock unavailable"}, server=app) => server.post(cancelPath(row.id)).set("Authorization",auth).send(body);
+    const beforeLedger = await repo.listSellerLedger(banaras.id);
+    await cancel(second).expect(404);
+    await cancel(buyer).expect(403);
+    await cancel(admin).expect(403);
+    for(const bad of [{reason:{}},{reason:" "},{reason:"x".repeat(201)},{reason:"OK",extra:true}]) await cancel(seller,bad).expect(400);
+    const disabled = request(createApp({repo,tokenService:tokens,allowSimulatedCheckout:false}));
+    expect((await orders(disabled)).find((x:{id:string})=>x.id===row.id).cancellationAllowed).toBe(false);
+    await cancel(seller,{reason:"Stock unavailable"},disabled).expect(409);
+    expect(await stock()).toBe((before ?? 0)-1);
+    expect(await repo.listSellerLedger(banaras.id)).toEqual(beforeLedger);
+    // Duplicate simultaneous submissions must never restore inventory or credit twice.
+    const attempts = await Promise.all([cancel(seller),cancel(seller)]);
+    expect(attempts.map(x=>x.status).sort()).toEqual([200,409]);
+    expect(await stock()).toBe(before);
+    const ledger = await repo.listSellerLedger(banaras.id);
+    expect(ledger.filter(x=>x.subOrderId===row.id && x.entryType===LedgerEntryType.RETURN_DEBIT)).toHaveLength(1);
+    expect((await orders()).find((x:{id:string})=>x.id===row.id)).toMatchObject({status:"CANCELLED",cancellationAllowed:false});
+    for (const [paymentMethod,paymentStatus] of [["CARD",OrderPaymentStatus.PAID],["DEMO",OrderPaymentStatus.PENDING]] as const) {
+      const fixture=await repo.createCustomerOrder(buyerId,buyerId+"@test.example",[{variantId,quantity:1}],address,paymentStatus,{paymentMethod});
+      const part=fixture.subOrders[0];
+      expect((await orders()).find((x:{id:string})=>x.id===part.id).cancellationAllowed).toBe(false);
+      const snapshot=await stock(), entries=await repo.listSellerLedger(banaras.id);
+      await app.post(cancelPath(part.id)).set("Authorization",seller).send({reason:"Order correction"}).expect(409);
+      expect(await stock()).toBe(snapshot);
+      expect(await repo.listSellerLedger(banaras.id)).toEqual(entries);
+    }
+  });
+
   it("saves private seller drafts, validates input and protects concurrent revisions", async () => {
     const { repo, app, own, other, banaras, jaipur, createToken } = await setup();
     const seller = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);

@@ -143,11 +143,18 @@ async function loadSellerOrders() {
         ${next[0] === 'DISPATCHED' ? '<label>Carrier (optional) <input name="carrier" maxlength="100"></label><label>Tracking number (optional) <input name="tracking" maxlength="100"></label>' : ''}
         <button type="submit" class="btn btn-gold btn-sm">${next[1]}</button>
       </form>` : '—';
+      const cancellation = order.cancellationAllowed === true ? `<details class="seller-demo-cancellation">
+        <summary>Cancel demo package</summary>
+        <form onsubmit="cancelSellerDemoOrder(event)" data-order="${escapeHtml(order.id)}">
+          <p>Restores sample stock and reverses the demo settlement. No real refund.</p>
+          <label>Reason <select name="reason" required><option value="">Select a reason</option><option>Stock unavailable</option><option>Unable to dispatch</option><option>Order correction</option></select></label>
+          <button type="submit" class="btn btn-sm">Confirm demo cancellation</button>
+        </form></details>` : '';
       return `<tr data-channel="${order.storeSellerId ? 'store' : 'marketplace'}" data-priority="${order.paymentStatus !== 'PAID' ? 'payment' : next ? 'action' : 'other'}"><td>${escapeHtml(order.subOrderNumber)}</td><td>${escapeHtml(order.parentOrderNumber)}<br><small>${order.storeSellerId ? 'Storefront' : 'Marketplace'}</small></td>
         <td>${escapeHtml([order.carrierName, order.trackingNumber].filter(Boolean).join(' · ')) || '—'}</td>
         <td><span class="status-pill ${escapeHtml(order.status.toLowerCase())}">${escapeHtml(label)}</span>
         ${order.paymentStatus === 'PAID' ? '' : `<div>Payment ${escapeHtml(orderStatusLabel(order.paymentStatus))}</div>`}</td>
-        <td>${formatPrice(order.netSellerAmount)}</td><td>${form}</td></tr>`;
+        <td>${formatPrice(order.netSellerAmount)}</td><td>${form}${cancellation}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="text-center">No orders assigned.</td></tr>';
     mountWorklist(tbody, 'Search orders', {action:'Ready for action', payment:'Payment not confirmed', other:'Other paid orders'}, orderChannels);
   } catch (error) {
@@ -180,6 +187,30 @@ async function fulfillOrder(event) {
   } finally {
     button.disabled = false;
   }
+}
+
+async function cancelSellerDemoOrder(event) {
+  event.preventDefault();
+  const form = event.currentTarget, token = state.sellerToken;
+  const button = form.querySelector('button');
+  if (!token || state.sellerRole !== 'APPROVED_SELLER' || button.disabled) return;
+  const fields = new FormData(form), reason = fields.get('reason');
+  if (!reason) return;
+  button.disabled = true;
+  try {
+    const res = await fetch(`/api/v1/seller/sub-orders/${encodeURIComponent(form.dataset.order)}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ reason }),
+    });
+    const json = await res.json();
+    if (token !== state.sellerToken || state.sellerRole !== 'APPROVED_SELLER') return;
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Could not cancel the demo package.');
+    showToast('Demo package cancelled. No real refund initiated.');
+    await loadSellerOrders();
+  } catch (error) {
+    if (token === state.sellerToken && state.sellerRole === 'APPROVED_SELLER') showToast(error.message);
+  } finally { button.disabled = false; }
 }
 
 let sellerListingRevision = 0;

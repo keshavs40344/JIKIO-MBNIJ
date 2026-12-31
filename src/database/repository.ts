@@ -83,6 +83,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private products: Map<string, ProductRecord> = new Map();
   private variants: Map<string, ProductVariantRecord> = new Map();
   private orders: Map<string, CustomerOrderRecord> = new Map();
+  private orderPaymentMethods = new Map<string, string>();
   private subOrders: Map<string, FulfilmentSubOrderRecord> = new Map();
   private productReviews = new Map<string, PublishedReview & {
     id: string; productId: string; customerId: string; status: ReviewStatus;
@@ -1525,6 +1526,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     for (const subOrder of subOrdersList) this.subOrders.set(subOrder.id, subOrder);
     for (const entry of ledgerEntries) this.appendLedgerEntry(entry);
     this.orders.set(parentOrderId, customerOrder);
+    this.orderPaymentMethods.set(parentOrderId, options?.paymentMethod || (initialPaymentStatus === OrderPaymentStatus.PENDING ? "PAYTM" : "DIRECT"));
     return customerOrder;
   }
 
@@ -1809,12 +1811,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return sub ? { ...sub } : null;
   }
 
-  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[]> {
-    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[] = [];
+  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null; orderPaymentMethod?: string })[]> {
+    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null; orderPaymentMethod?: string })[] = [];
     for (const sub of this.subOrders.values()) {
       if (sub.sellerId === sellerId) {
         const order = this.orders.get(sub.parentOrderId);
-        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber, storeSellerId: order?.storeSellerId ?? null });
+        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber, storeSellerId: order?.storeSellerId ?? null, orderPaymentMethod: this.orderPaymentMethods.get(sub.parentOrderId) });
       }
     }
     return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -1846,7 +1848,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   public async cancelSubOrder(
     subOrderId: string,
-    reason: string
+    reason: string,
+    demoOnly = false
   ): Promise<FulfilmentSubOrderRecord> {
     const sub = this.subOrders.get(subOrderId);
     if (!sub) throw new Error("Sub-order not found.");
@@ -1855,6 +1858,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
     if (this.orders.get(sub.parentOrderId)?.paymentStatus !== OrderPaymentStatus.PAID) {
       throw new OrderStateError("Only paid orders can use seller cancellation.");
+    }
+    if (demoOnly && this.orderPaymentMethods.get(sub.parentOrderId) !== "DEMO") {
+      throw new OrderStateError("Only explicit DEMO payments can be cancelled by sellers. Contact the owner for payment reconciliation.");
     }
 
     sub.status = FulfilmentStatus.CANCELLED;
