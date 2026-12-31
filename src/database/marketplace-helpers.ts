@@ -99,6 +99,11 @@ export function validatePolicyConfigPatch(
 }
 
 export const MAX_INVENTORY_STOCK = 1_000_000;
+export function validateAvailableStock(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_INVENTORY_STOCK) {
+    throw new Error("Invalid stock quantity: use a whole number between 0 and 1000000.");
+  }
+}
 const MAX_VARIANT_PRICE = 9_999_999_999.99;
 
 export function validateVariantFinancialInputs(v: {

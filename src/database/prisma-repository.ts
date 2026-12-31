@@ -70,6 +70,7 @@ import {
   validatePolicyConfigPatch,
   validateVariantFinancialInputs,
   resolveVariantEditTargets,
+  validateAvailableStock,
   VariantResolutionLookup,
 } from "./marketplace-helpers.js";
 
@@ -1208,6 +1209,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       mrp?: number;
       costPrice?: number | null;
       availableStock: number;
+      expectedAvailableStock?: number;
       colorName?: string;
       colorHex?: string;
       sizeName?: string;
@@ -1270,7 +1272,12 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         const targets = resolveVariantEditTargets(variantsUpdates, (existing.variants || []) as {id:string;sku:string;mrp:any;price:any;inventory:any}[]);
         for (const [index, vUp] of variantsUpdates.entries()) {
           const existingVar = targets[index];
-          if (existingVar) validateVariantFinancialInputs({ ...vUp, mrp: vUp.mrp ?? toNum(existingVar.mrp) });
+          if (existingVar) {
+            if (vUp.expectedAvailableStock !== undefined && existingVar.inventory?.availableStock !== vUp.expectedAvailableStock) {
+              throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+            }
+            validateVariantFinancialInputs({ ...vUp, mrp: vUp.mrp ?? toNum(existingVar.mrp) });
+          }
 
           if (!existingVar) {
             materialTaxAttributesChanged = true;
@@ -1767,34 +1774,25 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
   }
 
-  public async updateVariantStock(variantId: string, availableStock: number): Promise<void> {
-    if (typeof availableStock !== "number" || availableStock < 0) {
-      throw new Error("Available stock cannot be negative.");
-    }
-    const existingInv = await this.prisma.inventory.findUnique({ where: { variantId } });
-    if (!existingInv) throw new Error("Variant not found.");
-
-    const delta = availableStock - existingInv.availableStock;
-    await this.runTransaction(async (tx: any) => {
+  public async updateVariantStock(variantId: string, availableStock: number, expectedAvailableStock?: number): Promise<void> {
+    validateAvailableStock(availableStock);
+    await this.runSerializableTransaction(async (tx: any) => {
+      const existingInv = await tx.inventory.findUnique({ where: { variantId } });
+      if (!existingInv) throw new Error("Variant not found.");
+      if (expectedAvailableStock !== undefined && existingInv.availableStock !== expectedAvailableStock) {
+        throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+      }
+      const delta = availableStock - existingInv.availableStock;
+      if (delta === 0) return;
       await tx.inventory.update({
         where: { variantId },
-        data: {
-          availableStock,
-          version: { increment: 1 },
-          updatedAt: new Date(),
-        },
+        data: { availableStock, version: { increment: 1 }, updatedAt: new Date() },
       });
       await tx.inventoryMovement.create({
         data: {
-          id: crypto.randomUUID(),
-          variantId,
-          inventoryId: existingInv.id,
-          movementType: "ADJUSTMENT",
-          quantityDelta: delta,
-          availableAfter: availableStock,
-          reservedAfter: existingInv.reservedStock,
-          referenceType: "ManualStockUpdate",
-          referenceId: variantId,
+          id: crypto.randomUUID(), variantId, inventoryId: existingInv.id,
+          movementType: "ADJUSTMENT", quantityDelta: delta, availableAfter: availableStock,
+          reservedAfter: existingInv.reservedStock, referenceType: "ManualStockUpdate", referenceId: variantId,
         },
       });
     });

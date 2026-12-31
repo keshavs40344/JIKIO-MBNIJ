@@ -133,6 +133,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
       mrp?: number;
       costPrice?: number | null;
       availableStock: number;
+      expectedAvailableStock?: number;
       colorName?: string;
       colorHex?: string;
       sizeName?: string;
@@ -176,7 +177,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     reason?: string,
     reviewerUserId?: string
   ): Promise<void>;
-  updateVariantStock(variantId: string, availableStock: number): Promise<void>;
+  updateVariantStock(variantId: string, availableStock: number, expectedAvailableStock?: number): Promise<void>;
   updateProductActiveStatus(productId: string, isActive: boolean): Promise<void>;
 
   // Cart, Orders, Payments & Fulfilment

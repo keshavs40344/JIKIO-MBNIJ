@@ -13,6 +13,7 @@ import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
 import { z } from "zod";
+import { MAX_INVENTORY_STOCK } from "../database/marketplace-helpers.js";
 import { FoundationRepository } from "../database/repository.js";
 import type { MarketplaceRepository } from "../database/repository.interface.js";
 import { reviewPageSize } from "../types/product-review.js";
@@ -127,14 +128,15 @@ const variantFields = {
   price: variantMoney,
   mrp: variantMoney.optional(),
   costPrice: variantMoney.nullable().optional(),
-  availableStock: z.number().int().min(0).max(1_000_000),
+  availableStock: z.number().int().min(0).max(MAX_INVENTORY_STOCK),
   colorName: z.string().trim().min(1).max(80).optional(),
   colorHex: z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional(),
   sizeName: z.string().trim().min(1).max(80).optional(),
 };
 const createSellerVariants = z.array(z.strictObject({ ...variantFields, reservedStock: z.literal(0).optional() }))
   .min(1).max(100);
-const editSellerVariants = z.array(z.strictObject({ ...variantFields, id: z.string().trim().min(1).max(128).optional() }))
+const expectedStock = z.number().int().min(0).max(2_147_483_647);
+const editSellerVariants = z.array(z.strictObject({ ...variantFields, id: z.string().trim().min(1).max(128).optional(), expectedAvailableStock: expectedStock.optional() }))
   .min(1).max(100);
 const sellerDemoCancellation = z.strictObject({
   reason: z.string().trim().min(1).max(200).optional(),
@@ -1610,7 +1612,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           return;
         }
       }
-      const safeVariants = input?.success ? input.data : undefined;
+      // A price/metadata edit without a stock revision may leave stock unchanged,
+      // but cannot overwrite a quantity that changed after the client read it.
+      const safeVariants = input?.success ? input.data.map(v => ({
+        ...v, expectedAvailableStock: v.expectedAvailableStock ?? v.availableStock,
+      })) : undefined;
 
       const updates: Partial<ProductRecord> = {};
       if (title !== undefined) updates.title = title;
@@ -1749,11 +1755,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.patch("/api/v1/seller/variants/:id/stock", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const variantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { availableStock } = req.body;
-      if (!Number.isSafeInteger(availableStock) || availableStock < 0) {
-        res.status(400).json({ success: false, error: { message: "availableStock must be a non-negative whole number." } });
+      const parsed = z.strictObject({
+        availableStock: z.number().int().min(0).max(MAX_INVENTORY_STOCK),
+        expectedAvailableStock: expectedStock,
+      }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Provide availableStock (0–1000000) and the previously displayed expectedAvailableStock, both whole numbers." } });
         return;
       }
+      const { availableStock, expectedAvailableStock } = parsed.data;
 
       const variant = await repo.findVariantById(variantId);
       if (!variant) {
@@ -1771,7 +1781,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         }
       }
 
-      await repo.updateVariantStock(variantId, availableStock);
+      await repo.updateVariantStock(variantId, availableStock, expectedAvailableStock);
       res.status(200).json({ success: true, message: `Variant stock updated to ${availableStock}.` });
     } catch (err) {
       next(err);
