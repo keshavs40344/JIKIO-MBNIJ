@@ -16,7 +16,7 @@ async function setup(){
     await repo.createSession({id:sessionId,userId:id,tokenHash:sessionId,createdAt:now,expiresAt:new Date(Date.now()+900000)});
     return "Bearer "+tokenService.signAccessToken({userId:id,email,role,sessionId});
   }
-  return {api,a:await session("buyer-a",UserRole.CUSTOMER),b:await session("buyer-b",UserRole.CUSTOMER),owner:await session("owner",UserRole.SUPER_ADMIN)};
+  return {api,repo,a:await session("buyer-a",UserRole.CUSTOMER),b:await session("buyer-b",UserRole.CUSTOMER),owner:await session("owner",UserRole.SUPER_ADMIN)};
 }
 const product="/api/v1/products/katan-silk-handloom-sari/questions";
 const mine="/api/v1/customer/inquiries",queue="/api/v1/admin/inquiries";
@@ -85,4 +85,30 @@ it("requires exchange preferences and rejects unrelated order items",async()=>{
     .send({reason:"EXCHANGE",orderItemId:"absent",quantity:1,notes});
   await submit("  ").expect(400);
   await submit("Size M").expect(404);
+});
+
+it("waives only simulated platform delivery and reconciles the order split on retry",async()=>{
+  const {api,a,repo}=await setup();
+  repo.updatePolicyConfig({freeShippingThreshold:50000,standardShippingFee:250});
+  const items=(await Promise.all(["katan-silk-handloom-sari","handcrafted-zardozi-leather-mojaris"]
+    .map(slug=>repo.findProductBySlug(slug)))).map(row=>({variantId:row!.variants[0].id,quantity:1}));
+  const price="/api/v1/cart/reprice";
+  const noDemo=request(createApp({repo,allowSimulatedCheckout:false}));
+  await noDemo.post(price).send({items,coupon:"IKIODEMO"}).expect(400);
+  await api.post(price).send({items,coupon:"fake"}).expect(400);
+  const original=(await api.post(price).send({items}).expect(200)).body.data;
+  const applied=(await api.post(price).send({items,coupon:"IKIODEMO"}).expect(200)).body.data;
+  expect(applied.shippingSaved).toBe(250);
+  expect(applied.totalAmount).toBeCloseTo(original.totalAmount-250);
+  const order=(coupon?:string)=>api.post("/api/v1/checkout/create-order").set("Authorization",a)
+    .set("Idempotency-Key","a7fe0123-8e90-41eb-aefe-475ac1d20331")
+    .send({items,coupon,paymentMethod:"DEMO",shippingAddress:{recipientName:"Test Buyer",phone:"1111111111",
+      street:"Sample Road",postalCode:"110001",city:"Delhi",state:"Delhi",country:"India"}});
+  await order("fake").expect(400);
+  const result=(await order("IKIODEMO").expect(201)).body.data;
+  expect(result.totalAmount).toBe(applied.totalAmount);
+  expect(result.subOrders).toHaveLength(2);
+  expect(result.subOrders.every((part:{shippingFee:number})=>part.shippingFee===0)).toBe(true);
+  await order("IKIODEMO").expect(200);
+  await order().expect(409);
 });

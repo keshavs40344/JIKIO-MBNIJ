@@ -17,6 +17,7 @@ function writeList(key, value) {
 function switchStore(slug) {
   if (activeStore !== slug) {
     activeStore = slug;
+    selectedCoupon=undefined;
     state.cart = readList(shopCartKey());
     state.repricedCart = null;
     updateCartBadge();
@@ -1331,6 +1332,70 @@ function priceBand(price) {
   return 'above_30000';
 }
 
+function styleStories(rows) {
+  const available=rows.filter(row=>row.product.marketplaceListed!==false && Number.isFinite(listingPrice(row)));
+  const themes=[
+    ['cat_ethnic','cat_footwear','The drape and the shoe','Try the shoes before setting the hem. Keep the pleats just clear of the floor when you walk.'],
+    ['cat_women','cat_accessories','A lighter layer','Let a stole fall over one shoulder to keep the neckline visible. Pick up a small detail from the print in your accessories.'],
+    ['cat_wedding','cat_footwear','After the ceremony','Pair an occasion piece with flats for the evening. Check the length again if you change heel height.'],
+    ['cat_men','cat_accessories','A finishing touch','Keep the lines of a tailored jacket visible. Try a single accent at the collar or wrist.']
+  ];
+  return themes.flatMap(([a,b,title,copy])=>{
+    const lead=available.find(row=>row.product.categoryId===a);
+    const accent=available.find(row=>row.product.categoryId===b);
+    return lead&&accent?[{lead,accent,title,copy}]:[];
+  });
+}
+function renderStyleJournal(rows) {
+  const journal=document.getElementById('style-journal');
+  if(!journal)return;
+  const stories=activeStore?[]:styleStories(rows);
+  journal.hidden=!stories.length;
+  journal.replaceChildren();
+  if(!stories.length)return;
+  const article=document.createElement('article');
+  const nav=document.createElement('div');
+  nav.setAttribute('role','group');
+  nav.setAttribute('aria-label','Choose a styling story');
+  journal.append(nav,article);
+  function piece(row){
+    const anchor=document.createElement('a');
+    anchor.href='/product/'+encodeURIComponent(row.product.slug);
+    const picture=document.createElement('img');
+    picture.src=productImage(row.product.images?.[0]);
+    picture.alt='';picture.loading='lazy';picture.decoding='async';
+    const text=document.createElement('span');
+    text.textContent=row.product.title+' · From '+formatPrice(listingPrice(row));
+    anchor.append(picture,text);
+    return anchor;
+  }
+  function show(index){
+    const {lead,accent,title,copy}=stories[index];
+    [...nav.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+    const intro=document.createElement('div');
+    const eyebrow=document.createElement('small');
+    eyebrow.textContent='IKIO  /  STYLE JOURNAL     '+(index+1)+' OF '+stories.length;
+    const heading=document.createElement('h2');
+    heading.textContent=title;
+    const body=document.createElement('p');
+    body.textContent=copy;
+    const price=document.createElement('strong');
+    price.textContent='Two pieces from '+formatPrice(listingPrice(lead)+listingPrice(accent));
+    const note=document.createElement('p');
+    note.textContent='Sold separately. Select sizes and colours on each product page.';
+    intro.append(eyebrow,heading,body,price,note);
+    article.replaceChildren(intro,piece(lead),piece(accent));
+  }
+  stories.forEach((story,index)=>{
+    const button=document.createElement('button');
+    button.type='button';button.textContent=story.title;
+    button.onclick=()=>show(index);
+    nav.append(button);
+  });
+  article.setAttribute('aria-live','polite');
+  show(0);
+}
+
 function renderPriceEdits(rows) {
   const nav = document.getElementById('price-edits');
   if (!nav) return;
@@ -1517,6 +1582,7 @@ async function renderHomepageNewArrivals() {
     const arrivals = state.products || [];
     const totalCount = arrivals.length;
     renderPriceEdits(arrivals);
+    renderStyleJournal(arrivals);
 
     // Update browse all catalog links dynamically
     const desktopLink = document.getElementById('browse-full-catalog-link');
@@ -2736,7 +2802,13 @@ function updateWishlistBadge() {
 // --------------------------------------------------------------------------
 // PAGE 8: SHOPPING BAG / CART (/cart)
 // --------------------------------------------------------------------------
+let selectedCoupon;
+let cartDisplayVersion=0;
 async function renderCartPage() {
+  const version=++cartDisplayVersion;
+  const offer=document.getElementById('demo-offer');
+  if(offer)offer.hidden=true;
+  if(!state.cart.length)selectedCoupon=undefined;
   const container = document.getElementById('cart-items-container');
   const emptyState = document.getElementById('cart-empty-state');
   const contentGrid = document.getElementById('cart-content-grid');
@@ -2758,7 +2830,7 @@ async function renderCartPage() {
   // Request Authoritative Repricing from Backend
   const repriceData = await repriceCartOnBackend();
 
-  if (epoch !== routeEpoch || JSON.stringify(state.cart) !== snapshot) return;
+  if (version!==cartDisplayVersion || epoch !== routeEpoch || JSON.stringify(state.cart) !== snapshot) return;
   if (!repriceData || !repriceData.items) {
     if (shippingNoteEl) shippingNoteEl.textContent = 'Delivery charge unavailable.';
     if (container) container.innerHTML = '<p role="alert">Could not verify your bag total.</p><button type="button" class="btn btn-outline-dark" onclick="renderCartPage()">Try again</button>';
@@ -2769,6 +2841,18 @@ async function renderCartPage() {
     return;
   }
 
+  if(offer&&repriceData.demoCoupon){
+    offer.hidden=false;
+    const toggle=document.getElementById('toggle-demo-offer');
+    toggle.textContent=selectedCoupon?'Remove '+selectedCoupon:'Apply '+repriceData.demoCoupon;
+    toggle.onclick=()=>{
+      selectedCoupon=selectedCoupon?undefined:repriceData.demoCoupon;
+      renderCartPage();
+    };
+    document.getElementById('demo-offer-status').textContent=selectedCoupon?
+      'Demo platform delivery saving: '+formatPrice(repriceData.shippingSaved||0):
+      'Demo offer waives platform delivery fees only. Seller charges still apply.';
+  }
   // A hidden, delisted or unavailable item can remain in a previously saved bag.
   const checkout = document.querySelector('#view-cart a[href="/checkout"]');
   if (checkout) checkout.hidden = !repriceData.isValidForCheckout;
@@ -2842,7 +2926,7 @@ async function repriceCartOnBackend() {
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: state.cart, storefront: activeStore || undefined }),
+      body: JSON.stringify({ items: state.cart, storefront: activeStore || undefined, coupon:selectedCoupon }),
     });
     const json = await res.json();
     if (json.success) {
@@ -2954,6 +3038,7 @@ async function renderCheckoutPage() {
   else if (!reprice?.isValidForCheckout) mode.textContent = 'Review your bag before placing an order.';
   else mode.textContent = 'Demo checkout. Use a sample delivery address.';
   if (!reprice) return;
+  if (selectedCoupon && simulation && reprice.isValidForCheckout) mode.textContent+=' '+selectedCoupon+' saved '+formatPrice(reprice.shippingSaved||0)+' on platform delivery.';
   button.disabled = !simulation || !reprice.isValidForCheckout;
 
   const itemsList = document.getElementById('checkout-items-list');
@@ -3065,6 +3150,7 @@ async function submitPatronOrder(e) {
     items: state.cart,
     storefront: activeStore || undefined,
     paymentMethod: 'DEMO',
+    coupon:selectedCoupon,
     shippingAddress: {
       recipientName: name,
       street: address,
@@ -3103,6 +3189,7 @@ async function submitPatronOrder(e) {
         return;
       }
       // Clear cart
+      selectedCoupon=undefined;
       state.cart = [];
       writeList(shopCartKey(), []);
       updateCartBadge();

@@ -6229,3 +6229,24 @@ body.nav-drawer-open {
 .colour-finder p {margin-block:10px}
 .colour-finder input {max-width:100%}
 #history-picks h3 {font:26px Georgia,serif;margin:32px 0 16px}
+
+#style-journal {margin-block:clamp(36px,6vw,90px);color:#442632}
+#style-journal [role=group] {display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+#style-journal button {min-height:44px;background:#fffaf5;color:#472334;border:1px solid #c3ada2;padding:10px 15px;cursor:pointer}
+#style-journal button[aria-pressed=true] {background:#482333;color:#fff6ec}
+#style-journal article {display:grid;grid-template-columns:1.2fr 1fr 1fr;background:#f4ece2;overflow-wrap:anywhere}
+#style-journal article>div {padding:clamp(16px,3vw,46px);align-self:center}
+#style-journal small {letter-spacing:.12em}
+#style-journal h2 {font:clamp(30px,3.2vw,56px)/1.08 Georgia,serif;margin:18px 0}
+#style-journal p {font:16px/1.6 Georgia,serif;margin:16px 0}
+#style-journal p:last-child {font:14px/1.45 system-ui}
+#style-journal a {display:block;min-width:0;color:inherit}
+#style-journal img {display:block;width:100%;aspect-ratio:4/5;object-fit:cover}
+#style-journal span {display:block;padding:14px;line-height:1.5}
+#style-journal a:hover span {text-decoration:underline}
+#style-journal :focus-visible {outline:3px solid #976427;outline-offset:3px}
+@media(max-width:850px){
+  #style-journal article {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #style-journal article>div {grid-column:1/-1}
+  #style-journal button {flex:1 1 130px}
+}

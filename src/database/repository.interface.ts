@@ -37,6 +37,7 @@ export interface MarketplacePolicyConfig {
 }
 
 export interface OrderCreationOptions {
+  demoShippingCoupon?: boolean;
   storefrontSellerId?: string;
   idempotencyKey?: string;
   paymentMethod?: string;
