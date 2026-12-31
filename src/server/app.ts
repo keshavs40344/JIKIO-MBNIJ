@@ -129,7 +129,7 @@ const variantFields = {
   costPrice: variantMoney.nullable().optional(),
   availableStock: z.number().int().min(0).max(1_000_000),
   colorName: z.string().trim().min(1).max(80).optional(),
-  colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  colorHex: z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional(),
   sizeName: z.string().trim().min(1).max(80).optional(),
 };
 const createSellerVariants = z.array(z.strictObject({ ...variantFields, reservedStock: z.literal(0).optional() }))
@@ -1465,7 +1465,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       } = req.body ?? {};
       const input = createSellerVariants.safeParse(variants);
       if (!input.success || typeof title !== "string" || !title.trim() || title.length > 200 || typeof categoryId !== "string") {
-        res.status(400).json({success:false,error:{message:"Provide a title, category and 1–100 valid variants; stock must be a whole number and identity fields are server-managed."}});
+        res.status(400).json({success:false,error:{message: !input.success && input.error.issues.some(issue => issue.path.includes("price")) ? "Selling price must be a positive number in whole paise." : "Provide a title, category and 1–100 valid variants; stock must be a whole number and identity fields are server-managed."}});
         return;
       }
       const safeVariants = input.data.map(v => ({sku:v.sku,price:v.price,mrp:v.mrp ?? v.price,costPrice:v.costPrice,
@@ -1600,7 +1600,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       } = req.body ?? {};
       const input = variants === undefined ? undefined : editSellerVariants.safeParse(variants);
       if (input && !input.success) {
-        res.status(400).json({success:false,error:{message:"Provide 1–100 valid variant edits; stock must be a whole number and identity fields are server-managed."}});
+        res.status(400).json({success:false,error:{message: input.error.issues.some(issue => issue.path.includes("price")) ? "Selling price must be a positive number in whole paise." : "Provide 1–100 valid variant edits; stock must be a whole number and identity fields are server-managed."}});
         return;
       }
       if (categoryId !== undefined) {
