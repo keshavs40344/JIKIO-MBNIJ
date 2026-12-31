@@ -304,7 +304,7 @@ $('clear-local').onclick=()=>{
   cleaned.searchParams.delete('query');
   history.replaceState(null,'',cleaned);
   saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
-  try{ localStorage.removeItem(key) }catch{}
+  try{ localStorage.removeItem(key);localStorage.removeItem(demoShopDraftKey) }catch{}
   renderRecent();badges();renderRoute();
 };
 

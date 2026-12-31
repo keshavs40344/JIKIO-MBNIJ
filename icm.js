@@ -87,7 +87,117 @@ function icmBanner(){
     ${routeLink(icmRoute,'Shop the store ↗')}${routeLink('seller','Seller workspace →')}</div>
     <img alt="Emerald festive drape" src="icm-0.webp"></div>`;
 }
-const sellerSections=['Overview','Catalogue','Inventory','Orders','Returns','Settlements','Offers','Profile'];
+// Public Pages rehearsal only: synthetic text and existing sample inventory, no accounts or network writes.
+const demoShopDraftKey='ikio.icm.builder.v1';
+const demoShopDefault=()=>({headline:'Ishani Collection Mithila',intro:'',theme:'wine',feature:null,sections:[],seoTitle:'',seoDescription:''});
+function parseDemoShopDraft(raw){
+  try{
+    if(!raw||raw.length>4096)return demoShopDefault();
+    const d=JSON.parse(raw);
+    const text=(v,n)=>typeof v==='string'&&v.length<=n;
+    if(!d||!text(d.headline,80)||!d.headline.trim()||!text(d.intro,240)||!['wine','forest','ink'].includes(d.theme)||
+      !(d.feature===null||(Number.isInteger(d.feature)&&icmIds.includes(d.feature)))||
+      !Array.isArray(d.sections)||d.sections.length>3||new Set(d.sections).size!==d.sections.length||!d.sections.every(x=>['hero','catalogue','about'].includes(x))||
+      !text(d.seoTitle,80)||!text(d.seoDescription,160))return demoShopDefault();
+    return {headline:d.headline,intro:d.intro,theme:d.theme,feature:d.feature,sections:d.sections,seoTitle:d.seoTitle,seoDescription:d.seoDescription};
+  }catch{return demoShopDefault()}
+}
+function demoShopEditor(){
+  const sectionOptions='<option value="">None / default</option><option value="hero">Hero</option><option value="catalogue">Catalogue</option><option value="about">About</option>';
+  return `<section class="demo-shop-builder" aria-label="Demo website builder">
+    <p>Practice with sample content only. Drafts stay on this browser; nothing is published or sent to a server.</p>
+    <div class="demo-shop-grid"><div class="demo-shop-fields">
+      <label>Headline <input id="demo-shop-headline" maxlength="80"></label>
+      <label>Introduction <textarea id="demo-shop-intro" maxlength="240" rows="3"></textarea></label>
+      <label>Palette <select id="demo-shop-theme"><option value="wine">Wine</option><option value="forest">Forest</option><option value="ink">Ink</option></select></label>
+      <label>First piece <select id="demo-shop-feature"><option value="">Catalogue order</option></select></label>
+      ${[1,2,3].map(n=>`<label>Page section ${n} <select id="demo-shop-section${n}">${sectionOptions}</select></label>`).join('')}
+      <label>Export title <input id="demo-shop-title" maxlength="80"></label>
+      <label>Export description <textarea id="demo-shop-description" maxlength="160" rows="2"></textarea></label>
+      <div class="demo-shop-actions"><button id="demo-shop-save">Save on this browser</button><button id="demo-shop-reload">Load saved draft</button><button id="demo-shop-export">Download HTML</button></div>
+      <p role="status" id="demo-shop-status"></p>
+    </div><div class="demo-shop-stage"><div class="demo-shop-actions" aria-label="Preview width">
+      ${[['100%','Fit'],['768px','Tablet'],['375px','Phone']].map(([width,label],i)=>`<button data-demo-shop-width="${width}" aria-pressed="${i===0}">${label}</button>`).join('')}
+    </div><div class="demo-shop-preview" id="demo-shop-preview" inert></div></div></div>
+  </section>`;
+}
+function mountDemoShopEditor(){
+  const fields=['headline','intro','theme','feature','section1','section2','section3','title','description'];
+  const field=name=>$('demo-shop-'+name);
+  const preview=field('preview'),status=field('status');
+  let raw=null, storageOK=true;
+  const readStored=()=>{try{return localStorage.getItem(demoShopDraftKey)}catch{storageOK=false;return null}};
+  raw=readStored();
+  const listings=()=>icmIds.map(id=>pieces[id]).filter(p=>p&&item(p).active);
+  const fill=d=>{
+    field('feature').replaceChildren(new Option('Catalogue order',''));
+    for(const p of listings())field('feature').add(new Option(p.name,String(p.id)));
+    if(d.feature!==null&&!listings().some(p=>p.id===d.feature))field('feature').add(new Option('Unavailable piece — choose another',String(d.feature)));
+    field('headline').value=d.headline;field('intro').value=d.intro;field('theme').value=d.theme;field('feature').value=d.feature??'';
+    for(let i=1;i<=3;i++)field('section'+i).value=d.sections[i-1]||'';
+    field('title').value=d.seoTitle;field('description').value=d.seoDescription;
+  };
+  const draft=()=>({headline:field('headline').value.trim(),intro:field('intro').value.trim(),theme:field('theme').value,
+    feature:field('feature').value===''?null:Number(field('feature').value),sections:[1,2,3].map(n=>field('section'+n).value).filter(Boolean),
+    seoTitle:field('title').value.trim(),seoDescription:field('description').value.trim()});
+  const issue=d=>!d.headline?'Enter a headline.':new Set(d.sections).size!==d.sections.length?'Choose each section once.':d.feature!==null&&!listings().some(p=>p.id===d.feature)?'Featured piece is unavailable. Choose another.':'';
+  const create=(tag,content)=>{const el=document.createElement(tag);if(content!==undefined)el.textContent=content;return el};
+  const paint=d=>{
+    preview.replaceChildren();preview.dataset.theme=d.theme;
+    const sections=d.sections.length?d.sections:['hero','catalogue'];
+    for(const id of [...new Set(sections)]){
+      if(id==='hero'){
+        const head=create('header');head.append(create('small','ICM Madhubani'),create('h2',d.headline||'Ishani Collection Mithila'));
+        if(!sections.includes('about'))head.append(create('p',d.intro));preview.append(head);
+      }else if(id==='about'){
+        const about=create('section');about.append(create('h3','About the shop'),create('p',d.intro));preview.append(about);
+      }else{
+        const grid=create('div');grid.className='demo-shop-pieces';
+        const list=listings(),featured=list.find(p=>p.id===d.feature);
+        const ordered=featured?[featured,...list.filter(p=>p!==featured)]:list;
+        for(const p of ordered.slice(0,12)){
+          const card=create('article'),img=create('img');img.src=p.img;img.alt='';img.loading='lazy';
+          card.append(img,create('p',p.name));grid.append(card);
+        }
+        if(!ordered.length)grid.append(create('p','No listed demo pieces.'));preview.append(grid);
+      }
+    }
+  };
+  const refresh=()=>{
+    const d=draft(),problem=issue(d);paint(d);
+    field('save').disabled=!storageOK||!!problem;
+    field('export').disabled=!!problem;
+    status.textContent=problem||(!storageOK?'Browser storage unavailable. Preview remains usable.':JSON.stringify(d)===JSON.stringify(parseDemoShopDraft(raw))?'Saved/default draft.':'Unsaved sample changes.');
+  };
+  fill(parseDemoShopDraft(raw));refresh();
+  for(const name of fields)field(name).addEventListener('input',refresh);
+  field('save').onclick=()=>{
+    const d=draft();if(issue(d))return;
+    if(readStored()!==raw||!storageOK){status.textContent='Saved draft changed in another tab or storage is unavailable. Load saved draft before retrying.';return}
+    try{const next=JSON.stringify(d);localStorage.setItem(demoShopDraftKey,next);raw=next;status.textContent='Saved on this browser. Published shop unchanged.'}
+    catch{status.textContent='Storage failed. Your edits are still in the preview.'}
+  };
+  field('reload').onclick=()=>{raw=readStored();fill(parseDemoShopDraft(raw));refresh()};
+  for(const button of document.querySelectorAll('[data-demo-shop-width]'))button.onclick=()=>{
+    preview.style.width=button.dataset.demoShopWidth;
+    for(const other of document.querySelectorAll('[data-demo-shop-width]'))other.setAttribute('aria-pressed',String(other===button));
+  };
+  field('export').onclick=()=>{
+    const d=draft();if(issue(d))return;
+    const doc=document.implementation.createHTMLDocument(d.seoTitle||'ICM sample shop');
+    const charset=doc.createElement('meta');charset.setAttribute('charset','utf-8');doc.head.prepend(charset);
+    const referrer=doc.createElement('meta');referrer.name='referrer';referrer.content='no-referrer';doc.head.append(referrer);
+    const meta=doc.createElement('meta');meta.name='description';meta.content=d.seoDescription;doc.head.append(meta);
+    const viewport=doc.createElement('meta');viewport.name='viewport';viewport.content='width=device-width,initial-scale=1';doc.head.append(viewport);
+    const CSP=doc.createElement('meta');CSP.httpEquiv='Content-Security-Policy';CSP.content="default-src 'none'; img-src "+location.origin+"; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";doc.head.prepend(CSP);
+    const style=doc.createElement('style');style.textContent='body{margin:0;font:16px/1.5 Georgia,serif;background:#faf6ee;color:#28232c}header,section{padding:7%;text-align:center}header{color:#fffaf0;background:'+({wine:'#65223b',forest:'#163f38',ink:'#28232c'})[d.theme]+'}h2{font-size:clamp(2rem,6vw,4rem)}.demo-shop-pieces{padding:5%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:20px}img{width:100%;aspect-ratio:4/5;object-fit:cover}';doc.head.append(style);
+    const clone=preview.cloneNode(true);clone.removeAttribute('inert');clone.removeAttribute('style');
+    for(const img of clone.querySelectorAll('img'))img.src=new URL(img.getAttribute('src'),location.href).href;
+    doc.body.append(doc.importNode(clone,true));const notice=doc.createElement('p');notice.textContent='DEMO · Sample collection, no checkout or real orders.';doc.body.append(notice);
+    const link=document.createElement('a');const url=URL.createObjectURL(new Blob(['<!doctype html>'+doc.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));link.href=url;link.download='ICM-demo-shop.html';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
+}
+const sellerSections=['Overview','Catalogue','Inventory','Orders','Returns','Settlements','Offers','Profile','Shop page'];
 const sellerPath=i=>i?'seller/'+slug(sellerSections[i]):'seller';
 function sellerPage(){
   const index=sellerSections.findIndex((_,i)=>route===sellerPath(i));
@@ -126,10 +236,12 @@ function sellerPage(){
   if(index===6)body=`<h3>The Mithila edit</h3><p>10% off every listed ICM piece, rounded to the nearest rupee. Existing orders keep their price.</p><button id="sale">${practice.sale?'End':'Start'} 10% offer</button>`;
   if(index===7)body=`<h3>Ishani Collection Mithila</h3><p>ICM Madhubani · Bihar · DEMO-ICM-001</p><p>Registration is simulated. No identity, tax or banking documents are collected.</p>
     ${[['dispatch',[1,2,3,5]],['returns',[3,7,10,14]]].map(([k,opts])=>`<label>${k==='dispatch'?'Dispatch time':'Return window'} <select id="${k}">${opts.map(n=>`<option value="${n}" ${n===practice[k]?'selected':''}>${n} days</option>`).join('')}</select></label>`).join('')}<button id="policies">Save policies</button>`;
+  if(index===8)body=demoShopEditor();
   page(title,`<div class="workspace"><div class="shop-head"><div class="kicker">ICM Madhubani · Seller demo</div>${routeLink(icmRoute,'View store ↗')}</div>
     <nav aria-label="Seller tools">${sellerSections.map((s,i)=>`<a href="?page=${sellerPath(i)}" aria-current="${index===i?'page':'false'}">${s}</a>`).join('')}</nav>
     ${index===0||index===2?'<a class="planning-entry" href="?page=planning">Plan stock by size &nbsp; ↗</a>':''}
     <div id="feedback" role="status"></div>${body}</div>`);
+  if(index===8)mountDemoShopEditor();
   if($('stock-search'))$('stock-search').oninput=e=>document.querySelectorAll('.stock-row').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
   if($('order-status'))$('order-status').onchange=e=>document.querySelectorAll('.ticket').forEach(row=>row.hidden=!!e.target.value&&row.dataset.stage!==e.target.value);
   if($('statement'))$('statement').onclick=()=>{
