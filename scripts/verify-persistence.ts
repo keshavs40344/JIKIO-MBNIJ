@@ -447,8 +447,8 @@ try {
   assert.equal(beforeCancelStock,1);
   const cancellable=(await api.post("/api/v1/checkout/create-order").set("Authorization",customer)
     .send({...checkout,items:[{variantId:variant.id,quantity:1}]}).expect(201)).body.data;
-  const sellerOrders=async()=> (await api.get("/api/v1/seller/orders").set("Authorization",seller).expect(200)).body.data;
-  const cancelRow=(await sellerOrders()).find((entry:{parentOrderId:string})=>entry.parentOrderId===cancellable.id);
+  const ordersForCancellation=async()=> (await api.get("/api/v1/seller/orders").set("Authorization",seller).expect(200)).body.data;
+  const cancelRow=(await ordersForCancellation()).find((entry:{parentOrderId:string})=>entry.parentOrderId===cancellable.id);
   assert.equal(cancelRow.cancellationAllowed,true);
   assert.equal(cancelRow.orderPaymentMethod,undefined);
   const cancelUrl="/api/v1/seller/sub-orders/"+cancelRow.id+"/cancel";
@@ -459,10 +459,10 @@ try {
   assert.deepEqual(cancellations.map(result=>result.status).sort(),[200,409]);
   assert.equal((await stockForCancellation()).availableStock,beforeCancelStock);
   assert.equal((await repo.listSellerLedger(profile.body.data.id)).filter(entry=>entry.subOrderId===cancelRow.id&&entry.entryType==="RETURN_DEBIT").length,1);
-  assert.equal((await sellerOrders()).find((entry:{id:string})=>entry.id===cancelRow.id).cancellationAllowed,false);
+  assert.equal((await ordersForCancellation()).find((entry:{id:string})=>entry.id===cancelRow.id).cancellationAllowed,false);
   const imported=await repo.createCustomerOrder(orderAfterReturn!.customerId, orderAfterReturn!.customerEmail, [{variantId:variant.id,quantity:1}], checkout.shippingAddress, OrderPaymentStatus.PAID,{paymentMethod:"CARD"});
   const importedPart=imported.subOrders[0];
-  assert.equal((await sellerOrders()).find((entry:{id:string})=>entry.id===importedPart.id).cancellationAllowed,false);
+  assert.equal((await ordersForCancellation()).find((entry:{id:string})=>entry.id===importedPart.id).cancellationAllowed,false);
   const snapshot=await stockForCancellation();
   await api.post("/api/v1/seller/sub-orders/"+importedPart.id+"/cancel").set("Authorization",seller).send({reason:"Order correction"}).expect(409);
   assert.equal((await stockForCancellation()).availableStock,snapshot.availableStock);

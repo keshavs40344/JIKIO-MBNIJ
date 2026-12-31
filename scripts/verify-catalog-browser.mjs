@@ -322,7 +322,7 @@ async function verifyChannelFilters(browser) {
       };
       return loadSellerOrders();
     });
-    assert.equal(await page.$eval('.seller-demo-cancellation',els=>els.length),1);
+    assert.equal(await page.$$eval('.seller-demo-cancellation',els=>els.length),1);
     await page.click('.seller-demo-cancellation summary');
     await page.select('.seller-demo-cancellation select','Stock unavailable');
     await page.click('.seller-demo-cancellation button');
