@@ -13,7 +13,7 @@ npm start
 
 Open http://localhost:3000. Customers can register at `/account`. Seller applicants can register and apply at `/seller/onboarding`. Approved sellers sign in at `/seller/orders` and use the same workspace for inventory, catalogue and settlement views. Owner sign-in at `/admin` requires an authenticator code.
 
-Normal startup begins with an empty merchant catalogue and no seeded accounts. For sample products, set `JIKIO_DEMO_MODE=true` before starting. To enable the local seller account `weaver@banaras.local`, set `JIKIO_DEMO_SELLER_PASSWORD`. For `owner@vespera.local`, set `JIKIO_DEMO_ADMIN_PASSWORD` and provide a 20-byte hex authenticator secret through `JIKIO_DEMO_ADMIN_TOTP_SECRET`. Production mode rejects the demo flag and requires independently configured `JWT_SECRET` and `INTEGRATIONS_MASTER_KEY` values of at least 32 bytes. Set an integration key in local development if you want provider settings to survive restarts. Older files encrypted with the previous development fallback require re-entering provider credentials.
+Normal startup begins with an empty merchant catalogue and no seeded accounts. For sample products, set `JIKIO_DEMO_MODE=true` before starting. To enable the local seller account `weaver@banaras.local`, set `JIKIO_DEMO_SELLER_PASSWORD`. For `owner@vespera.local`, set `JIKIO_DEMO_ADMIN_PASSWORD` and provide a 20-byte hex authenticator secret through `JIKIO_DEMO_ADMIN_TOTP_SECRET`. Production mode rejects the demo flag and requires a TLS PostgreSQL URL with explicit `sslmode=require` or `verify-full` and independently configured `JWT_SECRET`, `INTEGRATIONS_MASTER_KEY`, `STORAGE_SIGNING_SECRET` and `MFA_ENCRYPTION_KEY` values of at least 32 characters. Set an integration key in local development if you want provider settings to survive restarts. Older files encrypted with the previous development fallback require re-entering provider credentials.
 
 ## Original marketplace demo
 
@@ -27,7 +27,7 @@ Set the server-side `DATABASE_URL` to a PostgreSQL connection string, then run `
 
 Keep `JWT_SECRET` and `MFA_ENCRYPTION_KEY` stable across restarts. After migrating, configure a strong `OWNER_BOOTSTRAP_INVITE_TOKEN` and run `npm run auth:bootstrap-owner` from a private terminal. Add the one-time setup key to your authenticator. The CLI creates the first owner in the configured database and leaves it available to the server.
 
-The memory demo remains available with `DATABASE_URL` unset and `JIKIO_DEMO_MODE=true`. A PostgreSQL demo may run on loopback for testing. Hosted checkout remains disabled until verified live payments are integrated.
+The memory demo remains available with `DATABASE_URL` unset and `JIKIO_DEMO_MODE=true`. Demo mode rejects DATABASE_URL, DIRECT_URL and the postgres backend, including loopback. Use an isolated development database for persistence checks. Hosted checkout remains disabled until verified live payments are integrated.
 
 ## Verify changes
 
@@ -41,4 +41,4 @@ For the restart and concurrent checkout check, configure a fresh disposable Post
 
 ## Release status
 
-See [implementation status](PROJECT_STATUS.md) for runtime boundaries and the [integration roadmap](docs/JIKIO_IMPLEMENTATION_ROADMAP.md) for release criteria.
+See the [Phase 0 audit](docs/phase-0.md), [implementation status](PROJECT_STATUS.md) for runtime boundaries and the [integration roadmap](docs/JIKIO_IMPLEMENTATION_ROADMAP.md) for release criteria.
