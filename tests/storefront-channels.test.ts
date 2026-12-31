@@ -62,9 +62,30 @@ describe("JIKIO sales channels", () => {
     await send([fresh]).expect(200);
     const newVariant=(await repo.findVariantsByProductId(own.product.id)).find(v=>v.sku===fresh.sku);
     expect(newVariant).toMatchObject({productId:own.product.id,availableStock:2,reservedStock:0});
-    await send([{...fresh,id:newVariant!.id,availableStock:3}]).expect(200);
+    await send([{...fresh,id:newVariant!.id,availableStock:3,expectedAvailableStock:2}]).expect(200);
     expect((await repo.findVariantById(newVariant!.id))?.availableStock).toBe(3);
     expect(await baseline()).toEqual(before);
+  });
+
+  it("rejects stale stock adjustments and cannot overwrite a checkout through listing edits", async () => {
+    const {repo,app,own,banaras,createToken}=await setup();
+    const seller="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+    const buyer="Bearer "+await createToken("stock-buyer",UserRole.CUSTOMER);
+    const v=own.variants[0],original=v.availableStock;
+    const stockUrl="/api/v1/seller/variants/"+v.id+"/stock";
+    const patch=(body:object)=>app.patch(stockUrl).set("Authorization",seller).send(body);
+    await patch({availableStock:original+1}).expect(400);
+    await patch({availableStock:1000001,expectedAvailableStock:original}).expect(400);
+    await app.post("/api/v1/checkout/create-order").set("Authorization",buyer)
+      .send({items:[{variantId:v.id,quantity:1}],shippingAddress:address,paymentMethod:"DEMO"}).expect(201);
+    await patch({availableStock:original+1,expectedAvailableStock:original}).expect(409);
+    await app.put("/api/v1/seller/products/"+own.product.id).set("Authorization",seller).send({
+      variants:[{id:v.id,sku:v.sku,price:v.price,mrp:v.mrp,availableStock:original}]
+    }).expect(409);
+    expect((await repo.findVariantById(v.id))?.availableStock).toBe(original-1);
+    const results=await Promise.all([patch({availableStock:original+1,expectedAvailableStock:original-1}),patch({availableStock:original+2,expectedAvailableStock:original-1})]);
+    expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+    expect([original+1,original+2]).toContain((await repo.findVariantById(v.id))?.availableStock);
   });
 
   it("allows explicit demo cancellation once, validates reasons and rejects live, foreign and unpaid packages", async () => {

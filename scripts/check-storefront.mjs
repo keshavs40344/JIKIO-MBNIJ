@@ -179,6 +179,29 @@ test('Seller orders classify sales origin independently of payment and fulfillme
   assert.match(body.innerHTML,/No real refund/);
 });
 
+test('Stock edits submit the displayed quantity, dedupe in flight and ignore old session replies',async()=>{
+  const {ctx,state}=overviewFixture();
+  state.currentPath='/seller'; let resolve, writes=0, reads=0; const messages=[];
+  ctx.prompt=()=> '8'; ctx.showToast=m=>messages.push(m); ctx.loadSellerListings=async()=>{reads++};
+  ctx.fetch=async(url,options)=>{
+    writes++;
+    assert.deepEqual(JSON.parse(options.body),{availableStock:8,expectedAvailableStock:5});
+    assert.equal(options.headers.Authorization,'Bearer synthetic');
+    return new Promise(r=>{resolve=r});
+  };
+  const first=ctx.promptUpdateStock('variant',5);
+  await ctx.promptUpdateStock('variant',5);
+  assert.equal(writes,1);
+  state.sellerToken='new-session';
+  resolve({ok:false,status:409,json:async()=>({success:false,error:{message:'Stock changed'}})});
+  await first;
+  assert.equal(reads,0); assert.deepEqual(messages,[]);
+  state.sellerToken='synthetic';
+  ctx.fetch=async()=>({ok:false,status:409,json:async()=>({success:false,error:{message:'Stock changed'}})});
+  await ctx.promptUpdateStock('variant',5);
+  assert.equal(reads,1); assert.deepEqual(messages,['Stock changed']);
+});
+
 function listingFixture() {
   const fixture=overviewFixture();
   const {ctx,nodes}=fixture;

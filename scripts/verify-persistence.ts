@@ -492,6 +492,21 @@ try {
   assert.ok(extraVariant && extraVariant.productId===listing.id);
   assert.equal((await repo.findVariantById(extraVariant.id))?.reservedStock,0);
   console.log("Product variant tenant identity, atomic batch rejection and variant creation parity passed.");
+  const adjustmentUrl="/api/v1/seller/variants/"+extraVariant.id+"/stock";
+  const adjust=(quantity:number,expected:number)=>api.patch(adjustmentUrl).set("Authorization",seller)
+    .send({availableStock:quantity,expectedAvailableStock:expected});
+  const adjustmentResults=await Promise.all([adjust(4,3),adjust(5,3)]);
+  assert.deepEqual(adjustmentResults.map(r=>r.status).sort(),[200,409]);
+  const adjusted=await repo.findVariantById(extraVariant.id);
+  assert.ok(adjusted && [4,5].includes(adjusted.availableStock));
+  const movements=await repo.prisma.inventoryMovement.findMany({where:{variantId:extraVariant.id,referenceType:"ManualStockUpdate"}});
+  assert.equal(movements.length,1);
+  assert.equal(movements[0].quantityDelta,adjusted.availableStock-3);
+  assert.equal(movements[0].reservedAfter,adjusted.reservedStock);
+  await adjust(adjusted.availableStock,adjusted.availableStock).expect(200);
+  assert.equal(await repo.prisma.inventoryMovement.count({where:{variantId:extraVariant.id,referenceType:"ManualStockUpdate"}}),1);
+  await updateListing([{id:extraVariant.id,sku:extraSku,price:100,mrp:120,availableStock:3}]).expect(409);
+  console.log("Concurrent seller stock compare-and-set, one movement and stale listing rejection passed.");
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);

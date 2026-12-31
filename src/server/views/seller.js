@@ -1017,44 +1017,44 @@ async function toggleProductActive(productId, newStatus) {
   }
 }
 
+const pendingStockEdits = new Map();
 async function promptUpdateStock(variantId, currentStock) {
+  const token=state.sellerToken;
+  if (!token || state.sellerRole !== 'APPROVED_SELLER') return;
+  const key=token+':'+variantId;
+  if (pendingStockEdits.has(key)) return;
   const input = prompt(`Update available inventory stock (current: ${currentStock}):`, currentStock);
   if (input === null) return;
   const newStock = Number(input);
-  if (!input.trim() || !Number.isSafeInteger(newStock) || newStock < 0) {
-    showToast('Enter a non-negative whole stock quantity.');
+  if (!input.trim() || !Number.isSafeInteger(newStock) || newStock < 0 || newStock > 1000000) {
+    showToast('Enter a whole stock quantity between 0 and 1,000,000.');
     return;
   }
-
-  if (!state.sellerToken) {
-    await initSellerWorkspace();
-  }
-
+  if (token !== state.sellerToken || state.sellerRole !== 'APPROVED_SELLER') return;
+  pendingStockEdits.set(key,true);
   try {
-    const res = await fetch(`/api/v1/seller/variants/${variantId}/stock`, {
+    const res = await fetch(`/api/v1/seller/variants/${encodeURIComponent(variantId)}/stock`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${state.sellerToken}`,
-      },
-      body: JSON.stringify({ availableStock: newStock }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ availableStock: newStock, expectedAvailableStock: currentStock }),
     });
-
     const json = await res.json();
-    if (json.success) {
-      showToast(`Stock updated to ${newStock} units.`);
-      state.products = [];
-      await loadSellerListings();
-      if (state.currentPath === '/' || state.currentPath === '') {
-        renderHeaderSubbar();
-        renderMobileQuickCategories();
-        renderHomepageNewArrivals();
-        renderHomepageCategoryGrids();
-      }
+    if (token !== state.sellerToken || state.sellerRole !== 'APPROVED_SELLER') return;
+    if (!res.ok || !json.success) {
+      showToast(json.error?.message || 'Could not update stock.');
+      if (res.status === 409) await loadSellerListings();
+      return;
     }
-  } catch (err) {
-    console.error('Update stock error:', err);
-  }
+    showToast(`Stock updated to ${newStock} units.`);
+    state.products = [];
+    await loadSellerListings();
+    if (token !== state.sellerToken || state.sellerRole !== 'APPROVED_SELLER') return;
+    if (state.currentPath === '/' || state.currentPath === '') {
+      renderHeaderSubbar(); renderMobileQuickCategories(); renderHomepageNewArrivals(); renderHomepageCategoryGrids();
+    }
+  } catch (error) {
+    if (token === state.sellerToken && state.sellerRole === 'APPROVED_SELLER') showToast(error.message || 'Could not update stock.');
+  } finally { pendingStockEdits.delete(key); }
 }
 
 async function loadSellerSettlements() {

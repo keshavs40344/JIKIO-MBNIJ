@@ -3,7 +3,7 @@ import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
-import { buildDefaultCategoriesList, validateVariantFinancialInputs, resolveVariantEditTargets } from "./marketplace-helpers.js";
+import { buildDefaultCategoriesList, validateVariantFinancialInputs, resolveVariantEditTargets, validateAvailableStock } from "./marketplace-helpers.js";
 import { listedForChannel, storeSlugFor } from "../storefront/channels.js";
 import type { OrderCreationOptions } from "./repository.interface.js";
 import {
@@ -871,7 +871,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   public async updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,
-    variantsUpdates?: { id?: string; sku: string; price: number; mrp?: number; costPrice?: number | null; availableStock: number; colorName?: string; colorHex?: string; sizeName?: string }[]
+    variantsUpdates?: { id?: string; sku: string; price: number; mrp?: number; costPrice?: number | null; availableStock: number; expectedAvailableStock?: number; colorName?: string; colorHex?: string; sizeName?: string }[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
     const existing = this.products.get(productId);
     if (!existing) {
@@ -935,6 +935,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       const staged = variantsUpdates.map((v, index): ProductVariantRecord => {
         const previous = targets[index];
         if (previous) {
+          if (v.expectedAvailableStock !== undefined && previous.availableStock !== v.expectedAvailableStock) {
+            throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+          }
           validateVariantFinancialInputs({ ...v, mrp: v.mrp ?? previous.mrp });
           if (v.price !== previous.price) materialTaxAttributesChanged = true;
           return { ...previous, price: v.price, mrp: v.mrp ?? previous.mrp,
@@ -1205,9 +1208,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     prod.updatedAt = new Date();
   }
 
-  public async updateVariantStock(variantId: string, availableStock: number): Promise<void> {
+  public async updateVariantStock(variantId: string, availableStock: number, expectedAvailableStock?: number): Promise<void> {
+    validateAvailableStock(availableStock);
     const v = this.variants.get(variantId);
     if (!v) throw new Error("Variant not found.");
+    if (expectedAvailableStock !== undefined && v.availableStock !== expectedAvailableStock) {
+      throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+    }
     v.availableStock = availableStock;
   }
 
