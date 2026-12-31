@@ -121,6 +121,21 @@ const catalogueQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100000).optional(),
 }).refine(value => (value.minPrice ?? 0) <= (value.maxPrice ?? Infinity));
 
+const variantMoney = z.number().positive().max(9_999_999_999.99);
+const variantFields = {
+  sku: z.string().trim().min(1).max(120),
+  price: variantMoney,
+  mrp: variantMoney.optional(),
+  costPrice: variantMoney.nullable().optional(),
+  availableStock: z.number().int().min(0).max(1_000_000),
+  colorName: z.string().trim().min(1).max(80).optional(),
+  colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  sizeName: z.string().trim().min(1).max(80).optional(),
+};
+const createSellerVariants = z.array(z.strictObject({ ...variantFields, reservedStock: z.literal(0).optional() }))
+  .min(1).max(100);
+const editSellerVariants = z.array(z.strictObject({ ...variantFields, id: z.string().trim().min(1).max(128).optional() }))
+  .min(1).max(100);
 const sellerDemoCancellation = z.strictObject({
   reason: z.string().trim().min(1).max(200).optional(),
 });
@@ -1447,7 +1462,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         discountConfig,
         marketplaceListed,
         storeListed,
-      } = req.body;
+      } = req.body ?? {};
+      const input = createSellerVariants.safeParse(variants);
+      if (!input.success || typeof title !== "string" || !title.trim() || title.length > 200 || typeof categoryId !== "string") {
+        res.status(400).json({success:false,error:{message:"Provide a title, category and 1–100 valid variants; stock must be a whole number and identity fields are server-managed."}});
+        return;
+      }
+      const safeVariants = input.data.map(v => ({sku:v.sku,price:v.price,mrp:v.mrp ?? v.price,costPrice:v.costPrice,
+        availableStock:v.availableStock,reservedStock:0,colorName:v.colorName ?? "Classic",colorHex:v.colorHex ?? "#000000",sizeName:v.sizeName ?? "Free Size"}));
 
       if ((marketplaceListed !== undefined && typeof marketplaceListed !== "boolean") ||
           (storeListed !== undefined && typeof storeListed !== "boolean") ||
@@ -1513,7 +1535,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           createdAt: new Date(),
           updatedAt: new Date(),
         },
-        variants
+        safeVariants
       );
 
       await auditLogger.logSecurityEvent({
@@ -1575,7 +1597,20 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         dispatchLeadDays,
         serviceableRegions,
         discountConfig,
-      } = req.body;
+      } = req.body ?? {};
+      const input = variants === undefined ? undefined : editSellerVariants.safeParse(variants);
+      if (input && !input.success) {
+        res.status(400).json({success:false,error:{message:"Provide 1–100 valid variant edits; stock must be a whole number and identity fields are server-managed."}});
+        return;
+      }
+      if (categoryId !== undefined) {
+        const category = typeof categoryId === "string" ? await repo.findCategoryById(categoryId) : null;
+        if (!category || category.isActive === false) {
+          res.status(400).json({success:false,error:{message:"Choose an active marketplace category."}});
+          return;
+        }
+      }
+      const safeVariants = input?.success ? input.data : undefined;
 
       const updates: Partial<ProductRecord> = {};
       if (title !== undefined) updates.title = title;
@@ -1602,7 +1637,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       if (serviceableRegions !== undefined && Array.isArray(serviceableRegions)) updates.serviceableRegions = serviceableRegions;
       if (discountConfig !== undefined) updates.discountConfig = discountConfig;
 
-      const result = await repo.updateProduct(productId, updates, variants);
+      const result = await repo.updateProduct(productId, updates, safeVariants);
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1611,7 +1646,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "Product",
         targetId: productId,
         clientIp: req.ip,
-        details: { updates, variantsCount: variants?.length },
+        details: { updates, variantsCount: safeVariants?.length },
       });
 
       res.status(200).json({ success: true, data: result });

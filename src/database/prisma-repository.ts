@@ -69,6 +69,7 @@ import {
   validateOrderAddress,
   validatePolicyConfigPatch,
   validateVariantFinancialInputs,
+  resolveVariantEditTargets,
   VariantResolutionLookup,
 } from "./marketplace-helpers.js";
 
@@ -1055,6 +1056,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     for (const v of variants) {
       validateVariantFinancialInputs(v);
     }
+    resolveVariantEditTargets(variants.map(v => ({ sku: v.sku })), []);
     validateHsnAndGst(product.proposedHsn, product.proposedGstRate);
 
     const shippingMethod = product.shippingMethod || ShippingMethod.PLATFORM_STANDARD;
@@ -1211,14 +1213,12 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       sizeName?: string;
     }[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
-    const existing = await this.prisma.product.findUnique({
+    const result = await this.runSerializableTransaction(async (tx: any) => {
+    const existing = await tx.product.findUnique({
       where: { id: productId },
-      include: {
-        taxConfigs: true,
-        variants: { include: { inventory: true } },
-      },
+      include: { taxConfigs: true, variants: { include: { inventory: true } } },
     });
-    if (!existing) throw new Error(`Product '${productId}' not found.`);
+    if (!existing) throw new Error("Product not found.");
 
     validateHsnAndGst(updates.proposedHsn ?? undefined, updates.proposedGstRate ?? undefined);
     if (
@@ -1266,12 +1266,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       }
     }
 
-    const result = await this.runTransaction(async (tx: any) => {
       if (Array.isArray(variantsUpdates)) {
-        for (const vUp of variantsUpdates) {
-          const existingVar = (existing.variants || []).find(
-            (ev: any) => (vUp.id && ev.id === vUp.id) || ev.sku.toLowerCase() === vUp.sku.toLowerCase()
-          );
+        const targets = resolveVariantEditTargets(variantsUpdates, (existing.variants || []) as {id:string;sku:string;mrp:any;price:any;inventory:any}[]);
+        for (const [index, vUp] of variantsUpdates.entries()) {
+          const existingVar = targets[index];
+          if (existingVar) validateVariantFinancialInputs({ ...vUp, mrp: vUp.mrp ?? toNum(existingVar.mrp) });
 
           if (!existingVar) {
             materialTaxAttributesChanged = true;

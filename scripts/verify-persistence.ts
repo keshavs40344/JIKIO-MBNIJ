@@ -467,6 +467,30 @@ try {
   await api.post("/api/v1/seller/sub-orders/"+importedPart.id+"/cancel").set("Authorization",seller).send({reason:"Order correction"}).expect(409);
   assert.equal((await stockForCancellation()).availableStock,snapshot.availableStock);
   console.log("Explicit DEMO cancellation, wrong seller, malformed input, concurrent one-time reversal, and non-DEMO rejection passed.");
+  // Variant ownership and batch atomicity: separate approved seller fixture.
+  const foreignListing=(await api.post("/api/v1/seller/products").set("Authorization",secondSellerToken).send({
+    title:"Foreign variant fixture "+id,categoryId:"cat_ethnic",
+    variants:[{sku:"FOREIGN-"+id,price:100,mrp:120,availableStock:2}]
+  }).expect(201)).body.data;
+  const foreignVariant=foreignListing.variants[0];
+  const primaryBefore=await repo.findVariantById(variant.id);
+  const foreignBefore=await repo.findVariantById(foreignVariant.id);
+  assert.ok(primaryBefore && foreignBefore);
+  const updateListing=(variants:unknown[])=>api.put("/api/v1/seller/products/"+listing.id).set("Authorization",seller).send({variants});
+  const ownEdit={id:variant.id,sku:variant.sku,price:variant.price,mrp:variant.mrp,availableStock:primaryBefore.availableStock+1};
+  const foreignEdit={id:foreignVariant.id,sku:foreignVariant.sku,price:foreignVariant.price,mrp:foreignVariant.mrp,availableStock:3};
+  await updateListing([ownEdit,foreignEdit]).expect(400);
+  await updateListing([ownEdit,{...ownEdit,id:"missing-id"}]).expect(400);
+  await updateListing([{...ownEdit,availableStock:1000001}]).expect(400);
+  await updateListing([{...ownEdit,reservedStock:2}]).expect(400);
+  assert.deepEqual(await repo.findVariantById(variant.id),primaryBefore);
+  assert.deepEqual(await repo.findVariantById(foreignVariant.id),foreignBefore);
+  const extraSku="EXTRA-"+id;
+  const newVariantResult=(await updateListing([{sku:extraSku,price:100,mrp:120,availableStock:3}]).expect(200)).body.data;
+  const extraVariant=newVariantResult.variants.find((entry:{sku:string})=>entry.sku===extraSku);
+  assert.ok(extraVariant && extraVariant.productId===listing.id);
+  assert.equal((await repo.findVariantById(extraVariant.id))?.reservedStock,0);
+  console.log("Product variant tenant identity, atomic batch rejection and variant creation parity passed.");
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);

@@ -98,6 +98,9 @@ export function validatePolicyConfigPatch(
   return next;
 }
 
+export const MAX_INVENTORY_STOCK = 1_000_000;
+const MAX_VARIANT_PRICE = 9_999_999_999.99;
+
 export function validateVariantFinancialInputs(v: {
   sku: string;
   price: number;
@@ -105,20 +108,42 @@ export function validateVariantFinancialInputs(v: {
   costPrice?: number | null;
   availableStock: number;
 }): void {
-  if (typeof v.price !== "number" || Number.isNaN(v.price) || v.price <= 0) {
-    throw new Error(`Invalid price for SKU '${v.sku}': Selling price must be a positive number.`);
+  if (typeof v.sku !== "string" || !v.sku.trim() || v.sku.length > 120) {
+    throw new Error("SKU constraint violation: provide a non-empty SKU of at most 120 characters.");
   }
-  if (typeof v.mrp === "number" && v.mrp < v.price) {
-    throw new Error(
-      `MRP constraint violation for SKU '${v.sku}': MRP (${v.mrp}) cannot be lower than selling price (${v.price}).`
-    );
+  const validMoney = (amount: unknown): amount is number => typeof amount === "number" &&
+    Number.isFinite(amount) && amount > 0 && amount <= MAX_VARIANT_PRICE;
+  if (!validMoney(v.price)) throw new Error("Invalid price: Selling price must be finite and positive.");
+  if (v.mrp !== undefined && (!validMoney(v.mrp) || v.mrp < v.price)) {
+    throw new Error("MRP constraint violation: MRP must be positive and cannot be lower than selling price.");
   }
-  if (typeof v.costPrice === "number" && v.costPrice <= 0) {
-    throw new Error(`Invalid cost price for SKU '${v.sku}': Cost price must be a positive number.`);
+  if (v.costPrice !== undefined && v.costPrice !== null && !validMoney(v.costPrice)) {
+    throw new Error("Invalid cost price: cost price must be finite and positive.");
   }
-  if (typeof v.availableStock !== "number" || v.availableStock < 0) {
-    throw new Error(`Invalid stock quantity for SKU '${v.sku}': Available stock cannot be negative.`);
+  if (!Number.isSafeInteger(v.availableStock) || v.availableStock < 0 || v.availableStock > MAX_INVENTORY_STOCK) {
+    throw new Error("Invalid stock quantity: use a whole number between 0 and 1000000.");
   }
+}
+
+// A supplied ID is authoritative and must belong to the edited product. A missing
+// ID may resolve an existing SKU within that product. No ambiguous or duplicate edits.
+export function resolveVariantEditTargets<T extends { id: string; sku: string }>(
+  edits: { id?: string; sku: string }[], owned: T[],
+): (T | undefined)[] {
+  const seenSkus = new Set<string>(), seenIds = new Set<string>();
+  return edits.map(edit => {
+    const sku = edit.sku.toLowerCase();
+    if (seenSkus.has(sku)) throw new Error("SKU constraint violation: duplicate SKU in variant batch.");
+    seenSkus.add(sku);
+    const target = edit.id !== undefined ? owned.find(variant => variant.id === edit.id) :
+      owned.find(variant => variant.sku.toLowerCase() === sku);
+    if (edit.id !== undefined && (!target || target.sku.toLowerCase() !== sku)) {
+      throw new Error("SKU constraint violation: variant ID and SKU must refer to this product.");
+    }
+    if (target && seenIds.has(target.id)) throw new Error("SKU constraint violation: duplicate variant edit.");
+    if (target) seenIds.add(target.id);
+    return target;
+  });
 }
 
 export function validateHsnAndGst(hsn?: string | null, gstRate?: number | null): void {

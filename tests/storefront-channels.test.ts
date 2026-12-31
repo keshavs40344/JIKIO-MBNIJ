@@ -34,6 +34,38 @@ async function setup() {
 }
 
 describe("JIKIO sales channels", () => {
+  it("rejects foreign variant identities and malformed edits atomically, with memory variant additions", async () => {
+    const { repo, app, own, other, banaras, createToken } = await setup();
+    const auth = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);
+    const primary = own.variants[0], foreign = other.variants[0];
+    const route = "/api/v1/seller/products/" + own.product.id;
+    const edit = (variant:typeof primary, stock = variant.availableStock) => ({
+      id:variant.id,sku:variant.sku,price:variant.price,mrp:variant.mrp,availableStock:stock,
+    });
+    const send = (variants:unknown[])=>app.put(route).set("Authorization",auth).send({variants});
+    const baseline = async () => JSON.parse(JSON.stringify([await repo.findVariantById(primary.id),await repo.findVariantById(foreign.id)]));
+    const before = await baseline();
+    await send([edit(primary,primary.availableStock+1),edit(foreign,foreign.availableStock+1)]).expect(400);
+    await send([edit(primary,primary.availableStock+1),{...edit(primary),id:"unknown-variant"}]).expect(400);
+    await send([edit(primary),edit(primary)]).expect(400);
+    await send([{...edit(primary),availableStock:1.5}]).expect(400);
+    await send([{...edit(primary),availableStock:1000001}]).expect(400);
+    await send([{...edit(primary),reservedStock:2}]).expect(400);
+    await app.post("/api/v1/seller/products").set("Authorization",auth).send({title:"Forged variant",categoryId:own.product.categoryId,
+      variants:[{...edit(foreign),productId:other.product.id}]}).expect(400);
+    expect(await baseline()).toEqual(before);
+    // The repository itself must enforce the tenant and atomicity even without API parsing.
+    await expect(repo.updateProduct(own.product.id,{},[edit(primary,primary.availableStock+1),edit(foreign)])).rejects.toThrow(/variant ID/);
+    expect(await baseline()).toEqual(before);
+    const fresh={sku:"PHASE5-NEW-SIZE",price:primary.price,mrp:primary.mrp,availableStock:2};
+    await send([fresh]).expect(200);
+    const newVariant=(await repo.findVariantsByProductId(own.product.id)).find(v=>v.sku===fresh.sku);
+    expect(newVariant).toMatchObject({productId:own.product.id,availableStock:2,reservedStock:0});
+    await send([{...fresh,id:newVariant!.id,availableStock:3}]).expect(200);
+    expect((await repo.findVariantById(newVariant!.id))?.availableStock).toBe(3);
+    expect(await baseline()).toEqual(before);
+  });
+
   it("allows explicit demo cancellation once, validates reasons and rejects live, foreign and unpaid packages", async () => {
     const { repo, app, own, banaras, jaipur, createToken, tokens } = await setup();
     const buyerId = "cancel-buyer";
