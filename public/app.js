@@ -295,6 +295,7 @@ async function handleRoute(pathname, search) {
   const portal = getRoutePortal(pathname);
   const id = routeView(pathname, portal, matchShop);
   // Stop playback immediately, even while a lazy route is loading or denied.
+  document.getElementById('piece-video')?.replaceChildren();
   document.getElementById('colour-results')?.replaceChildren();
   const colourStatus=document.getElementById('colour-status');
   if(colourStatus)colourStatus.textContent='';
@@ -516,6 +517,8 @@ async function handleRoute(pathname, search) {
   // 9. Wishlist: /wishlist
   if (pathname === '/wishlist') {
     activateView('view-wishlist');
+    if(syncActive)await refreshSyncedWishlist();
+    if(epoch!==routeEpoch)return;
     document.title = 'Your Saved Wishlist — ICM Madhubani';
     const status = document.getElementById('saved-status');
     document.getElementById('wishlist-products-grid').replaceChildren();
@@ -622,6 +625,8 @@ function getRoutePortal(pathname) {
 
 const customerSessionKey = 'icm_patron_token';
 function saveCustomerSession(token) {
+  syncEpoch++;
+  if(syncActive)syncMode(false);
   pendingDemoOrder = undefined;
   try {
     if (token) sessionStorage.setItem(customerSessionKey, token);
@@ -2027,6 +2032,8 @@ async function renderProductDetailPage(slug) {
   const current = () => !controller.signal.aborted && epoch === routeEpoch && store === activeStore;
   state.activePdpProduct = null; state.activePdpVariants = []; state.selectedVariant = null;
   resetProductReviews();
+  document.getElementById('piece-questions').hidden=true;
+  document.getElementById('piece-question').reset();
   const mainContent = document.getElementById('pdp-main-content');
   const notFoundState = document.getElementById('pdp-not-found');
   const relatedSection = document.getElementById('pdp-related-section');
@@ -2137,6 +2144,7 @@ async function renderProductDetailPage(slug) {
     // Render Related Products
     renderPdpRelatedProducts(prod.categoryId, prod.id, prod.sellerId);
     loadProductReviews(slug);
+    loadPieceQuestions(slug);
   } catch (err) {
     if(!current())return;
     if (mainContent) mainContent.style.display = 'none';
@@ -2551,7 +2559,7 @@ function renderWishlistPage() {
   }
   const saved = state.products.filter(({product:p}) => state.wishlist.includes(p.id)
     && (activeStore ? p.storeListed !== false : p.marketplaceListed !== false));
-  const labels = [...new Set(saved.map(x => savedLabels.get(x.product.id)).filter(Boolean))].sort();
+  const labels = syncActive ? [] : [...new Set(saved.map(x => savedLabels.get(x.product.id)).filter(Boolean))].sort();
   if (!labels.includes(savedFilter)) savedFilter = '';
   const visible = saved.filter(x => !savedFilter || savedLabels.get(x.product.id) === savedFilter);
   document.getElementById('wishlist-empty-state').style.display = saved.length ? 'none' : 'block';
@@ -2594,8 +2602,10 @@ function renderWishlistPage() {
     const id = visible[i].product.id;
     const input = el.querySelector('input');
     const apply = el.querySelector('button');
+    if(syncActive){input.closest('label').hidden=true;apply.hidden=true;}
     apply.onclick = () => {
       const name = input.value.trim().slice(0,40);
+      if (syncActive) return;
       if (name) savedLabels.set(id,name); else savedLabels.delete(id);
       writeList('icm_saved_labels',[...savedLabels]);
       renderWishlistPage();
@@ -2610,7 +2620,70 @@ function renderWishlistPage() {
   refresh();
 }
 
+let syncActive=false, syncEpoch=0, syncBusy=false;
+function syncMode(active) {
+  syncEpoch++;
+  syncActive=active;
+  const checkbox=document.getElementById('wishlist-sync');
+  if(checkbox)checkbox.checked=active;
+  for(const btn of document.querySelectorAll('[data-local-wishlist]'))btn.disabled=active;
+  if(!active) state.wishlist=readList('icm_wishlist');
+  comparison.clear();
+  updateWishlistBadge();
+}
+async function refreshSyncedWishlist(enable=false) {
+  if ((!enable&&!syncActive)||!state.customerToken||syncBusy)return;
+  const version=++syncEpoch,token=state.customerToken;
+  const current=()=>version===syncEpoch&&token===state.customerToken;
+  try{
+    const res=await fetch('/api/v1/customer/wishlist',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const result=await res.json();
+    if(!current())return;
+    if(!res.ok||!Array.isArray(result.data))throw Error();
+    state.wishlist=result.data;
+    if(enable)syncMode(true);
+    updateWishlistBadge();
+    if(state.currentPath==='/wishlist')renderWishlistPage();
+    if(state.activePdpProduct)updatePdpWishlistState();
+    document.querySelectorAll('.product-card[data-product-id] .card-wishlist-btn').forEach(btn=>{
+      const active=state.wishlist.includes(btn.closest('[data-product-id]').dataset.productId);
+      btn.classList.toggle('active',active);
+      btn.setAttribute('aria-pressed',String(active));
+      btn.setAttribute('aria-label',active?'Remove from Wishlist':'Save to Wishlist');
+      btn.setAttribute('title',active?'Saved in Wishlist':'Add to Wishlist');
+      btn.querySelector('svg')?.setAttribute('fill',active?'currentColor':'none');
+    });
+  }catch{
+    if(!current())return;
+    if(enable)syncMode(false);
+    showToast('Could not refresh account wishlist. Please retry.');
+  }
+}
+async function setWishlistSync(enabled) {
+  if(!enabled){syncMode(false);return;}
+  if(syncBusy){syncMode(false);showToast("Wait for the previous save.");return;}
+  await refreshSyncedWishlist(true);
+}
+window.addEventListener?.('focus',()=>refreshSyncedWishlist());
+async function editAccountWishlist(productId) {
+  if(syncBusy||!state.customerToken)return;
+  const token=state.customerToken,version=++syncEpoch;
+  syncBusy=true;
+  const saved=!state.wishlist.includes(productId);
+  try{
+    const res=await fetch(scopedURL('/api/v1/customer/wishlist'),{method:'PATCH',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({productId,saved})});
+    if(!res.ok)throw Error();
+    if(syncActive&&token===state.customerToken&&version===syncEpoch){
+      if(!saved)comparison.delete(productId);
+      showToast(saved?'Saved to your account':'Removed from your account');
+    }
+  }catch{if(token===state.customerToken)showToast('Change failed. Check availability and the 200-piece limit.');}
+  finally{syncBusy=false;}
+  await refreshSyncedWishlist();
+}
 function toggleWishlistItem(productId) {
+  if(syncActive)return editAccountWishlist(productId);
   const idx = state.wishlist.indexOf(productId);
   let isAdded = false;
   if (idx > -1) {
@@ -2912,6 +2985,7 @@ async function renderCheckoutPage() {
 
 async function savedAccountAction(action) {
   const token = state.customerToken, epoch = routeEpoch;
+  if(syncActive&&['restore','backup','erase'].includes(action))return;
   const checkout = ['load','save'].includes(action);
   const status = document.getElementById(checkout ? 'saved-checkout-status' : 'saved-account-status');
   const prompts = {
@@ -3079,6 +3153,8 @@ async function renderAccountOverview() {
     form.elements.phone.value=profile.phone||'';
     form.hidden=false;status.textContent='';
   }catch(err){if(current())status.textContent='Unable to load your profile. Reload to retry.';}
+  const sync=document.getElementById('wishlist-sync');
+  if(sync)sync.checked=syncActive;
   const toggle=document.getElementById('account-history-enabled');
   if(toggle)toggle.checked=recentHistoryEnabled();
 }

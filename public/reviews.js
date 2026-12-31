@@ -122,3 +122,104 @@ reviewForm.addEventListener('submit', async event => {
 });
 }
 
+
+function inquiryButton(parent,label,action) {
+  const btn=document.createElement('button');
+  btn.className='btn btn-outline-dark btn-sm';
+  btn.type='button';
+  btn.textContent=label;
+  btn.onclick=async()=>{
+    if(btn.disabled)return;
+    btn.disabled=true;
+    try {await action();} finally {btn.disabled=false;}
+  };
+  parent.append(btn);
+}
+function inquiryPages(parent,offset,more,load) {
+  if(offset)inquiryButton(parent,'Previous',()=>load(offset-20));
+  if(more)inquiryButton(parent,'Next',()=>load(offset+20));
+}
+async function inquiryFetch(url,method='GET',body,token) {
+  const res=await fetch(url,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+    cache:'no-store',body:JSON.stringify(body)});
+  if(!res.ok)throw new Error(res.status===409?'This request is already open or has been updated.':res.status===400?
+    'Check your text length and remove any contact details.':'Unable to process this request. Check your sign-in and retry.');
+  return res.json();
+}
+let questionEpoch=0;
+async function loadPieceQuestions(slug,offset=0) {
+  const request=++questionEpoch,epoch=routeEpoch;
+  const current=()=>epoch===routeEpoch&&request===questionEpoch;
+  const url=scopedURL('/api/v1/products/'+encodeURIComponent(slug)+'/questions');
+  const answers=reviewById('piece-answers'),form=reviewById('piece-question'),status=reviewById('piece-feedback');
+  const media=reviewById('piece-video');
+  media.replaceChildren();
+  answers.textContent='Loading questions…';
+  reviewById('piece-questions').hidden=false;
+  status.textContent=state.customerToken?'':'Sign in as a customer to ask a question.';
+  form.hidden=!state.customerToken;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('button');
+    if(!current()||!state.customerToken||button.disabled)return;
+    button.disabled=true;
+    try {
+      await inquiryFetch(url,'POST',{message:form.elements.question.value},state.customerToken);
+      if(current()){form.reset();status.textContent='Question received. Track it under Account.';}
+    }catch(e){if(current())status.textContent=e.message;}
+    finally{button.disabled=false;}
+  };
+  try {
+    const result=await inquiryFetch(url+(url.includes('?')?'&':'?')+'offset='+offset);
+    if(!current())return;
+    if(/^[A-Za-z0-9_-]{11}$/.test(result.videoId||'')){
+      inquiryButton(media,'Play product video on YouTube',()=>{
+        const frame=document.createElement('iframe');
+        frame.title='Product video';
+        frame.src='https://www.youtube-nocookie.com/embed/'+result.videoId;
+        frame.allowFullscreen=true;
+        frame.style.cssText='width:100%;aspect-ratio:16/9;border:0';
+        media.replaceChildren(frame);
+      });
+    }
+    answers.textContent=result.data.length?'':'No published questions yet.';
+    for(const item of result.data){
+      const detail=document.createElement('details'),title=document.createElement('summary');
+      title.textContent=item.question;
+      detail.append(title,item.answer);answers.append(detail);
+    }
+    inquiryPages(answers,offset,result.hasMore,n=>loadPieceQuestions(slug,n));
+  }catch(e){if(current())answers.textContent=e.message;}
+}
+let buyerRequestEpoch=0;
+async function loadBuyerRequests(offset=0) {
+  const box=reviewById('buyer-requests'),token=state.customerToken,request=++buyerRequestEpoch;
+  const current=()=>token===state.customerToken&&request===buyerRequestEpoch&&box.isConnected;
+  box.textContent='Loading…';
+  try {
+    const result=await inquiryFetch('/api/v1/customer/inquiries?offset='+offset,'GET',undefined,token);
+    if(!current())return;
+    box.textContent=result.data.length?'':'No requests.';
+    for(const row of result.data){
+      const line=document.createElement('p');
+      line.textContent=[row.title,row.status,row.message,row.answer].filter(Boolean).join(' · ');
+      box.append(line);
+      if(['OPEN','REVIEWING'].includes(row.status))inquiryButton(box,'Withdraw',async()=>{
+        if(!current()||!confirm('Withdraw this request?'))return;
+        try {
+          await inquiryFetch('/api/v1/customer/inquiries/'+encodeURIComponent(row.id),'DELETE',undefined,token);
+          if(current()){reviewById('buyer-request-status').textContent='Request withdrawn.';await loadBuyerRequests(offset);}
+        } catch(e){if(current())line.textContent=e.message;}
+      });
+    }
+    inquiryPages(box,offset,result.hasMore,loadBuyerRequests);
+  } catch(e){if(current())box.textContent=e.message;}
+}
+async function requestRemoval(){
+  if(!confirm('Submit a deletion request for review? This does not delete your account now.'))return;
+  const token=state.customerToken, status=reviewById('buyer-request-status');
+  try{
+    await inquiryFetch('/api/v1/customer/deletion-request','POST',{confirm:true},token);
+    if(token===state.customerToken){status.textContent='Submitted for review.';await loadBuyerRequests();}
+  }catch(e){if(token===state.customerToken)status.textContent=e.message;}
+}

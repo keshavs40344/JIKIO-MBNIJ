@@ -1,3 +1,4 @@
+import { BuyerInquiries } from "./buyer-inquiries.js";
 import { copyStorefrontDraft, type StorefrontDraftConfig, type StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
@@ -560,6 +561,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   private readonly addressesByBuyer = new Map<string,OrderAddress>();
   private readonly productsByBuyer = new Map<string,string[]>();
+  readonly inquiries = new BuyerInquiries();
   public async deliveryAddress(userId:string) {
     const address = this.addressesByBuyer.get(userId);
     return address ? {...address} : null;
@@ -570,6 +572,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
   public async savedProducts(userId:string) {
     return [...(this.productsByBuyer.get(userId) ?? [])];
+  }
+  public async changeSavedProduct(userId:string,productId:string,saved:boolean) {
+    const ids=new Set(this.productsByBuyer.get(userId));
+    if(saved)ids.add(productId);else ids.delete(productId);
+    if(ids.size>200)return false;
+    this.productsByBuyer.set(userId,[...ids]);
+    return true;
   }
   public async replaceSavedProducts(userId:string, ids:string[]) {
     this.productsByBuyer.set(userId,[...ids]);

@@ -1,7 +1,7 @@
 import type { ReturnRequestStatus } from "@prisma/client";
 import type { SecurityAuditEventRecord } from "./auth.js";
 
-export const returnReasons = ["DAMAGED", "WRONG_ITEM", "FIT", "NOT_AS_DESCRIBED", "OTHER"] as const;
+export const returnReasons = ["DAMAGED", "WRONG_ITEM", "FIT", "NOT_AS_DESCRIBED", "EXCHANGE", "OTHER"] as const;
 export const returnDecisions = ["APPROVED", "REJECTED"] as const;
 export const returnPageSize = 20;
 

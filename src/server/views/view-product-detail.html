@@ -125,6 +125,17 @@
         <a href="/shop" class="btn btn-gold">Explore All Collections</a>
       </div>
 
+      <section id="piece-questions" class="section-wrapper review-panel" hidden>
+        <h2>Questions about this piece</h2>
+        <div id="piece-video"></div>
+        <div id="piece-answers" aria-live="polite"></div>
+        <form id="piece-question" class="review-form">
+          <label>Ask about fit, fabric or care<textarea name="question" required minlength="5" maxlength="500"></textarea></label>
+          <p>Leave out personal details. The team reviews questions before publishing an edited answer.</p>
+          <button class="btn btn-gold" type="submit">Send question</button>
+        </form>
+        <p role="status" id="piece-feedback"></p>
+      </section>
       <!-- Related Products Section -->
       <section class="section-wrapper review-panel" id="pdp-reviews" aria-labelledby="pdp-reviews-title" hidden>
         <h2 id="pdp-reviews-title" tabindex="-1">Customer reviews</h2>
