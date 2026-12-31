@@ -72,6 +72,10 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   acceptStaff(id: string, memberId: string): Promise<boolean>;
   removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
+  deliveryAddress(userId:string): Promise<OrderAddress | null>;
+  saveDeliveryAddress(userId:string, address:OrderAddress | null): Promise<void>;
+  savedProducts(userId:string): Promise<string[]>;
+  replaceSavedProducts(userId:string, ids:string[]): Promise<void>;
   getCustomerProfileDetails(userId:string): Promise<CustomerProfileDetails>;
   updateCustomerProfile(userId:string, updates:CustomerProfilePatch): Promise<CustomerProfileDetails>;
   updateUserRole(userId: string, role: UserRole): Promise<void>;

@@ -22,10 +22,14 @@ const money=n=>'₹'+n.toLocaleString('en-IN');
 const modal=document.querySelector('dialog');
 let slide=0,category='All',saved=new Set(),bag=new Map();
 const key='ikio.pages.preview.v1';
+const savedGroups=new Map();
 try {
   const data=JSON.parse(localStorage.getItem(key));
   if(data){
     saved=new Set(data.saved.filter(id=>Number.isInteger(id)&&pieces[id]));
+    if(Array.isArray(data.groups))for(const pair of data.groups){
+      if(Array.isArray(pair)&&saved.has(pair[0])&&typeof pair[1]==='string'&&pair[1].length<=40)savedGroups.set(...pair.slice(0,2));
+    }
     for(const [code,n] of data.bag) {
       if(pieces.some(p=>p.sizes.some((_,i)=>code===p.id+'-'+i))&&Number.isInteger(n)&&n>=1&&n<=9)bag.set(code,n);
     }
@@ -37,7 +41,8 @@ function badges(){
 }
 function save(){
   badges();
-  try{localStorage.setItem(key,JSON.stringify({saved:[...saved],bag:[...bag]}))}catch{}
+  for(const id of savedGroups.keys())if(!saved.has(id))savedGroups.delete(id);
+  try{localStorage.setItem(key,JSON.stringify({groups:[...savedGroups],saved:[...saved],bag:[...bag]}))}catch{}
 }
 function animate(el){el.classList.remove('enter');void el.offsetWidth;el.classList.add('enter')}
 function change(step){
@@ -216,11 +221,37 @@ function renderProduct(p){
     bag.set(code,Math.min(9,(bag.get(code)||0)+1));save();go('cart');
   };
 }
-function showSaved(){
-  page('Saved pieces',[...saved].map(id=>{
+function showSaved(group=''){
+  const names=[...new Set([...saved].map(id=>savedGroups.get(id)).filter(Boolean))].sort();
+  if(!names.includes(group))group='';
+  const ids=[...saved].filter(id=>!group||savedGroups.get(id)===group);
+  page('Saved pieces',ids.map(id=>{
     const p=pieces[id];
     return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p>${isICM(p)&&!item(p).active?'<small>Listing paused</small>':isICM(p)&&!totalStock(p)?'<small>Sold out</small>':''}</div><button data-remove="${id}">Remove</button></div>`;
   }).join('')||'<p>Use the heart on a piece to save it here.</p>');
+  if(!saved.size)return;
+  const select=document.createElement('select');
+  select.setAttribute('aria-label','Filter saved collection');
+  select.add(new Option('All saved pieces',''));
+  for(const name of names)select.add(new Option(name,name));
+  select.value=group;
+  select.onchange=()=>showSaved(select.value);
+  $('body-copy').prepend(select);
+  $('body-copy').querySelectorAll('.row').forEach((row,i)=>{
+    const input=document.createElement('input'),button=document.createElement('button');
+    input.value=savedGroups.get(ids[i])||'';
+    input.maxLength=40;
+    input.placeholder='Collection';
+    input.setAttribute('aria-label','Collection for '+pieces[ids[i]].name);
+    input.style.width='100%';
+    button.textContent='Apply collection';
+    button.onclick=()=>{
+      const name=input.value.trim().slice(0,40);
+      if(name)savedGroups.set(ids[i],name);else savedGroups.delete(ids[i]);
+      save();showSaved(group);
+    };
+    row.querySelector('div').append(input,button);
+  });
 }
 function showBag(){
   let total=0;
@@ -303,7 +334,7 @@ $('clear-local').onclick=()=>{
   const cleaned=new URL(location.href);
   cleaned.searchParams.delete('query');
   history.replaceState(null,'',cleaned);
-  saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
+  savedGroups.clear(); saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
   try{ localStorage.removeItem(key);localStorage.removeItem(demoShopDraftKey) }catch{}
   renderRecent();badges();renderRoute();
 };

@@ -594,6 +594,29 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapUser(row) : null;
   }
 
+  public async deliveryAddress(userId:string):Promise<OrderAddress | null> {
+    return this.prisma.address.findFirst({where:{customerId:userId,isDefault:true},
+      select:{recipientName:true,street:true,city:true,state:true,postalCode:true,country:true,phone:true}});
+  }
+  public async saveDeliveryAddress(userId:string, address:OrderAddress | null) {
+    await this.runSerializableTransaction(async tx => {
+      await tx.address.deleteMany({where:{customerId:userId,isDefault:true}});
+      if(address) await tx.address.create({data:{...address,customerId:userId,isDefault:true}});
+    });
+  }
+  public async savedProducts(userId:string):Promise<string[]> {
+    const row = await this.prisma.wishlist.findUnique({where:{customerId:userId},
+      select:{items:{select:{productId:true},orderBy:{productId:"asc"}}}});
+    return row?.items.map((item:{productId:string}) => item.productId) ?? [];
+  }
+  public async replaceSavedProducts(userId:string, ids:string[]) {
+    await this.runSerializableTransaction(async tx => {
+      const list = await tx.wishlist.upsert({where:{customerId:userId},update:{updatedAt:new Date()},create:{customerId:userId}});
+      await tx.wishlistItem.deleteMany({where:{wishlistId:list.id}});
+      if(ids.length) await tx.wishlistItem.createMany({data:ids.map(productId=>({productId,wishlistId:list.id}))});
+    });
+  }
+
   public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
     const row=await this.prisma.user.findUnique({where:{id:userId},select:{phone:true,customerProfile:{select:{displayName:true,preferencesJson:true}}}});
     if(!row)throw new Error("User not found.");

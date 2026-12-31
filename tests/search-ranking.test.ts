@@ -40,3 +40,8 @@ it("rejects old Go worker protocol and retains local relevance",async()=>{
  try{expect((await rankCatalogue("silk",rows,"http://127.0.0.1:38181/rank")).map(x=>x.product.id)).toEqual(["exact","title","desc"]);}
  finally{spy.mockRestore();}
 });
+
+it.each(["रेशम साड़ी","सिल्क साडी","silk sareee","silks saari"])("handles %s like silk sari",async query=>{
+ expect(queryWords(query)).toEqual(["silk","sari"]);
+ expect((await rankCatalogue(query,rows,""))[0]).toBe(rows[2]);
+});

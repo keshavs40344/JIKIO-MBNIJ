@@ -82,6 +82,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private categories: Map<string, CategoryRecord> = new Map();
   private products: Map<string, ProductRecord> = new Map();
   private variants: Map<string, ProductVariantRecord> = new Map();
+  private readonly checkoutKeys = new Map<string, CustomerOrderRecord>();
+
+  public async findOrderByIdempotencyKey(key: string, customerId?: string) {
+    return customerId ? this.checkoutKeys.get(JSON.stringify([customerId, key])) ?? null : null;
+  }
+
   private orders: Map<string, CustomerOrderRecord> = new Map();
   private orderPaymentMethods = new Map<string, string>();
   private subOrders: Map<string, FulfilmentSubOrderRecord> = new Map();
@@ -550,6 +556,23 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
     }
     return null;
+  }
+
+  private readonly addressesByBuyer = new Map<string,OrderAddress>();
+  private readonly productsByBuyer = new Map<string,string[]>();
+  public async deliveryAddress(userId:string) {
+    const address = this.addressesByBuyer.get(userId);
+    return address ? {...address} : null;
+  }
+  public async saveDeliveryAddress(userId:string, address:OrderAddress | null) {
+    if(address) this.addressesByBuyer.set(userId,{...address});
+    else this.addressesByBuyer.delete(userId);
+  }
+  public async savedProducts(userId:string) {
+    return [...(this.productsByBuyer.get(userId) ?? [])];
+  }
+  public async replaceSavedProducts(userId:string, ids:string[]) {
+    this.productsByBuyer.set(userId,[...ids]);
   }
 
   public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
@@ -1386,6 +1409,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID,
     options?: OrderCreationOptions
   ): Promise<CustomerOrderRecord> {
+    const replayKey = options?.idempotencyKey && JSON.stringify([customerId, options.idempotencyKey]);
+    const replay = replayKey && this.checkoutKeys.get(replayKey);
+    if (replay) return replay;
     // Reprice against the inventory and approved catalogue.
     const repriced = this.priceCart(rawItems, options?.storefrontSellerId);
     if (!repriced.isValidForCheckout) {
@@ -1504,6 +1530,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     for (const subOrder of subOrdersList) this.subOrders.set(subOrder.id, subOrder);
     for (const entry of ledgerEntries) this.appendLedgerEntry(entry);
     this.orders.set(parentOrderId, customerOrder);
+    if (replayKey) this.checkoutKeys.set(replayKey, customerOrder);
     this.orderPaymentMethods.set(parentOrderId, options?.paymentMethod || (initialPaymentStatus === OrderPaymentStatus.PENDING ? "PAYTM" : "DIRECT"));
     return customerOrder;
   }

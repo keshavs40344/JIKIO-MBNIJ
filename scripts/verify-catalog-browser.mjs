@@ -36,6 +36,32 @@ try {
   page.setDefaultTimeout(12000);
   const origin = 'http://127.0.0.1:' + server.address().port;
   const visit = path => page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+  const buyer = await browser.newPage();
+  buyer.on('pageerror', error => consoleErrors.push(error.message));
+  buyer.setDefaultTimeout(10000);
+  await buyer.goto(origin+'/search?q='+encodeURIComponent('साड़ी'),{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#search-products-grid .product-card');
+  await buyer.click('#recent-searches button');
+  assert.equal(await buyer.$$eval('#recent-searches a',links=>links.length),0);
+  await buyer.evaluate(()=>localStorage.setItem('icm_wishlist',JSON.stringify(['prod_katan_sari','prod_mojaris','prod_chanderi_angrakha','prod_mulberry_lehenga'])));
+  await buyer.goto(origin+'/wishlist',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('.saved-tools');
+  assert.equal(await buyer.$$eval('.saved-tools',nodes=>nodes.length),4);
+  await buyer.$$eval('.saved-tools input[type=checkbox]',boxes=>boxes.slice(0,3).forEach(box=>box.click()));
+  assert.equal(await buyer.$$eval('#saved-report th[scope=col]',nodes=>nodes.length),3);
+  assert.equal(await buyer.$$eval('.saved-tools input:disabled',nodes=>nodes.length),1);
+  for(const width of [320,390,768,1024,1440]){
+    await buyer.setViewport({width,height:900});
+    assert(await buyer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'wishlist overflow '+width);
+  }
+  await buyer.type('.saved-tools input','<Gold>');
+  await buyer.click('.saved-tools button');
+  await buyer.reload({waitUntil:'domcontentloaded'});
+  await buyer.waitForFunction(()=>document.querySelector('#saved-filter')?.options.length===2);
+  await buyer.select('#saved-filter','<Gold>');
+  assert.equal(await buyer.$$eval('.saved-tools',nodes=>nodes.length),1);
+  assert.equal(await buyer.$$eval('#saved-report table',nodes=>nodes.length),0);
+  await buyer.close();
   const noScript = await browser.newPage();
   await noScript.setJavaScriptEnabled(false);
   await noScript.setViewport({width:390,height:844});

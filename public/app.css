@@ -6206,3 +6206,18 @@ body.nav-drawer-open {
 
 /* A9 account controls */
 #account-profile-form{display:grid;gap:12px;margin:16px 0}#account-profile-form[hidden]{display:none}#account-profile-form label{display:grid;gap:6px;font-size:.88rem}#account-profile-form input{min-width:0;width:100%;padding:10px;border:1px solid var(--color-border,#aaa);border-radius:5px;background:var(--color-surface,#fff);color:inherit}.account-help{font-size:.82rem;line-height:1.5;opacity:.85}.account-security-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.account-privacy{margin-top:24px;padding-top:16px;border-top:1px solid var(--color-border,#aaa)}.account-privacy label{display:flex;gap:8px;align-items:flex-start}.account-privacy button{margin:6px 6px 0 0}#account-profile-status,#account-orders-status{min-height:1.4em}
+
+/* Saved pieces and search history */
+.saved-tile {min-width:0;display:flex;flex-direction:column;gap:12px}
+.saved-tile .product-card {height:auto;flex:1}
+.saved-tools,#recent-searches,.saved-collection {display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;margin:10px 0 18px}
+.saved-tools label:first-child {flex:1 1 100%;min-width:0}
+.saved-tools input:not([type=checkbox]) {display:block;width:100%;margin-top:5px}
+.saved-tools input:not([type=checkbox]),.saved-tools button,.saved-collection select,#recent-searches>* {max-width:100%;min-height:42px;padding:10px;border:1px solid #bda998;color:#492b32;background:#fffaf5;border-radius:5px;overflow-wrap:anywhere}
+.saved-tools button,#recent-searches button {cursor:pointer;background:#532536;color:white}
+.saved-tools input[type=checkbox] {accent-color:#532536}
+#saved-report {overflow:auto;margin-bottom:24px}
+#saved-report table {width:100%;border-collapse:collapse;text-align:left;color:#39242a;background:#fffaf5}
+#saved-report caption {text-align:left;font:24px Georgia,serif;padding:14px 0}
+#saved-report :is(th,td) {padding:12px;min-width:100px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid #e6d8cf}
+#saved-report th[scope=row] {position:sticky;left:0;background:#f3e8dc}
