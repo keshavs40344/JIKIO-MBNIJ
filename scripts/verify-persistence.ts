@@ -482,6 +482,7 @@ try {
   await updateListing([ownEdit,foreignEdit]).expect(400);
   await updateListing([ownEdit,{...ownEdit,id:"missing-id"}]).expect(400);
   await updateListing([{...ownEdit,availableStock:1000001}]).expect(400);
+  for (const price of [0.001,1.234]) await updateListing([{...ownEdit,price}]).expect(400);
   await updateListing([{...ownEdit,reservedStock:2}]).expect(400);
   assert.deepEqual(await repo.findVariantById(variant.id),primaryBefore);
   assert.deepEqual(await repo.findVariantById(foreignVariant.id),foreignBefore);

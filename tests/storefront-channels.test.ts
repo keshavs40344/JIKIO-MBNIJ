@@ -49,6 +49,7 @@ describe("JIKIO sales channels", () => {
     await send([edit(primary,primary.availableStock+1),{...edit(primary),id:"unknown-variant"}]).expect(400);
     await send([edit(primary),edit(primary)]).expect(400);
     await send([{...edit(primary),availableStock:1.5}]).expect(400);
+    for (const price of [0.001,1.234]) await send([{...edit(primary),price}]).expect(400);
     await send([{...edit(primary),availableStock:1000001}]).expect(400);
     await send([{...edit(primary),reservedStock:2}]).expect(400);
     await app.post("/api/v1/seller/products").set("Authorization",auth).send({title:"Forged variant",categoryId:own.product.categoryId,

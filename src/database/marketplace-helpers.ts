@@ -112,7 +112,7 @@ export function validateVariantFinancialInputs(v: {
     throw new Error("SKU constraint violation: provide a non-empty SKU of at most 120 characters.");
   }
   const validMoney = (amount: unknown): amount is number => typeof amount === "number" &&
-    Number.isFinite(amount) && amount > 0 && amount <= MAX_VARIANT_PRICE;
+    Number.isFinite(amount) && amount >= 0.01 && amount <= MAX_VARIANT_PRICE && Number(amount.toFixed(2)) === amount;
   if (!validMoney(v.price)) throw new Error("Invalid price: Selling price must be finite and positive.");
   if (v.mrp !== undefined && (!validMoney(v.mrp) || v.mrp < v.price)) {
     throw new Error("MRP constraint violation: MRP must be positive and cannot be lower than selling price.");

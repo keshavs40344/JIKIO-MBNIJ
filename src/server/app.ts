@@ -121,7 +121,7 @@ const catalogueQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100000).optional(),
 }).refine(value => (value.minPrice ?? 0) <= (value.maxPrice ?? Infinity));
 
-const variantMoney = z.number().positive().max(9_999_999_999.99);
+const variantMoney = z.number().min(0.01).max(9_999_999_999.99).refine(value => Number(value.toFixed(2)) === value, 'Use whole paise.');
 const variantFields = {
   sku: z.string().trim().min(1).max(120),
   price: variantMoney,

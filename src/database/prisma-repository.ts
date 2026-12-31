@@ -1068,7 +1068,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         : ["ALL_INDIA"];
     const taxVerificationStatus = product.taxVerificationStatus || TaxVerificationStatus.PENDING_REVIEW;
 
-    const result = await this.runTransaction(async (tx: any) => {
+    const result = await this.runSerializableTransaction(async (tx: any) => {
       if (variants.length > 0) {
         const dupSku = await tx.productVariant.findFirst({
           where: { OR: variants.map((v) => ({ sku: { equals: v.sku, mode: "insensitive" } })) },
