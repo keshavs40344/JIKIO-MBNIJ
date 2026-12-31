@@ -1,3 +1,5 @@
+import { resolveRuntimeEnvironment } from "./security-config.js";
+
 export type MarketplaceMode = "demo" | "live" | "development";
 
 function httpsOrigin(raw: string | undefined, name: string): string | null {
@@ -18,6 +20,9 @@ export function resolveMarketplaceMode(env: NodeJS.ProcessEnv = process.env) {
   }
   const legacyDemo = env.JIKIO_DEMO_MODE === "true";
   const production = env.NODE_ENV === "production";
+  if (!production && resolveRuntimeEnvironment(env).isProduction) {
+    throw new Error("Production requires NODE_ENV=production.");
+  }
   if (legacyDemo && configured && configured !== "demo") throw new Error("Conflicting IKIO and legacy demo modes.");
   const mode = (configured || (legacyDemo ? "demo" : production ? "live" : "development")) as MarketplaceMode;
   if (production && mode !== "live") throw new Error("Production can run only in IKIO Live mode.");
