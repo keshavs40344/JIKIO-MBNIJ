@@ -86,6 +86,22 @@ try {
       state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" },
   };
   const storeSellerId = profile.body.data.id as string;
+  const draftPath = "/api/v1/seller/storefront/draft";
+  const draftConfig = { headline: "Private draft " + id, intro: "Synthetic builder fixture", theme: "wine", featuredSlug: listing.slug };
+  const draftGet = () => api.get(draftPath).set("Authorization", seller).expect(200);
+  const draftPut = (expectedRevision: number, headline: string) => api.put(draftPath).set("Authorization", seller)
+    .send({ expectedRevision, config: { ...draftConfig, headline } });
+  assert.equal((await draftGet()).body.data, null);
+  const draftCreates = await Promise.all([draftPut(0, draftConfig.headline), draftPut(0, draftConfig.headline)]);
+  assert.deepEqual(draftCreates.map(result => result.status).sort(), [200, 409]);
+  const draftUpdates = await Promise.all([draftPut(1, "Private candidate A " + id), draftPut(1, "Private candidate B " + id)]);
+  assert.deepEqual(draftUpdates.map(result => result.status).sort(), [200, 409]);
+  const persistedDraft = draftUpdates.find(result => result.status === 200)!.body.data;
+  assert.equal(persistedDraft.revision, 2);
+  assert.deepEqual((await draftGet()).body.data, persistedDraft);
+  await api.get(draftPath).set("Authorization", customer).expect(403);
+  const draftPublic = await api.get("/api/v1/sellers/" + storeSellerId).expect(200);
+  assert.ok(!JSON.stringify(draftPublic.body).includes(persistedDraft.headline));
   const setVisibility = (visibility: string) =>
     api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", seller).send({ marketplaceListed: visibility !== "STORE", storeListed: visibility !== "MARKETPLACE" });
   const productPath = `/api/v1/products/${listing.slug}`;
@@ -148,6 +164,8 @@ try {
   await repo.disconnect();
   ({ repo, api } = connect());
   await repo.initialize();
+  assert.deepEqual((await draftGet()).body.data, persistedDraft);
+  await draftPut(1, "Stale draft after reconnect").expect(409);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
   await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);

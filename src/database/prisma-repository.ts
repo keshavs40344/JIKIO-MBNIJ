@@ -1,3 +1,4 @@
+import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
@@ -765,6 +766,36 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
 
     return this.mapSellerProfile(row);
+  }
+
+  private mapStorefrontDraft(row: StorefrontDraftConfig & { revision: number; updatedAt: Date }): StorefrontDraftRecord {
+    return {
+      headline: row.headline, intro: row.intro, theme: row.theme, featuredSlug: row.featuredSlug,
+      seoTitle: row.seoTitle, seoDescription: row.seoDescription, featuredSections: [...row.featuredSections],
+      revision: row.revision, updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  public async getSellerStorefrontDraft(sellerId: string): Promise<StorefrontDraftRecord | null> {
+    const row = await this.prisma.sellerStorefrontDraft.findUnique({ where: { sellerId } });
+    return row ? this.mapStorefrontDraft(row) : null;
+  }
+
+  public async saveSellerStorefrontDraft(sellerId: string, expectedRevision: number, config: StorefrontDraftConfig): Promise<StorefrontDraftRecord | null> {
+    try {
+      // The PK protects simultaneous first saves, the revision predicate protects later saves.
+      const row = expectedRevision === 0
+        ? await this.prisma.sellerStorefrontDraft.create({ data: { ...config, sellerId, revision: 1 } })
+        : await this.prisma.sellerStorefrontDraft.update({
+            where: { sellerId, revision: expectedRevision },
+            data: { ...config, revision: { increment: 1 } },
+          });
+      return this.mapStorefrontDraft(row);
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if ((expectedRevision === 0 && code === "P2002") || (expectedRevision > 0 && code === "P2025")) return null;
+      throw error;
+    }
   }
 
   public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {

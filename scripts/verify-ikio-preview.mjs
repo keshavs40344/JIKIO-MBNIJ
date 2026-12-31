@@ -78,7 +78,7 @@ export async function verifyPreview(browser) {
       await page.goto(base+path);
       assert.equal(await page.$$eval('.piece',els=>els.length),count,path);
     }
-    for(const path of ['studio','planning','seller','seller/orders','seller/inventory','seller/catalogue','seller/returns','seller/settlements','seller/offers','seller/profile','stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
+    for(const path of ['studio','planning','seller','seller/orders','seller/inventory','seller/catalogue','seller/returns','seller/settlements','seller/offers','seller/profile','seller/shop-page','stores','wishlist','account','orders','returns','checkout','product/katan-silk-saree']){
       await page.goto(base+path);
       assert.notEqual(await page.$eval('#page-title',e=>e.textContent),'Page unavailable');
       for(const width of [320,390,768,1024,1440]){
@@ -87,6 +87,35 @@ export async function verifyPreview(browser) {
       }
     }
     const activate=selector=>page.$eval(selector,el=>el.click());
+    await page.goto(base+'seller/shop-page');
+    await page.$eval('#demo-shop-headline', el=>{el.value='Mithila demo edit';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    await page.select('#demo-shop-theme','forest');
+    await page.select('#demo-shop-feature','7');
+    await page.select('#demo-shop-section1','hero');
+    await page.select('#demo-shop-section2','catalogue');
+    await page.type('#demo-shop-title','ICM sample');
+    await activate('#demo-shop-save');
+    assert.match(await page.$eval('#demo-shop-status',e=>e.textContent),/Saved on this browser/);
+    await page.reload();
+    assert.equal(await page.$eval('#demo-shop-headline',e=>e.value),'Mithila demo edit');
+    assert.equal(await page.$eval('#demo-shop-preview header h2',e=>e.textContent),'Mithila demo edit');
+    assert.match(await page.$eval('#demo-shop-preview article',e=>e.textContent),/Neer emerald saree/);
+    await activate('[data-demo-shop-width="375px"]');
+    assert.ok(await page.$eval('#demo-shop-preview',e=>e.getBoundingClientRect().width<=376));
+    const exported=await page.evaluate(async()=>{
+      let blob,name;const old=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+      URL.createObjectURL=file=>{blob=file;return 'blob:demo'};
+      HTMLAnchorElement.prototype.click=function(){name=this.download};
+      try{document.querySelector('#demo-shop-export').click();return {name,html:await blob.text()}}
+      finally{URL.createObjectURL=old;HTMLAnchorElement.prototype.click=click}
+    });
+    assert.equal(exported.name,'ICM-demo-shop.html');
+    assert.match(exported.html,/Mithila demo edit/);
+    assert.match(exported.html,/<title>ICM sample<\/title>/);
+    assert.doesNotMatch(exported.html,/<script/);
+    await page.goto(base+'store/icm-madhubani');
+    assert.notEqual(await page.$eval('#page-title',e=>e.textContent),'Mithila demo edit');
+    console.log('ICM browser-local website draft, preview, export and isolation verified');
     await page.goto(base+'planning');
     const figures=()=>page.$$eval('#plan-summary strong',els=>els.map(e=>Number(e.textContent)));
     assert.deepEqual(await figures(),[12,19,19,0]);

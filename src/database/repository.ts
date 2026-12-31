@@ -1,3 +1,4 @@
+import { copyStorefrontDraft, type StorefrontDraftConfig, type StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
@@ -73,6 +74,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private customerProfiles = new Map<string, {displayName:string|null;preferences:CustomerProfileDetails["preferences"]}>();
   private sessions: Map<string, SessionRecord> = new Map();
   private sellerProfiles: Map<string, SellerProfileRecord> = new Map();
+  private storefrontDrafts = new Map<string, StorefrontDraftRecord>();
   private sellerDocuments: Map<string, SellerDocumentRecord> = new Map();
   private auditEvents: SecurityAuditEventRecord[] = [];
 
@@ -608,6 +610,21 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
     this.sellerProfiles.set(profile.id, saved);
     return saved;
+  }
+
+  public async getSellerStorefrontDraft(sellerId: string): Promise<StorefrontDraftRecord | null> {
+    const record = this.storefrontDrafts.get(sellerId);
+    return record ? copyStorefrontDraft(record) : null;
+  }
+
+  public async saveSellerStorefrontDraft(sellerId: string, expectedRevision: number, config: StorefrontDraftConfig): Promise<StorefrontDraftRecord | null> {
+    if (!this.sellerProfiles.has(sellerId)) return null;
+    const existing = this.storefrontDrafts.get(sellerId);
+    if ((existing?.revision ?? 0) !== expectedRevision) return null;
+    // No await between compare and write: concurrent requests cannot both win.
+    const record = copyStorefrontDraft({ ...config, revision: expectedRevision + 1, updatedAt: new Date().toISOString() });
+    this.storefrontDrafts.set(sellerId, record);
+    return copyStorefrontDraft(record);
   }
 
   public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {

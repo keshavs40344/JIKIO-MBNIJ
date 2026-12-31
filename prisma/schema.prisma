@@ -289,6 +289,7 @@ model SellerProfile {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
+  storefrontDraft   SellerStorefrontDraft?
   applications      SellerApplication[]
   verifications     SellerVerification[]
   documents         SellerDocument[]
@@ -299,6 +300,21 @@ model SellerProfile {
   settlementPayouts SellerSettlement[]
 
   @@index([verificationStatus])
+}
+
+// Private builder data, separate from the public SellerProfile and live shop.
+model SellerStorefrontDraft {
+  sellerId          String        @id
+  seller            SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  headline          String
+  intro             String
+  theme             String
+  featuredSlug      String?
+  seoTitle          String        @default("")
+  seoDescription    String        @default("")
+  featuredSections  String[]      @default([])
+  revision          Int           @default(1)
+  updatedAt         DateTime      @updatedAt
 }
 
 model SellerApplication {

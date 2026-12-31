@@ -34,6 +34,61 @@ async function setup() {
 }
 
 describe("JIKIO sales channels", () => {
+  it("saves private seller drafts, validates input and protects concurrent revisions", async () => {
+    const { repo, app, own, other, banaras, jaipur, createToken } = await setup();
+    const seller = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);
+    const second = "Bearer " + await createToken(jaipur.userId, UserRole.APPROVED_SELLER);
+    const customer = "Bearer " + await createToken("draft-buyer", UserRole.CUSTOMER);
+    const url = "/api/v1/seller/storefront/draft";
+    const config = { headline: "Private draft marker", intro: "New collection", theme: "wine", featuredSlug: own.product.slug };
+    const get = (auth: string) => app.get(url).set("Authorization", auth);
+    const save = (auth: string, value: unknown) => app.put(url).set("Authorization", auth).send(JSON.stringify(value)).set("Content-Type", "application/json");
+    await app.get(url).expect(401);
+    await get(customer).expect(403);
+    await save(customer, { expectedRevision: 0, config }).expect(403);
+    const empty = await get(seller).expect(200);
+    expect(empty.body.data).toBeNull();
+    expect(empty.headers["cache-control"]).toContain("no-store");
+    for (const invalid of [
+      null, [], "bad", { expectedRevision: "0", config }, { expectedRevision: -1, config },
+      { expectedRevision: 0.1, config }, { expectedRevision: 2147483647, config },
+      { expectedRevision: 0, sellerId: jaipur.id, config },
+      ...[
+        { headline: null }, { headline: "" }, { headline: "x".repeat(81) }, { intro: null },
+        { theme: "blue" }, { featuredSlug: other.product.slug }, { featuredSlug: 123 },
+        { seoTitle: null }, { seoDescription: null }, { seoDescription: {} },
+        { featuredSections: "hero" }, { featuredSections: [null] }, { featuredSections: [{}] },
+        { featuredSections: ["hero", "hero"] }, { featuredSections: ["unsupported"] }, { published: true },
+      ].map(patch => ({ expectedRevision: 0, config: { ...config, ...patch } })),
+    ]) await save(seller, invalid).expect(400);
+    expect((await get(seller).expect(200)).body.data).toBeNull();
+
+    const first = await Promise.all([save(seller, { expectedRevision: 0, config }), save(seller, { expectedRevision: 0, config })]);
+    expect(first.map(result => result.status).sort()).toEqual([200, 409]);
+    const created = first.find(result => result.status === 200)!.body.data;
+    expect(created).toMatchObject({ ...config, revision: 1, seoTitle: "", seoDescription: "", featuredSections: [] });
+    expect(created).not.toHaveProperty("sellerId");
+    expect((await get(second).expect(200)).body.data).toBeNull();
+    await save(second, { expectedRevision: 1, config: { ...config, featuredSlug: null } }).expect(409);
+    await save(second, { expectedRevision: 0, config: { ...config, headline: "Other private draft", featuredSlug: null } }).expect(200);
+
+    const concurrent = await Promise.all([
+      save(seller, { expectedRevision: 1, config: { ...config, headline: "First revision candidate", featuredSections: ["hero", "catalogue"] } }),
+      save(seller, { expectedRevision: 1, config: { ...config, headline: "Second revision candidate", featuredSections: ["about"] } }),
+    ]);
+    expect(concurrent.map(result => result.status).sort()).toEqual([200, 409]);
+    const winner = concurrent.find(result => result.status === 200)!.body.data;
+    expect(winner.revision).toBe(2);
+    expect((await get(seller).expect(200)).body.data).toEqual(winner);
+    expect((await get(second).expect(200)).body.data.headline).toBe("Other private draft");
+    const publicStore = await app.get("/api/v1/sellers/banaras-heritage").expect(200);
+    expect(JSON.stringify(publicStore.body)).not.toContain(winner.headline);
+    await repo.updateProduct(own.product.id, { storeListed: false });
+    await save(seller, { expectedRevision: 2, config }).expect(400);
+    expect((await get(seller).expect(200)).body.data.revision).toBe(2);
+    await save(seller, { expectedRevision: 2, config: { ...config, featuredSlug: null } }).expect(200);
+  });
+
   it("resolves only exact verified aliases and first-level platform subdomains", () => {
     const routing = storefrontRouting("jkio.example", '{"garments.example":"rohitgarments"}');
     expect(routing.resolve("rohitgarments.jkio.example:443")).toBe("rohitgarments");

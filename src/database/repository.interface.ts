@@ -1,3 +1,4 @@
+import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { CustomerProfileDetails, CustomerProfilePatch } from "../types/customer-profile.js";
 import type { ProductReviewRepository } from "../types/product-review.js";
 import type { OrderReturnRepository } from "../types/order-return.js";
@@ -88,6 +89,9 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   // Seller Profiles & Documents
   createSellerProfile(profile: SellerProfileRecord): Promise<SellerProfileRecord>;
   updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void>;
+  getSellerStorefrontDraft(sellerId: string): Promise<StorefrontDraftRecord | null>;
+  // A null return means the expected revision did not match; the caller must reload.
+  saveSellerStorefrontDraft(sellerId: string, expectedRevision: number, config: StorefrontDraftConfig): Promise<StorefrontDraftRecord | null>;
   findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null>;
   findSellerProfileById(id: string): Promise<SellerProfileRecord | null>;
   findSellerProfileByUserId(userId: string): Promise<SellerProfileRecord | null>;
