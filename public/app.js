@@ -520,8 +520,18 @@ async function handleRoute(pathname, search) {
   if (pathname === '/wishlist') {
     activateView('view-wishlist');
     document.title = 'Your Saved Wishlist — ICM Madhubani';
-    await loadAllProducts();
-    renderWishlistPage();
+    const status = document.getElementById('saved-status');
+    document.getElementById('wishlist-products-grid').replaceChildren();
+    document.getElementById('saved-report').replaceChildren();
+    document.getElementById('saved-filter').replaceChildren();
+    document.getElementById('saved-filter').disabled = true;
+    document.getElementById('wishlist-empty-state').style.display = 'none';
+    document.getElementById('wishlist-page-count').textContent = '—';
+    status.textContent = 'Loading saved pieces…';
+    const loaded = await loadAllProducts();
+    if (epoch !== routeEpoch) return;
+    status.textContent = loaded ? '' : 'Could not load saved pieces. Reload to retry.';
+    if (loaded) renderWishlistPage();
     return;
   }
 
@@ -615,6 +625,7 @@ function getRoutePortal(pathname) {
 
 const customerSessionKey = 'icm_patron_token';
 function saveCustomerSession(token) {
+  pendingDemoOrder = undefined;
   try {
     if (token) sessionStorage.setItem(customerSessionKey, token);
     else sessionStorage.removeItem(customerSessionKey);
@@ -2360,6 +2371,30 @@ async function renderSearchPage(query, offset = 0) {
   const count=document.getElementById('search-results-count');
   const message=document.getElementById('search-status');
   const pager=document.getElementById('search-pages');
+  const historyBox=document.getElementById('recent-searches');
+  if (historyBox) {
+    historyBox.replaceChildren();
+    const key = 'ikio_queries:' + store;
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(key) || '[]');
+      const past = Array.isArray(raw) ? raw.filter(q => typeof q === 'string' && q.length <= 200) : [];
+      if (recentHistoryEnabled()) {
+        const values = [...new Set([query.trim(),...past].filter(q => q && q.length <= 200))].slice(0,6);
+        sessionStorage.setItem(key, JSON.stringify(values));
+        for (const term of values) {
+          const link = document.createElement('a');
+          link.href = scopedURL('/search?'+new URLSearchParams({q:term}),store);
+          link.textContent = term; historyBox.append(link);
+        }
+        if (values.length) {
+          const clear = document.createElement('button');
+          clear.textContent = 'Clear searches';
+          clear.onclick = () => { sessionStorage.removeItem(key); historyBox.replaceChildren(); };
+          historyBox.append(clear);
+        }
+      }
+    } catch { /* Search remains available without session storage. */ }
+  }
   const searchInput=document.getElementById('search-page-input');
   const title=document.getElementById('search-title');
   offset=Number.isSafeInteger(offset)&&offset>=0&&offset<=100000?offset:0;
@@ -2408,26 +2443,79 @@ function handleHeaderSearch(e) {
 // --------------------------------------------------------------------------
 // PAGE 7: WISHLIST PAGE (/wishlist)
 // --------------------------------------------------------------------------
+let savedFilter = '';
+let savedScope;
+let comparison = new Set();
+const savedLabels = new Map(readList('icm_saved_labels').filter(row =>
+  Array.isArray(row) && typeof row[0] === 'string' && state.wishlist.includes(row[0]) &&
+  typeof row[1] === 'string' && row[1].trim() && row[1].length <= 40));
 function renderWishlistPage() {
-  const container = document.getElementById('wishlist-products-grid');
-  const emptyState = document.getElementById('wishlist-empty-state');
-  const countBadge = document.getElementById('wishlist-page-count');
-
-  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id) && (activeStore ? p.product.storeListed!==false : p.product.marketplaceListed!==false));
-
-  if (countBadge) {
-    countBadge.textContent = `${savedProducts.length} Saved Creation${savedProducts.length === 1 ? '' : 's'}`;
+  const grid = document.getElementById('wishlist-products-grid');
+  if (!grid) return;
+  if (savedScope !== activeStore) {
+    savedFilter = '';
+    savedScope = activeStore;
+    comparison.clear();
   }
-
-  if (savedProducts.length === 0) {
-    if (container) container.innerHTML = '';
-    if (emptyState) emptyState.style.display = 'block';
-  } else {
-    if (emptyState) emptyState.style.display = 'none';
-    if (container) {
-      container.innerHTML = savedProducts.map((item) => renderProductCardHtml(item)).join('');
-    }
+  const saved = state.products.filter(({product:p}) => state.wishlist.includes(p.id)
+    && (activeStore ? p.storeListed !== false : p.marketplaceListed !== false));
+  const labels = [...new Set(saved.map(x => savedLabels.get(x.product.id)).filter(Boolean))].sort();
+  if (!labels.includes(savedFilter)) savedFilter = '';
+  const visible = saved.filter(x => !savedFilter || savedLabels.get(x.product.id) === savedFilter);
+  document.getElementById('wishlist-empty-state').style.display = saved.length ? 'none' : 'block';
+  document.getElementById('wishlist-page-count').textContent = visible.length + ' of ' + saved.length + ' saved';
+  const select = document.getElementById('saved-filter');
+  select.replaceChildren(new Option('All saved pieces',''), ...labels.map(label => new Option(label,label)));
+  select.value = savedFilter;
+  select.disabled = !labels.length;
+  select.onchange = () => { savedFilter = select.value; renderWishlistPage(); };
+  grid.innerHTML = visible.map(row => '<div class="saved-tile">' + renderProductCardHtml(row) +
+    '<div class="saved-tools"><label>Collection<input maxlength="40" placeholder="e.g. Wedding" value="' +
+    escapeHtml(savedLabels.get(row.product.id)) + '"></label><button type="button">Apply</button>' +
+    '<label><input type="checkbox"> Compare</label></div></div>').join('');
+  const controls = [...grid.querySelectorAll('.saved-tools')];
+  comparison = new Set([...comparison].filter(id => visible.some(x => x.product.id === id)));
+  const report = document.getElementById('saved-report');
+  function refresh() {
+    const rows = visible.filter(x => comparison.has(x.product.id));
+    controls.forEach((el,i) => {
+      const box = el.querySelector('[type=checkbox]');
+      box.checked = comparison.has(visible[i].product.id);
+      box.disabled = !box.checked && rows.length >= 3;
+    });
+    report.textContent = rows.length ? rows.length + ' of 3 selected. Choose two or three pieces to compare.' : '';
+    if (rows.length < 2) return;
+    const fields = [
+      ['Piece', x => x.product.title], ['Seller', x => x.sellerStoreName],
+      ['From', x => Number.isFinite(listingPrice(x)) ? formatPrice(listingPrice(x)) : 'Sold out'],
+      ['Fabric', x => x.product.fabricMaterial], ['Occasion', x => x.product.occasion],
+      ...[['Sizes','sizeName'],['Colours','colorName']].map(([label,key]) =>
+        [label,x => [...new Set(x.variants.filter(v => v.availableStock > 0).map(v => v[key]).filter(Boolean))].join(', ')])
+    ];
+    report.innerHTML = '<table><caption>Compare saved pieces</caption>' + fields.map(([label,get],i) =>
+      '<tr><th scope="row">'+label+'</th>'+rows.map(row => {
+        const value = escapeHtml(get(row) || '—');
+        return i ? '<td>'+value+'</td>' : '<th scope="col">'+value+'</th>';
+      }).join('')+'</tr>').join('')+'</table>';
   }
+  controls.forEach((el,i) => {
+    const id = visible[i].product.id;
+    const input = el.querySelector('input');
+    const apply = el.querySelector('button');
+    apply.onclick = () => {
+      const name = input.value.trim().slice(0,40);
+      if (name) savedLabels.set(id,name); else savedLabels.delete(id);
+      writeList('icm_saved_labels',[...savedLabels]);
+      renderWishlistPage();
+      select.focus();
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') apply.click(); };
+    el.querySelector('[type=checkbox]').onchange = e => {
+      if (e.target.checked && comparison.size < 3) comparison.add(id); else comparison.delete(id);
+      refresh();
+    };
+  });
+  refresh();
 }
 
 function toggleWishlistItem(productId) {
@@ -2435,6 +2523,9 @@ function toggleWishlistItem(productId) {
   let isAdded = false;
   if (idx > -1) {
     state.wishlist.splice(idx, 1);
+    savedLabels.delete(productId);
+    comparison.delete(productId);
+    writeList('icm_saved_labels',[...savedLabels]);
     showToast('Removed item from your wishlist');
   } else {
     state.wishlist.push(productId);
@@ -2727,6 +2818,67 @@ async function renderCheckoutPage() {
   document.getElementById('chk-total-val').textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 }
 
+async function savedAccountAction(action) {
+  const token = state.customerToken, epoch = routeEpoch;
+  const checkout = ['load','save'].includes(action);
+  const status = document.getElementById(checkout ? 'saved-checkout-status' : 'saved-account-status');
+  const prompts = {
+    save:'Replace the address saved to this account? Use sample details in demo mode.',
+    forget:'Delete the saved address? Existing orders are unchanged.',
+    backup:'Replace your account backup with this browser’s wishlist?',
+    erase:'Delete the wishlist backup from your account?',
+    restore:'Add the backup to this browser? Saved pieces remain visible after sign-out.',
+    export:'Download personal details including order addresses to this device?'
+  };
+  if (!token) { status.textContent = 'Sign in with a customer account first.'; return; }
+  if (prompts[action] && !confirm(prompts[action])) return;
+  const fields = {recipientName:'name',phone:'phone',street:'address',city:'city',state:'state',postalCode:'pincode'};
+  const current = () => epoch === routeEpoch && state.customerToken === token;
+  const request = async (path,body) => {
+    const res = await fetch('/api/v1/customer/'+path,{method:body?'PUT':'GET',cache:'no-store',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const result = await res.json();
+    if (!current() || !res.ok || !result.success) throw new Error(result.error?.message || 'Unable to access your account.');
+    return result;
+  };
+  status.textContent = 'Working…';
+  try {
+    if (action==='save' || action==='forget') {
+      const address = {country:'India'};
+      for (const [field,id] of Object.entries(fields)) if (action==='save') address[field]=document.getElementById('chk-'+id).value.trim();
+      await request('saved',{address:action==='save'?address:null});
+    } else if (action==='backup' || action==='erase') {
+      await request('saved',{products:action==='backup'?state.wishlist:[]});
+    } else {
+      const saved = (await request('saved')).data;
+      if (action==='load') {
+        if (!saved.address) { status.textContent='No saved address.';return; }
+        for (const [field,id] of Object.entries(fields)) document.getElementById('chk-'+id).value=saved.address[field];
+      } else if (action==='restore') {
+        state.wishlist=[...new Set([...state.wishlist,...saved.products])];
+        writeList('icm_wishlist',state.wishlist);
+        updateWishlistBadge();
+      } else if (action==='export') {
+        const profile = (await request('profile')).data, orders=[];
+        let page;
+        do {
+          page=await request('orders?limit=50&offset='+orders.length);
+          orders.push(...page.data);
+        } while (page.hasMore && page.data.length);
+        if (!current()) return;
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([JSON.stringify({profile,saved,orders},null,2)],{type:'application/json'}));
+        link.download='ikio-account.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      }
+    }
+    if(current())status.textContent='Done.';
+  } catch (error) {
+    if(current())status.textContent=error.message;
+  }
+}
+
+let pendingDemoOrder;
 async function submitPatronOrder(e) {
   e.preventDefault();
   if (!state.customerToken) {
@@ -2759,17 +2911,31 @@ async function submitPatronOrder(e) {
   };
 
   try {
+    const body = JSON.stringify(payload);
+    const token = state.customerToken, epoch = routeEpoch;
+    if (pendingDemoOrder?.body !== body || pendingDemoOrder.token !== token) {
+      pendingDemoOrder = {body, token, key:crypto.randomUUID()};
+    }
+    const attempt = pendingDemoOrder;
     const res = await fetch('/api/v1/checkout/create-order', {
       method: 'POST',
       headers: {
+        'Idempotency-Key': attempt.key,
         'Content-Type': 'application/json',
         Authorization: `Bearer ${state.customerToken}`,
       },
-      body: JSON.stringify(payload),
+      body,
     });
 
     const json = await res.json();
+    if (epoch !== routeEpoch || token !== state.customerToken || attempt !== pendingDemoOrder) return;
     if (json.success && json.data) {
+      pendingDemoOrder = undefined;
+      if (JSON.stringify(payload.items) !== JSON.stringify(state.cart) || JSON.stringify(payload) !== body) {
+        showToast('Order placed. Your updated bag was kept. Check order history.');
+        button.disabled = false;
+        return;
+      }
       // Clear cart
       state.cart = [];
       writeList(shopCartKey(), []);
@@ -2863,11 +3029,17 @@ function recentHistoryEnabled(){
 function setRecentHistoryEnabled(enabled){
   try{
     if(enabled)sessionStorage.removeItem('ikio_recent_history_disabled');
-    else {sessionStorage.setItem('ikio_recent_history_disabled','1');clearRecentlyViewed();}
+    else {
+      sessionStorage.setItem('ikio_recent_history_disabled','1');
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith('ikio_queries:')) sessionStorage.removeItem(key);
+      document.getElementById('recent-searches')?.replaceChildren();
+      clearRecentlyViewed();
+    }
   }catch{showToast('Browser storage unavailable.');}
 }
 function clearDeviceWishlist(){
   if(!confirm('Remove all items from the wishlist stored in this browser?'))return;
+  savedLabels.clear();comparison.clear();writeList('icm_saved_labels',[]);
   state.wishlist=[];writeList('icm_wishlist',[]);updateWishlistBadge();
   document.querySelectorAll('.card-wishlist-btn,.btn-wishlist-pdp').forEach(btn=>{btn.classList.remove('active');btn.querySelector('svg')?.setAttribute('fill','none');btn.setAttribute('aria-label','Save to Wishlist');});
   showToast('Browser wishlist cleared.');

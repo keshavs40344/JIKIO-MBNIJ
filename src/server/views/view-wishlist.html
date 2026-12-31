@@ -8,13 +8,16 @@
         <div class="shop-header-info">
           <span class="badge-pill">Patron Curation</span>
           <h1 class="page-main-title">Saved Heirlooms & Wishlist</h1>
-          <p class="page-main-desc">Your personally curated selection of handcrafted garments reserved for future consideration.</p>
+          <p class="page-main-desc">Group pieces on this browser and compare up to three at once. Saving an item does not reserve stock.</p>
         </div>
         <div class="shop-header-stats">
           <span class="count-badge" id="wishlist-page-count">0 Saved Heirlooms</span>
         </div>
       </div>
 
+      <label class="saved-collection">Collection <select id="saved-filter"></select></label>
+      <p id="saved-status" role="status"></p>
+      <div id="saved-report" role="region" aria-label="Piece comparison" aria-live="polite" tabindex="0"></div>
       <div class="product-cards-grid" id="wishlist-products-grid"></div>
 
       <div class="empty-state-card" id="wishlist-empty-state" style="display: none;">

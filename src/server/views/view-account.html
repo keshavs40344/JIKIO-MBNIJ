@@ -37,10 +37,16 @@
           </div>
           <section class="account-privacy" aria-labelledby="account-privacy-title">
             <h3 id="account-privacy-title">Browsing privacy</h3>
-            <label><input type="checkbox" id="account-history-enabled" onchange="setRecentHistoryEnabled(this.checked)"> Remember recently viewed products in this tab</label>
-            <p class="account-help">Browsing history is stored in this tab. Your wishlist is stored in this browser and is not synced across devices.</p>
-            <button type="button" class="btn btn-outline-dark" onclick="clearRecentlyViewed()">Clear browsing history</button>
+            <label><input type="checkbox" id="account-history-enabled" onchange="setRecentHistoryEnabled(this.checked)"> Remember searches and recently viewed products in this tab</label>
+            <p class="account-help">History is stored in this tab. Back up up to 200 available marketplace items to your account. Restoring adds them to this browser. Collection names stay on this device.</p>
+            <button type="button" class="btn btn-outline-dark" onclick="clearRecentlyViewed()">Clear viewed products</button>
             <button type="button" class="btn btn-outline-dark" onclick="clearDeviceWishlist()">Clear browser wishlist</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('backup')">Back up wishlist</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('restore')">Restore wishlist</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('erase')">Delete wishlist backup</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('forget')">Remove saved address</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('export')">Download profile, saved details and orders</button>
+            <p role="status" id="saved-account-status"></p>
           </section>
         </div>
 

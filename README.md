@@ -2,6 +2,8 @@
 
 The application serves the ICM Madhubani storefront, seller workspace and owner console from one TypeScript and Express process. The browser uses the static HTML, CSS and JavaScript in `public/`.
 
+See the [customer marketplace changes and architecture decision](docs/phase-1-customer.md).
+
 ## Run locally
 
 Use Node.js 24 and run these commands from the repository root.

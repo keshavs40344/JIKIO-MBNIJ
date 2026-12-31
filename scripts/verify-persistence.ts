@@ -85,6 +85,9 @@ try {
     shippingAddress: { recipientName: "Sample buyer", street: "Sample street", city: "Delhi",
       state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" },
   };
+  const buyerSavedPath = "/api/v1/customer/saved";
+  await api.put(buyerSavedPath).set("Authorization",customer).send({address:checkout.shippingAddress}).expect(200);
+  await api.put(buyerSavedPath).set("Authorization",customer).send({products:[listing.id]}).expect(200);
   const storeSellerId = profile.body.data.id as string;
   const draftPath = "/api/v1/seller/storefront/draft";
   const draftConfig = { headline: "Private draft " + id, intro: "Synthetic builder fixture", theme: "wine", featuredSlug: listing.slug };
@@ -169,6 +172,10 @@ try {
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
   await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);
+  const buyerSaved = await api.get(buyerSavedPath).set("Authorization",customer).expect(200);
+  assert.deepEqual(buyerSaved.body.data,{address:checkout.shippingAddress,products:[listing.id]});
+  await api.put(buyerSavedPath).set("Authorization",customer).send({address:null}).expect(200);
+  await api.put(buyerSavedPath).set("Authorization",customer).send({products:[]}).expect(200);
   const restoredProfile=await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
   assert.equal(restoredProfile.body.data.displayName,"Sample Buyer");
   assert.equal(restoredProfile.body.data.phone,"+919876543210");

@@ -870,6 +870,37 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CUSTOMER PROFILE & ORDERS
   // --------------------------------------------------------------------------
+  const savedRoute = "/api/v1/customer/saved";
+  app.get(savedRoute, authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const userId = req.user!.userId;
+    const [address,products] = await Promise.all([repo.deliveryAddress(userId),repo.savedProducts(userId)]);
+    res.set("Cache-Control","private, no-store").json({success:true,data:{address,products}});
+  });
+  app.put(savedRoute, authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const userId = req.user!.userId;
+    const input = z.union([
+      z.object({address:checkoutAddress.strict().extend({phone:z.string().regex(/^[0-9]{10}$/)}).nullable()}).strict(),
+      z.object({products:z.array(z.string().min(1).max(120)).max(200)}).strict()
+    ]).safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({success:false,error:{message:"Check your saved details."}});
+      return;
+    }
+    if ("address" in input.data) await repo.saveDeliveryAddress(userId,input.data.address);
+    else {
+      const ids = [...new Set(input.data.products)];
+      const visible = new Set((await repo.listApprovedProducts({})).map(x=>x.product.id));
+      if(ids.some(id=>!visible.has(id))) {
+        res.status(409).json({success:false,error:{message:"Only available marketplace items can be backed up."}});
+        return;
+      }
+      await repo.replaceSavedProducts(userId,ids);
+    }
+    res.set("Cache-Control","private, no-store").json({success:true});
+  });
+
   app.get("/api/v1/customer/profile", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
@@ -938,14 +969,41 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      const order = await repo.createCustomerOrder(
+      const key = req.get("Idempotency-Key");
+      if (key !== undefined && (isPaytm || !z.string().uuid().safeParse(key).success)) {
+        res.status(400).json({success:false,error:{message:"Use a UUID retry key for demo orders only."}});
+        return;
+      }
+      const idempotencyKey = key ? "demo:" + key.toLowerCase() : undefined;
+      const buyer = req.user!.userId;
+      const previous = idempotencyKey && await repo.findOrderByIdempotencyKey?.(idempotencyKey, buyer);
+      const order = previous || await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
         parsedItems.data,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey }
       );
+
+      if (idempotencyKey) {
+        const lines = (items: {variantId:string;quantity:number}[]) => {
+          const totals = new Map<string,number>();
+          for (const line of items) totals.set(line.variantId,(totals.get(line.variantId) ?? 0)+line.quantity);
+          return JSON.stringify([...totals].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+        };
+        if (order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
+          || Object.entries(address.data).some(([k,v]) => order.shippingAddress[k as keyof typeof address.data] !== v)
+          || lines(order.subOrders.flatMap(part => part.items)) !== lines(parsedItems.data)) {
+          res.status(409).json({success:false,error:{message:"This checkout key was already used with different order details."}});
+          return;
+        }
+        res.set("Cache-Control","private, no-store");
+        if (previous) {
+          res.status(200).json({success:true,data:customerOrder(order),payment:null});
+          return;
+        }
+      }
 
       let paymentDetails: any = null;
       if (isPaytm) {
