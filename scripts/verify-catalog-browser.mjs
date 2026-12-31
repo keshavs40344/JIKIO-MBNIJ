@@ -289,33 +289,93 @@ async function verifyChannelFilters(browser) {
 
 async function verifyShopExport(browser) {
   const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   try {
-    page.setDefaultTimeout(8000);
-    await page.setContent(`<!doctype html><div class="seller-store-address"></div>
+    page.setDefaultTimeout(10000);
+    await page.setContent(`<!doctype html><div id="seller-store-address" class="seller-store-address"></div>
       <script>${readFileSync('public/app.js','utf8')}
       document.removeEventListener('DOMContentLoaded', initApp);
       </script>`);
     for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
     await page.addScriptTag({path:'src/server/views/seller.js'});
     await page.evaluate(() => {
-      window.fetch = async (url, init) => {
-        if (url !== '/api/v1/sellers/loom' || init.credentials !== 'omit') throw Error('Unexpected request');
-        return {ok:true,json:async()=>({data:{
+      state.sellerToken = 'fixture-seller-one'; state.sellerRole = 'APPROVED_SELLER';
+      window.builderMock = {draft:null,failLoad:true,failSave:false,puts:0};
+      const response = (data,status=200) => ({ok:status===200,status,json:async()=>({data})});
+      window.fetch = async (url, init={}) => {
+        if (url === '/api/v1/sellers/loom' && init.credentials === 'omit' && !init.headers) return response({
           seller:{storeSlug:'loom',storeName:'ICM',id:'one'},
-          products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}}]
-        }})};
+          products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}},{product:{sellerId:'other',slug:'foreign',title:'Foreign'}}]
+        });
+        if (init.headers?.Authorization !== 'Bearer '+state.sellerToken) throw Error('Invalid authenticated draft scope');
+        if (url === '/api/v1/seller/storefront') return response({storefrontPath:'/shops/loom',storeSlug:'loom',subdomain:null,customDomains:[],requestedStoreDomain:null});
+        if (url !== '/api/v1/seller/storefront/draft') throw Error('Unexpected request');
+        const fixture = window.builderMock;
+        if (state.sellerToken !== 'fixture-seller-one') return response(null);
+        if (init.method === 'PUT') {
+          fixture.puts++;
+          if (fixture.failSave) {fixture.failSave=false;return response(null,503);}
+          const {expectedRevision,config}=JSON.parse(init.body);
+          if (expectedRevision !== (fixture.draft?.revision ?? 0)) return response(null,409);
+          fixture.draft={...config,revision:expectedRevision+1,updatedAt:new Date().toISOString()};
+          return response(fixture.draft);
+        }
+        if (fixture.failLoad) {fixture.failLoad=false;return response(null,503);}
+        return response(fixture.draft);
       };
-      mountSellerPageBuilder(document.querySelector('.seller-store-address'), 'loom');
+      return loadSellerStoreAddress();
     });
-    await page.click('summary');
+    await page.click('details summary');
+    await page.waitForFunction(()=>document.querySelector('details button')?.textContent==='Retry loading shop');
+    await page.click('details button');
     await page.waitForSelector('[name="headline"]');
+    assert.equal(await page.$eval('[name="feature"]',e=>[...e.options].some(o=>o.value==='foreign')),false);
     await page.type('[name="intro"]','Mithila silk');
     await page.select('[name="theme"]','forest');
     await page.select('[name="feature"]','silk');
+    await page.type('[name="seoTitle"]','ICM edit');
+    await page.type('[name="seoDescription"]','Handloom & craft');
+    await page.select('[name="section1"]','hero');
+    await page.select('[name="section2"]','catalogue');
+    await page.select('[name="section3"]','about');
+    await page.evaluate(()=>loadSellerStoreAddress());
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk','domain/address refresh preserved edits');
+    await page.select('[name="section3"]','hero');
+    assert.equal(await page.$eval('.ik-builder-form button[type=submit]',el=>el.disabled),true);
+    await page.select('[name="section3"]','about');
+    await page.evaluate(()=>{window.builderMock.failSave=true;});
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('preserved'));
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk');
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('revision 1'));
+    const first = await page.evaluate(()=>window.builderMock.draft);
+    assert.deepEqual(first.featuredSections,['hero','catalogue','about']);
+    assert.equal(first.seoTitle,'ICM edit');
+    // Simulate another tab saving while the seller is editing this tab.
+    await page.evaluate(()=>{
+      window.builderMock.draft={...window.builderMock.draft,revision:2,headline:'Other tab'};
+      const input=document.querySelector('[name="headline"]'); input.value='My edit'; input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('Another save'));
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'My edit');
+    await page.click('[data-builder-reload]');
+    await page.waitForFunction(()=>!document.querySelector('[data-builder-compare]').hidden);
+    assert.match(await page.$eval('[data-builder-latest]',el=>el.textContent),/Other tab/);
+    await page.click('[data-builder-keep]');
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'My edit');
+    assert.equal(await page.evaluate(()=>window.builderMock.draft.revision),2,'reconciliation does not silently save');
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('revision 3'));
+    await page.click('[data-preview-width="375px"]');
     for (const width of [320,390,768,1024,1440]) {
       await page.setViewport({width,height:880});
       assert.ok(await page.$eval('details', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1),
-        'Shop builder overflow at ' + width);
+        'Shop builder overflow at '+width);
+      assert.ok(await page.$eval('.ik-builder-preview', el=>el.getBoundingClientRect().width<=376),
+        'Phone preview exceeds its selected width at '+width);
     }
     const output = await page.evaluate(async () => {
       const shadow = document.querySelector('details [inert]').shadowRoot;
@@ -323,15 +383,28 @@ async function verifyShopExport(browser) {
       URL.createObjectURL = file => { blob=file; return 'blob:test'; };
       let name;
       HTMLAnchorElement.prototype.click = function () { name=this.download; };
-      document.querySelector('details form').requestSubmit();
-      return {name, intro:shadow.querySelector('p').textContent, html:await blob.text()};
+      document.querySelector('[data-builder-export]').click();
+      return {name, intro:shadow.querySelector('section p').textContent, html:await blob.text()};
     });
     assert.equal(output.name,'shop.html');
     assert.equal(output.intro,'Mithila silk');
     assert.match(output.html,/Mithila silk/);
     assert.match(output.html,/#163f38/);
     assert.match(output.html,/silk\?store=loom/);
-    assert.doesNotMatch(output.html,/<script/i);
-    console.log('Shop builder preview and export passed at five widths.');
+    assert.match(output.html,/<title>ICM edit<\/title>/);
+    assert.match(output.html,/Handloom &amp; craft/);
+    assert.doesNotMatch(output.html,/<script|foreign|Bearer/i);
+    await page.evaluate(()=>{resetSellerPageBuilder();return loadSellerStoreAddress();});
+    await page.click('details summary');
+    await page.waitForSelector('[name="headline"]');
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'My edit');
+    // A changed identity cannot inherit the prior seller's DOM or saved configuration.
+    await page.evaluate(()=>{state.sellerToken='fixture-seller-two';return loadSellerStoreAddress();});
+    await page.click('details summary');
+    await page.waitForSelector('[name="headline"]');
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'ICM');
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'');
+    assert.deepEqual(errors,[]);
+    console.log('Shop builder save, retry, conflict, remount, identity isolation, preview and export passed at five widths.');
   } finally { await page.close(); }
 }

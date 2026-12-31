@@ -184,91 +184,298 @@ function sellerPageMarkup(data, draft, preview = false) {
     return '<a href="' + escapeHtml(url) + '">' + photo + escapeHtml(product.title) + ' ↗</a>';
   }).join('');
   const style = `<style>
-    :host,body{margin:0;display:block;background:#faf6ee;color:${color};font:16px/1.5 Georgia,serif;overflow-wrap:anywhere}
+    :host,body{margin:0;display:block;background:#faf6ee;color:${color};font:16px/1.5 Georgia,serif;overflow-wrap:anywhere;container-type:inline-size}
     header{background:${color};color:#fffaf0;padding:8% 7%;text-align:center}
     small{font:600 12px system-ui;letter-spacing:.15em;text-transform:uppercase}
-    h1{font:normal clamp(2rem,6vw,5rem)/1.08 Georgia;margin:.45em auto;max-width:22ch}
+    h1{font:normal clamp(2rem,6vw,5rem)/1.08 Georgia;font-size:clamp(2rem,8cqw,5rem);margin:.45em auto;max-width:22ch}
+    h2{font:normal 1.65rem Georgia;margin:0 0 .4em}
     p{max-width:48ch;margin:1em auto}a{color:inherit;text-decoration:none}
     header a{display:inline-block;border-bottom:1px solid;padding:.5em 0}
     main{padding:5%;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+    main p{grid-column:1/-1;text-align:center}
+    section{padding:7%;text-align:center}
     img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;margin-bottom:12px}
     a:focus-visible{outline:3px solid;outline-offset:5px}
   </style>`;
-  const body = `<header><small>${escapeHtml(seller.storeName)}</small>
-    <h1>${escapeHtml(draft.title.trim().slice(0,80) || seller.storeName)}</h1>
-    <p>${escapeHtml(draft.intro.trim().slice(0,240))}</p>
-    <a href="${shop}">Shop the collection ↗</a></header><main>${cards}</main>`;
+  const sections = Array.isArray(draft.featuredSections) && draft.featuredSections.length
+    ? [...new Set(draft.featuredSections)].filter(id => ['hero','catalogue','about'].includes(id)) : ['hero','catalogue'];
+  const heading = escapeHtml(draft.title.trim().slice(0,80) || seller.storeName);
+  const intro = escapeHtml(draft.intro.trim().slice(0,240));
+  const content = {
+    hero: `<header><small>${escapeHtml(seller.storeName)}</small>
+      <h1>${heading}</h1><p>${sections.includes('about') ? '' : intro}</p>
+      <a href="${shop}">Shop the collection ↗</a></header>`,
+    catalogue: `<main>${cards || '<p>No public listings are available yet.</p>'}</main>`,
+    about: `<section aria-label="About the shop"><h2>${sections.includes('hero') ? 'About the shop' : heading}</h2><p>${intro || escapeHtml(seller.storeName)}</p><a href="${shop}">Visit shop ↗</a></section>`,
+  };
+  const body = sections.map(id => content[id]).join('') || content.hero + content.catalogue;
   if (preview) return style + body;
+  const title = escapeHtml((draft.seoTitle || '').trim().slice(0,80) || seller.storeName);
+  const description = escapeHtml((draft.seoDescription || '').trim().slice(0,160));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${escapeHtml(origin)}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <title>${escapeHtml(seller.storeName)}</title>${style}</head><body>${body}</body></html>`;
+    <meta name="description" content="${description}"><title>${title}</title>${style}</head><body>${body}</body></html>`;
+}
+
+let sellerBuilderSession = null;
+let sellerStoreAddressVersion = 0;
+let sellerStoreAddressToken = null;
+function resetSellerPageBuilder() {
+  sellerBuilderSession?.section.remove();
+  sellerBuilderSession = null;
+  sellerStoreAddressToken = null;
+  sellerStoreAddressVersion++;
 }
 
 function mountSellerPageBuilder(panel, slug) {
+  const token = state.sellerToken;
+  if (!token || state.sellerRole !== 'APPROVED_SELLER') return;
+  if (sellerBuilderSession?.token === token && sellerBuilderSession.slug === slug) {
+    panel.append(sellerBuilderSession.section);
+    return;
+  }
+  sellerBuilderSession?.section.remove();
   const section = document.createElement('details');
   section.style.cssText = 'flex:1 0 100%;min-width:0;padding:1rem 0';
   section.innerHTML = '<summary style="cursor:pointer">Build a shop page</summary><div></div>';
   panel.append(section);
+  const session = {token, slug, section};
+  sellerBuilderSession = session;
   const box = section.lastElementChild;
-  let loaded = false;
-  section.addEventListener('toggle', async () => {
-    if (!section.open || loaded) return;
-    loaded = true;
-    box.textContent = 'Loading public collection…';
+  const active = () => sellerBuilderSession === session && state.sellerToken === token && state.sellerRole === 'APPROVED_SELLER';
+  const auth = {Authorization: 'Bearer ' + token};
+  const endpoint = '/api/v1/seller/storefront/draft';
+  let loaded = false, loading = false;
+  const checkedJSON = async response => {
+    if (response.status === 401 || response.status === 403) throw new Error('Your seller session is no longer authorized. Sign in again.');
+    if (!response.ok) throw new Error('The request could not be completed. Try again.');
+    return response.json();
+  };
+  const configFor = (record, seller) => record ? {
+    headline: record.headline, intro: record.intro, theme: record.theme, featuredSlug: record.featuredSlug,
+    seoTitle: record.seoTitle, seoDescription: record.seoDescription, featuredSections: [...record.featuredSections],
+  } : {headline:seller.storeName.slice(0,80), intro:'', theme:'wine', featuredSlug:null, seoTitle:'', seoDescription:'', featuredSections:[]};
+  const load = async () => {
+    if (loaded || loading || !active()) return;
+    loading = true;
+    box.textContent = 'Loading shop collection and saved draft…';
     try {
-      const result = await fetch('/api/v1/sellers/' + encodeURIComponent(slug), {credentials:'omit'});
-      if (!result.ok) throw new Error();
-      const {data} = await result.json();
-      if (!section.isConnected || data.seller.storeSlug !== slug) throw new Error();
-      box.innerHTML = `<p>Private preview. Download before leaving. Your published shop stays unchanged.</p>
-        <form style="display:grid;gap:12px;grid-template-columns:100%">
-          <label>Headline <input name="headline" maxlength="80" style="width:100%"></label>
-          <label>Introduction <textarea name="intro" maxlength="240" style="width:100%"></textarea></label>
+      const [publicResponse, privateResponse] = await Promise.all([
+        fetch('/api/v1/sellers/' + encodeURIComponent(slug), {credentials:'omit',cache:'no-store'}),
+        fetch(endpoint, {headers:auth,cache:'no-store'}),
+      ]);
+      const [{data}, {data:record}] = await Promise.all([checkedJSON(publicResponse),checkedJSON(privateResponse)]);
+      if (!active()) return;
+      if (data.seller.storeSlug !== slug) throw new Error('Shop identity did not match.');
+      let revision = record?.revision ?? 0;
+      let baseline = configFor(record, data.seller);
+      let busy = false, conflict = false, latestReady = false, latest = null;
+      box.innerHTML = `<style>
+        .ik-builder{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-items:start}
+        .ik-builder-form{display:grid;gap:.75rem;min-width:0}
+        .ik-builder-form label{display:grid;gap:.25rem;font-weight:600;min-width:0}
+        .ik-builder-form input,.ik-builder-form select,.ik-builder-form textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}
+        .ik-builder-form fieldset{margin:0;min-width:0;padding:.75rem;border:1px solid #d5c7bb;display:grid;gap:.5rem}
+        .ik-builder-actions,.ik-builder-device{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+        .ik-builder-stage{min-width:0;max-width:100%}
+        .ik-builder-preview{width:100%;max-width:100%;margin:1rem auto 0;border:1px solid #d5c7bb;box-sizing:border-box}
+        .ik-builder-conflict{overflow-wrap:anywhere;white-space:pre-wrap;max-height:14rem;overflow:auto}
+        .ik-builder button:focus-visible,.ik-builder input:focus-visible,.ik-builder select:focus-visible,.ik-builder textarea:focus-visible{outline:2px solid #65223b;outline-offset:2px}
+        .ik-builder [hidden]{display:none!important}
+      </style><p>Private working draft. Saving or downloading does not change your published shop.</p>
+      <div class="ik-builder">
+        <form class="ik-builder-form">
+          <label>Headline <input name="headline" maxlength="80" required></label>
+          <label>Introduction <textarea name="intro" maxlength="240" rows="3"></textarea></label>
           <label>Palette <select name="theme"><option value="wine">Wine</option><option value="forest">Forest</option><option value="ink">Ink</option></select></label>
-          <label>First product <select name="feature" style="max-width:100%"><option value="">Catalogue order</option></select></label>
-          <button class="btn btn-outline-dark btn-sm" type="submit">Download HTML</button>
-        </form><p>Up to 12 public listings. Images and shopping links use this server. Prices and stock are checked in the shop.</p>
-        <div inert></div>`;
-      const form = box.querySelector('form');
-      const fields = form.elements;
-      fields.headline.value = data.seller.storeName.slice(0,80);
+          <label>First product <select name="feature"><option value="">Catalogue order</option></select></label>
+          <fieldset><legend>Page sections in order</legend>
+            <label>First section <select name="section1"><option value="">Default / none</option><option value="hero">Hero</option><option value="catalogue">Catalogue</option><option value="about">About</option></select></label>
+            <label>Second section <select name="section2"><option value="">None</option><option value="hero">Hero</option><option value="catalogue">Catalogue</option><option value="about">About</option></select></label>
+            <label>Third section <select name="section3"><option value="">None</option><option value="hero">Hero</option><option value="catalogue">Catalogue</option><option value="about">About</option></select></label>
+          </fieldset>
+          <fieldset><legend>Export metadata</legend>
+            <label>Page title <input name="seoTitle" maxlength="80"></label>
+            <label>Page description <textarea name="seoDescription" maxlength="160" rows="2"></textarea></label>
+          </fieldset>
+          <div class="ik-builder-actions">
+            <button class="btn btn-gold btn-sm" type="submit">Save draft</button>
+            <button class="btn btn-outline-dark btn-sm" type="button" data-builder-export>Download HTML</button>
+            <button class="btn btn-outline-dark btn-sm" type="button" data-builder-reload>View latest saved draft</button>
+          </div>
+          <p role="status" aria-live="polite" data-builder-status></p>
+          <div hidden data-builder-compare>
+            <p>Latest saved version:</p><pre class="ik-builder-conflict" data-builder-latest></pre>
+            <div class="ik-builder-actions">
+              <button type="button" class="btn btn-outline-dark btn-sm" data-builder-use>Use saved version</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" data-builder-keep>Keep my edits</button>
+            </div>
+          </div>
+        </form>
+        <div class="ik-builder-stage">
+          <div class="ik-builder-device" aria-label="Preview width">
+            <button type="button" aria-pressed="true" data-preview-width="100%">Fit</button>
+            <button type="button" aria-pressed="false" data-preview-width="768px">Tablet</button>
+            <button type="button" aria-pressed="false" data-preview-width="375px">Phone</button>
+          </div>
+          <p>Preview and export use up to 12 public listings. Prices and stock are checked in the shop.</p>
+          <div inert class="ik-builder-preview"></div>
+        </div>
+      </div>`;
+      const form = box.querySelector('form'), fields = form.elements;
+      const status = box.querySelector('[data-builder-status]');
+      const compare = box.querySelector('[data-builder-compare]');
+      const savedInfo = box.querySelector('[data-builder-latest]');
+      const saveButton = form.querySelector('button[type="submit"]');
+      const reloadButton = box.querySelector('[data-builder-reload]');
+      const exportButton = box.querySelector('[data-builder-export]');
+      const useButton = box.querySelector('[data-builder-use]');
+      const keepButton = box.querySelector('[data-builder-keep]');
+      const viewport = box.querySelector('[inert]');
+      const preview = viewport.attachShadow({mode:'open'});
+      const slugs = new Set();
       for (const {product} of data.products) {
         if (product.sellerId === data.seller.id && product.storeListed !== false && product.slug) {
+          slugs.add(product.slug);
           fields.feature.add(new Option(product.title, product.slug));
         }
       }
-      const preview = box.lastElementChild.attachShadow({mode:'open'});
-      const render = isPreview => sellerPageMarkup(data, {
-        title: fields.headline.value, intro: fields.intro.value,
-        theme: fields.theme.value, feature: fields.feature.value
-      }, isPreview);
-      const update = () => { preview.innerHTML = render(true); };
-      form.addEventListener('input', update);
-      update();
-      form.addEventListener('submit', event => {
-        event.preventDefault();
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(new Blob([render(false)], {type:'text/html;charset=utf-8'}));
-        link.download = 'shop.html';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      const controls = [...form.querySelectorAll('input, textarea, select')];
+      const readConfig = () => ({
+        headline:fields.headline.value.trim(), intro:fields.intro.value.trim(), theme:fields.theme.value,
+        featuredSlug:fields.feature.value || null, seoTitle:fields.seoTitle.value.trim(), seoDescription:fields.seoDescription.value.trim(),
+        featuredSections:[fields.section1.value,fields.section2.value,fields.section3.value].filter(Boolean),
       });
-    } catch {
-      loaded = false;
-      box.textContent = 'Could not load the shop. Close and reopen to retry.';
-    }
-  });
+      const writeConfig = value => {
+        for (const option of [...fields.feature.options]) if (option.dataset.unavailable) option.remove();
+        if (value.featuredSlug && !slugs.has(value.featuredSlug)) {
+          const unavailable = new Option('Unavailable: ' + value.featuredSlug, value.featuredSlug);
+          unavailable.dataset.unavailable = 'true';
+          fields.feature.add(unavailable);
+        }
+        fields.headline.value = value.headline; fields.intro.value = value.intro;
+        fields.theme.value = value.theme; fields.feature.value = value.featuredSlug || '';
+        fields.seoTitle.value = value.seoTitle; fields.seoDescription.value = value.seoDescription;
+        for (let i=0;i<3;i++) fields['section'+(i+1)].value = value.featuredSections[i] || '';
+      };
+      const dirty = () => JSON.stringify(readConfig()) !== JSON.stringify(baseline);
+      const invalid = config => !config.headline ? 'Enter a headline.'
+        : new Set(config.featuredSections).size !== config.featuredSections.length ? 'Select each page section only once.'
+        : config.featuredSlug && !slugs.has(config.featuredSlug) ? 'Featured listing is unavailable. Select another product or catalogue order.' : '';
+      const draw = () => {
+        const c = readConfig();
+        preview.innerHTML = sellerPageMarkup(data, {...c,title:c.headline,feature:c.featuredSlug}, true);
+      };
+      const updateButtons = () => {
+        for (const control of controls) control.disabled = busy;
+        saveButton.disabled = busy || conflict || Boolean(invalid(readConfig()));
+        reloadButton.disabled = busy;
+        exportButton.disabled = busy || Boolean(invalid(readConfig()));
+        useButton.disabled = keepButton.disabled = busy || !latestReady;
+        compare.hidden = !latestReady;
+      };
+      const notice = message => { status.textContent = message; updateButtons(); };
+      const refresh = () => {
+        draw();
+        notice(invalid(readConfig()) || (conflict ? 'Draft conflict: view the latest version and choose how to proceed.' : dirty() ? 'Unsaved changes.' : revision ? 'Saved draft · revision ' + revision : 'No saved draft yet.'));
+      };
+      writeConfig(baseline);
+      refresh();
+      for (const button of box.querySelectorAll('[data-preview-width]')) button.addEventListener('click', () => {
+        viewport.style.width = button.dataset.previewWidth;
+        for (const other of box.querySelectorAll('[data-preview-width]')) other.setAttribute('aria-pressed',String(other===button));
+      });
+      form.addEventListener('input', () => { if (active() && !busy) refresh(); });
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!active() || busy || conflict) return;
+        const config = readConfig(), problem = invalid(config);
+        if (problem) { notice(problem); return; }
+        busy = true; notice('Saving draft…');
+        try {
+          const response = await fetch(endpoint,{method:'PUT',headers:{...auth,'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({expectedRevision:revision,config})});
+          if (!active()) return;
+          if (response.status === 409) {
+            conflict = true; latestReady = false; latest = null;
+            notice('Another save changed this draft. Your edits are preserved. View the latest saved draft.');
+            return;
+          }
+          const {data:saved} = await checkedJSON(response);
+          if (!active()) return;
+          revision = saved.revision; baseline = configFor(saved,data.seller);
+          latestReady = false; latest = null; writeConfig(baseline); draw();
+          notice('Draft saved · revision ' + revision + '. The published shop is unchanged.');
+        } catch (error) {
+          if (active()) notice(error.message + ' Your edits are preserved.');
+        } finally {
+          if (active()) { busy = false; updateButtons(); }
+        }
+      });
+      reloadButton.addEventListener('click', async () => {
+        if (!active() || busy) return;
+        busy = true; latestReady = false; latest = null; notice('Loading latest saved version…');
+        try {
+          const {data:remote} = await checkedJSON(await fetch(endpoint,{headers:auth,cache:'no-store'}));
+          if (!active()) return;
+          latest = remote; latestReady = true; conflict = true;
+          const c = configFor(remote,data.seller);
+          savedInfo.textContent = 'Revision '+(remote?.revision??0)+'\nHeadline: '+c.headline+'\nIntroduction: '+c.intro+'\nPalette: '+c.theme+'\nFeatured product: '+(c.featuredSlug||'Catalogue order')+'\nSections: '+(c.featuredSections.join(', ')||'Default')+'\nPage title: '+c.seoTitle+'\nDescription: '+c.seoDescription;
+          notice('Choose the saved version or keep your edits and explicitly save again.');
+        } catch(error) {
+          if (active()) notice(error.message + ' Your edits are preserved.');
+        } finally {
+          if (active()) {busy=false;updateButtons();}
+        }
+      });
+      const reconcile = useRemote => {
+        if (!active() || busy || !latestReady) return;
+        revision = latest?.revision ?? 0;
+        baseline = configFor(latest,data.seller);
+        if (useRemote) writeConfig(baseline);
+        latest = null; latestReady = false; conflict = false; draw();
+        notice(useRemote ? 'Loaded saved version.' : 'Your edits are preserved. Review them and press Save draft to replace the saved version.');
+      };
+      useButton.addEventListener('click',()=>reconcile(true));
+      keepButton.addEventListener('click',()=>reconcile(false));
+      exportButton.addEventListener('click', () => {
+        if (!active() || busy) return;
+        const c = readConfig(), problem = invalid(c);
+        if (problem) {notice(problem);return;}
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([sellerPageMarkup(data,{...c,title:c.headline,feature:c.featuredSlug},false)], {type:'text/html;charset=utf-8'}));
+        link.download = 'shop.html'; link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href),30000);
+      });
+      loaded = true;
+    } catch (error) {
+      if (!active()) return;
+      box.replaceChildren();
+      const message = document.createElement('p'); message.setAttribute('role','status');
+      message.textContent = error.message || 'Could not load the shop.';
+      const retry = document.createElement('button'); retry.type='button'; retry.textContent='Retry loading shop';
+      retry.addEventListener('click',load); box.append(message,retry);
+    } finally { loading = false; }
+  };
+  section.addEventListener('toggle', () => {if(section.open) load();});
 }
 
 async function loadSellerStoreAddress() {
-  const panel = document.getElementById('seller-store-address');
-  if (!panel || !state.sellerToken) return;
+  const panel = document.getElementById('seller-store-address'), token = state.sellerToken;
+  if (!panel || !token || state.sellerRole !== 'APPROVED_SELLER') return;
+  if (sellerStoreAddressToken !== token) {
+    resetSellerPageBuilder();
+    sellerStoreAddressToken = token;
+    panel.replaceChildren();
+  }
+  const version = ++sellerStoreAddressVersion;
+  const active = () => token === state.sellerToken && version === sellerStoreAddressVersion && panel.isConnected;
   try {
-    const response = await fetch('/api/v1/seller/storefront', { headers: { Authorization: 'Bearer ' + state.sellerToken } });
+    const response = await fetch('/api/v1/seller/storefront', { headers: { Authorization: 'Bearer ' + token }, cache:'no-store' });
     if (!response.ok) throw new Error('Storefront details unavailable');
     const { data } = await response.json();
+    if (!active()) return;
     panel.replaceChildren();
     for (const [label, href] of [['Open your shop', data.storefrontPath], ['Platform subdomain', data.subdomain],
       ...data.customDomains.map(domain => ['Verified custom domain', domain])]) {
@@ -298,23 +505,31 @@ async function loadSellerStoreAddress() {
       form.append(input, button);
       form.addEventListener('submit', async event => {
         event.preventDefault();
+        if (!active() || button.disabled) return;
         button.disabled = true;
         try {
           const result = await fetch('/api/v1/seller/storefront/domain-request', {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.sellerToken },
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
             body: JSON.stringify({ domain: input.value }),
           });
           const payload = await result.json();
+          if (!active()) return;
           if (!result.ok) throw new Error(payload.error?.message || 'Could not save domain request.');
           await loadSellerStoreAddress();
-        } catch (error) { showToast(error.message || 'Could not save domain request.'); }
+        } catch (error) { if (active()) showToast(error.message || 'Could not save domain request.'); }
         finally { button.disabled = false; }
       });
       panel.append(form);
     }
     mountSellerPageBuilder(panel, data.storeSlug);
-  } catch { panel.textContent = 'Shop address could not be loaded. Refresh to try again.'; }
+  } catch {
+    if (!active()) return;
+    if (sellerBuilderSession?.section.parentNode === panel) { showToast('Shop address could not be refreshed.'); return; }
+    panel.replaceChildren();
+    const retry = document.createElement('button'); retry.type='button'; retry.textContent='Retry loading shop address';
+    retry.addEventListener('click',loadSellerStoreAddress); panel.append(retry);
+  }
 }
 
 async function updateListingChannel(select) {

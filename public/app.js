@@ -721,6 +721,7 @@ async function submitPortalSignIn(event) {
 async function signOutPortal(portal) {
   const token = state[`${portal}Token`];
   state[`${portal}Token`] = null;
+  if (portal === 'seller' && typeof resetSellerPageBuilder === 'function') resetSellerPageBuilder();
   if (portal === 'customer') {
     saveCustomerSession(null);
     state.customerEmail = '';
