@@ -176,12 +176,6 @@ function initHeaderScroll() {
   onScroll();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initApp);
-} else {
-  initApp();
-}
-
 // Setup Link Interceptor for SPA navigation
 function setupLinkInterceptor() {
   document.addEventListener('click', (e) => {
@@ -4104,4 +4098,11 @@ async function staffPanel(portal,method='GET',suffix='',memberId) {
   } catch {
     if(current()) node.textContent='Request unsuccessful. Check the member ID and refresh the list.';
   }
+}
+
+// Deferred scripts may already see interactive. Initialize after all session keys and state.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
 }

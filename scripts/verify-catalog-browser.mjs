@@ -77,6 +77,30 @@ try {
   await buyer.waitForSelector('#colour-results a');
   assert.match(await buyer.$eval('#colour-results a',a=>a.textContent),/Crimson Red/);
   assert.equal(await buyer.$eval('.colour-finder input',el=>el.files.length),0);
+  // Check an actual reload so a deferred bootstrap cannot read an uninitialized session key.
+  await buyer.evaluate(async()=>{
+    const profile={email:'reload@example.test',password:'Buyer!9'+crypto.randomUUID()};
+    const auth=async action=>{
+      const res=await fetch('/api/v1/auth/customer/'+action,{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(profile)});
+      if(!res.ok)throw Error(action+' returned '+res.status);
+      return res.json();
+    };
+    await auth('register');
+    sessionStorage.setItem('icm_patron_token',(await auth('login')).data.accessToken);
+  });
+  await buyer.goto(origin+'/account',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#saved-account-status');
+  buyer.on('dialog', dialog=>dialog.accept());
+  await buyer.evaluate(async()=>{
+    await savedAccountAction('backup');
+    if(document.getElementById('saved-account-status').textContent!=='Done.') throw Error('backup failed');
+    state.wishlist=[];
+    await savedAccountAction('restore');
+    if(state.wishlist.length!==4) throw Error('restore failed');
+  });
+  await buyer.reload({waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#saved-account-status');
   await buyer.close();
   const noScript = await browser.newPage();
   await noScript.setJavaScriptEnabled(false);
