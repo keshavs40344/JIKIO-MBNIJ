@@ -301,12 +301,12 @@ async function verifyShopExport(browser) {
     await page.addScriptTag({path:'src/server/views/seller.js'});
     await page.evaluate(() => {
       state.sellerToken = 'fixture-seller-one'; state.sellerRole = 'APPROVED_SELLER';
-      window.builderMock = {draft:null,failLoad:true,failSave:false,puts:0};
+      window.builderMock = {draft:null,failLoad:true,failSave:false,puts:0,products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}},{product:{sellerId:'other',slug:'foreign',title:'Foreign'}}]};
       const response = (data,status=200) => ({ok:status===200,status,json:async()=>({data})});
       window.fetch = async (url, init={}) => {
         if (url === '/api/v1/sellers/loom' && init.credentials === 'omit' && !init.headers) return response({
           seller:{storeSlug:'loom',storeName:'ICM',id:'one'},
-          products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}},{product:{sellerId:'other',slug:'foreign',title:'Foreign'}}]
+          products:window.builderMock.products
         });
         if (init.headers?.Authorization !== 'Bearer '+state.sellerToken) throw Error('Invalid authenticated draft scope');
         if (url === '/api/v1/seller/storefront') return response({storefrontPath:'/shops/loom',storeSlug:'loom',subdomain:null,customDomains:[],requestedStoreDomain:null});
@@ -341,6 +341,11 @@ async function verifyShopExport(browser) {
     await page.select('[name="section3"]','about');
     await page.evaluate(()=>loadSellerStoreAddress());
     assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk','domain/address refresh preserved edits');
+    await page.evaluate(()=>{window.builderMock.products.push({product:{sellerId:'one',slug:'new-silk',title:'New Silk'}});});
+    await page.click('[data-builder-refresh]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('Collection refreshed'));
+    assert.equal(await page.$eval('[name="feature"]',e=>[...e.options].some(o=>o.value==='new-silk')),true);
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk');
     await page.select('[name="section3"]','hero');
     assert.equal(await page.$eval('.ik-builder-form button[type=submit]',el=>el.disabled),true);
     await page.select('[name="section3"]','about');
@@ -379,11 +384,13 @@ async function verifyShopExport(browser) {
     }
     const output = await page.evaluate(async () => {
       const shadow = document.querySelector('details [inert]').shadowRoot;
-      let blob;
-      URL.createObjectURL = file => { blob=file; return 'blob:test'; };
+      let resolveFile;
+      const fileReady = new Promise((resolve,reject)=>{resolveFile=resolve;setTimeout(()=>reject(new Error('Export did not run')),3000);});
+      URL.createObjectURL = file => { resolveFile(file); return 'blob:test'; };
       let name;
       HTMLAnchorElement.prototype.click = function () { name=this.download; };
       document.querySelector('[data-builder-export]').click();
+      const blob=await fileReady;
       return {name, intro:shadow.querySelector('section p').textContent, html:await blob.text()};
     });
     assert.equal(output.name,'shop.html');

@@ -266,7 +266,9 @@ function mountSellerPageBuilder(panel, slug) {
         fetch('/api/v1/sellers/' + encodeURIComponent(slug), {credentials:'omit',cache:'no-store'}),
         fetch(endpoint, {headers:auth,cache:'no-store'}),
       ]);
-      const [{data}, {data:record}] = await Promise.all([checkedJSON(publicResponse),checkedJSON(privateResponse)]);
+      const [publicPayload, privatePayload] = await Promise.all([checkedJSON(publicResponse),checkedJSON(privateResponse)]);
+      let data = publicPayload.data;
+      const record = privatePayload.data;
       if (!active()) return;
       if (data.seller.storeSlug !== slug) throw new Error('Shop identity did not match.');
       let revision = record?.revision ?? 0;
@@ -304,6 +306,7 @@ function mountSellerPageBuilder(panel, slug) {
             <button class="btn btn-gold btn-sm" type="submit">Save draft</button>
             <button class="btn btn-outline-dark btn-sm" type="button" data-builder-export>Download HTML</button>
             <button class="btn btn-outline-dark btn-sm" type="button" data-builder-reload>View latest saved draft</button>
+            <button class="btn btn-outline-dark btn-sm" type="button" data-builder-refresh>Refresh public collection</button>
           </div>
           <p role="status" aria-live="polite" data-builder-status></p>
           <div hidden data-builder-compare>
@@ -331,17 +334,22 @@ function mountSellerPageBuilder(panel, slug) {
       const saveButton = form.querySelector('button[type="submit"]');
       const reloadButton = box.querySelector('[data-builder-reload]');
       const exportButton = box.querySelector('[data-builder-export]');
+      const refreshButton = box.querySelector('[data-builder-refresh]');
       const useButton = box.querySelector('[data-builder-use]');
       const keepButton = box.querySelector('[data-builder-keep]');
       const viewport = box.querySelector('[inert]');
       const preview = viewport.attachShadow({mode:'open'});
       const slugs = new Set();
-      for (const {product} of data.products) {
-        if (product.sellerId === data.seller.id && product.storeListed !== false && product.slug) {
-          slugs.add(product.slug);
-          fields.feature.add(new Option(product.title, product.slug));
+      const fillListings = () => {
+        slugs.clear(); fields.feature.replaceChildren(new Option('Catalogue order',''));
+        for (const {product} of data.products) {
+          if (product.sellerId === data.seller.id && product.storeListed !== false && product.slug && !slugs.has(product.slug)) {
+            slugs.add(product.slug);
+            fields.feature.add(new Option(product.title, product.slug));
+          }
         }
-      }
+      };
+      fillListings();
       const controls = [...form.querySelectorAll('input, textarea, select')];
       const readConfig = () => ({
         headline:fields.headline.value.trim(), intro:fields.intro.value.trim(), theme:fields.theme.value,
@@ -371,8 +379,9 @@ function mountSellerPageBuilder(panel, slug) {
       const updateButtons = () => {
         for (const control of controls) control.disabled = busy;
         saveButton.disabled = busy || conflict || Boolean(invalid(readConfig()));
-        reloadButton.disabled = busy;
-        exportButton.disabled = busy || Boolean(invalid(readConfig()));
+        reloadButton.disabled = refreshButton.disabled = busy;
+        // A stale local listing may become available again; export refreshes the public catalogue first.
+        exportButton.disabled = busy || !readConfig().headline || new Set(readConfig().featuredSections).size !== readConfig().featuredSections.length;
         useButton.disabled = keepButton.disabled = busy || !latestReady;
         compare.hidden = !latestReady;
       };
@@ -439,14 +448,42 @@ function mountSellerPageBuilder(panel, slug) {
       };
       useButton.addEventListener('click',()=>reconcile(true));
       keepButton.addEventListener('click',()=>reconcile(false));
-      exportButton.addEventListener('click', () => {
+      const refreshListings = async () => {
+        const c = readConfig();
+        const {data:latestCollection} = await checkedJSON(await fetch('/api/v1/sellers/' + encodeURIComponent(slug), {credentials:'omit',cache:'no-store'}));
+        if (!active()) return false;
+        if (latestCollection.seller.storeSlug !== slug || latestCollection.seller.id !== data.seller.id) throw new Error('Shop identity did not match.');
+        data = latestCollection; fillListings(); writeConfig(c); draw();
+        return true;
+      };
+      refreshButton.addEventListener('click', async () => {
         if (!active() || busy) return;
-        const c = readConfig(), problem = invalid(c);
-        if (problem) {notice(problem);return;}
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(new Blob([sellerPageMarkup(data,{...c,title:c.headline,feature:c.featuredSlug},false)], {type:'text/html;charset=utf-8'}));
-        link.download = 'shop.html'; link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href),30000);
+        busy = true; notice('Refreshing public collection…');
+        try {
+          if (await refreshListings()) notice(invalid(readConfig()) || 'Collection refreshed. Your edits are preserved.');
+        } catch(error) {
+          if (active()) notice(error.message + ' Your edits are preserved.');
+        } finally {
+          if (active()) {busy=false;updateButtons();}
+        }
+      });
+      exportButton.addEventListener('click', async () => {
+        if (!active() || busy) return;
+        busy = true; notice('Refreshing public collection for export…');
+        try {
+          if (!await refreshListings()) return;
+          const c = readConfig(), problem = invalid(c);
+          if (problem) {notice(problem);return;}
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([sellerPageMarkup(data,{...c,title:c.headline,feature:c.featuredSlug},false)], {type:'text/html;charset=utf-8'}));
+          link.download = 'shop.html'; link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href),30000);
+          notice('HTML downloaded. Published shop unchanged.');
+        } catch(error) {
+          if (active()) notice(error.message + ' Export not created; your edits are preserved.');
+        } finally {
+          if (active()) {busy=false;updateButtons();}
+        }
       });
       loaded = true;
     } catch (error) {

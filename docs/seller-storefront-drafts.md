@@ -20,5 +20,5 @@ changes domain mappings, uploads images, sends marketing campaigns, or creates r
   shown as unavailable in the UI and not rendered as a public listing. Keep the existing escaped,
   script-free preview/export path; never interpolate draft strings into unescaped HTML.
 - PostgreSQL persists online drafts across process restarts; the memory demo repository is process-local.
-  The browser editor starts with the saved revision, maintains unsaved text during address refresh, and makes conflict reconciliation explicit. Current public shop remains unchanged.
+  The browser editor starts with the saved revision, maintains unsaved text during address refresh, and makes conflict reconciliation explicit. Refreshing the public collection preserves edits; export re-fetches the collection before generating HTML. Current public shop remains unchanged.
   Apply the migration only in a disposable local CI database until an authorized release.

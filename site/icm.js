@@ -185,6 +185,8 @@ function mountDemoShopEditor(){
   field('export').onclick=()=>{
     const d=draft();if(issue(d))return;
     const doc=document.implementation.createHTMLDocument(d.seoTitle||'ICM sample shop');
+    const charset=doc.createElement('meta');charset.setAttribute('charset','utf-8');doc.head.prepend(charset);
+    const referrer=doc.createElement('meta');referrer.name='referrer';referrer.content='no-referrer';doc.head.append(referrer);
     const meta=doc.createElement('meta');meta.name='description';meta.content=d.seoDescription;doc.head.append(meta);
     const viewport=doc.createElement('meta');viewport.name='viewport';viewport.content='width=device-width,initial-scale=1';doc.head.append(viewport);
     const CSP=doc.createElement('meta');CSP.httpEquiv='Content-Security-Policy';CSP.content="default-src 'none'; img-src "+location.origin+"; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";doc.head.prepend(CSP);
