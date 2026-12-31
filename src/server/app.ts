@@ -1745,6 +1745,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   }).strict();
   app.get("/api/v1/seller/returns", authenticate, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
+    // Owner-wide access is handled by the separate admin queue, not this seller endpoint.
+    if (req.user!.role !== UserRole.APPROVED_SELLER) {
+      res.status(403).json({success:false,error:{message:"Approved seller access required."}});
+      return;
+    }
     RbacGuard.assertApprovedSeller(req.user!);
     const profile = await repo.findSellerProfileByUserId(req.user!.userId);
     if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved seller not found.");
@@ -1755,7 +1760,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     const {status, offset} = filter.data;
     const rows = await repo.listSellerOrderReturns(profile.id, status === "ALL" ? undefined : status, offset);
-    res.json({success:true, data:rows.slice(0,returnPageSize),hasMore:rows.length>returnPageSize});
+    res.json({success:true, data:rows.slice(0,returnPageSize),hasMore:rows.length>returnPageSize && offset+returnPageSize<=10000});
   });
 
   app.get("/api/v1/seller/orders", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {

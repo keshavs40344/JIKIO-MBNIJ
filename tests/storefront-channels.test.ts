@@ -157,7 +157,7 @@ describe("JIKIO sales channels", () => {
   });
 
   it("scopes seller returns to owned packages and never exposes customer or owner notes", async () => {
-    const {app,own,other,banaras,jaipur,createToken}=await setup();
+    const {repo,app,own,other,banaras,jaipur,createToken}=await setup();
     const buyer="Bearer "+await createToken("seller-return-buyer",UserRole.CUSTOMER);
     const seller="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
     const second="Bearer "+await createToken(jaipur.userId,UserRole.APPROVED_SELLER);
@@ -203,6 +203,14 @@ describe("JIKIO sales channels", () => {
     const rejected=await get(seller,"REJECTED");
     expect(rejected.body.data).toHaveLength(1);
     expect(JSON.stringify(rejected.body)).not.toContain("Owner-only note");
+    const row=(await repo.listSellerOrderReturns(banaras.id,undefined,0))[0];
+    const bounded=vi.spyOn(repo,"listSellerOrderReturns").mockResolvedValue(Array.from({length:21},(_,i)=>({...row,id:"fixture-"+i})));
+    try {
+      const cap=await get(seller,"ALL",10000);
+      expect(cap.body.data).toHaveLength(20);
+      expect(cap.body.hasMore).toBe(false);
+      expect((await get(seller,"ALL",9980)).body.hasMore).toBe(true);
+    } finally { bounded.mockRestore(); }
   });
 
   it("restricts staff counts to the invited account and supports revocation",async()=>{

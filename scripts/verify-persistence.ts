@@ -428,6 +428,19 @@ try {
   } finally {
     await peer.disconnect();
   }
+  // Deliberately inconsistent FKs are possible in imported data; the seller projection
+  // must derive the order from the owned suborder, and never leak unrelated items.
+  const unrelated = await repo.findCustomerOrderById(ordersForTrending[0]);
+  assert.ok(unrelated && unrelated.id !== order.id);
+  const inconsistent = await repo.prisma.returnRequest.create({data:{
+    customerId:unrelated.customerId,orderId:unrelated.id,subOrderId:part.id,reason:"OTHER",
+    items:{create:{orderItemId:unrelated.subOrders[0].items[0].id,quantity:1,conditionNotes:"Do not expose"}},
+  }});
+  const guarded = (await sellerReturnList()).body.data.find((entry:{id:string})=>entry.id===inconsistent.id);
+  assert.ok(guarded);
+  assert.equal(guarded.orderNumber,order.orderNumber);
+  assert.deepEqual(guarded.items,[]);
+  assert.ok(!JSON.stringify(guarded).includes(unrelated.orderNumber));
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);

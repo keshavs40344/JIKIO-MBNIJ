@@ -2729,15 +2729,20 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: returnPageSize + 1,
       select: {
         id: true, status: true, reason: true, createdAt: true, updatedAt: true,
-        order: { select: { orderNumber: true, paymentMethod: true } },
-        subOrder: { select: { subOrderNumber: true } },
-        items: { select: { quantity: true, orderItem: { select: { productName: true, size: true } } } },
+        subOrder: { select: {
+          id: true, subOrderNumber: true, parentOrder: { select: { orderNumber: true, paymentMethod: true } },
+        } },
+        // Independent legacy/import FKs must not expose any foreign seller's item.
+        items: { where: { orderItem: { subOrder: { sellerId } } }, select: {
+          quantity: true, orderItem: { select: { productName: true, size: true, subOrderId: true } },
+        } },
       },
     });
-    return rows.map(({ order, subOrder, items, ...row }) => ({
-      ...row, orderNumber: order.orderNumber, subOrderNumber: subOrder.subOrderNumber,
-      isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(order.paymentMethod),
-      items: items.map(({ quantity, orderItem }) => ({ quantity, ...orderItem })),
+    return rows.map(({ subOrder, items, ...row }) => ({
+      ...row, orderNumber: subOrder.parentOrder.orderNumber, subOrderNumber: subOrder.subOrderNumber,
+      isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(subOrder.parentOrder.paymentMethod),
+      items: items.filter(item => item.orderItem.subOrderId === subOrder.id)
+        .map(({ quantity, orderItem }) => ({ quantity, productName: orderItem.productName, size: orderItem.size })),
     }));
   }
 
