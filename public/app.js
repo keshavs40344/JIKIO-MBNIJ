@@ -176,12 +176,6 @@ function initHeaderScroll() {
   onScroll();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initApp);
-} else {
-  initApp();
-}
-
 // Setup Link Interceptor for SPA navigation
 function setupLinkInterceptor() {
   document.addEventListener('click', (e) => {
@@ -301,6 +295,9 @@ async function handleRoute(pathname, search) {
   const portal = getRoutePortal(pathname);
   const id = routeView(pathname, portal, matchShop);
   // Stop playback immediately, even while a lazy route is loading or denied.
+  document.getElementById('colour-results')?.replaceChildren();
+  const colourStatus=document.getElementById('colour-status');
+  if(colourStatus)colourStatus.textContent='';
   if (id !== 'view-home') {
     stopCampaignCarousel();
     stopEditorialVideo();
@@ -1321,6 +1318,102 @@ async function loadHomeHighlights() {
   }
 }
 
+function priceBand(price) {
+  if (!Number.isFinite(price)) return '';
+  if (price < 5000) return 'under_5000';
+  if (price < 15000) return '5000_15000';
+  if (price < 30000) return '15000_30000';
+  return 'above_30000';
+}
+
+function renderPriceEdits(rows) {
+  const nav = document.getElementById('price-edits');
+  if (!nav) return;
+  nav.replaceChildren();
+  const counts = new Map();
+  for (const row of rows) {
+    const band = priceBand(listingPrice(row));
+    counts.set(band,(counts.get(band)||0)+1);
+  }
+  for (const [key,label] of [['under_5000','Below ₹5,000'],['5000_15000','₹5,000 to under ₹15,000'],
+      ['15000_30000','₹15,000 to under ₹30,000'],['above_30000','₹30,000 and up']]) {
+    if (!counts.get(key)) continue;
+    const link = document.createElement('a');
+    link.href = scopedURL('/shop?price='+key);
+    link.textContent = label+' ('+counts.get(key)+')';
+    nav.append(link);
+  }
+  nav.hidden = !nav.childElementCount;
+}
+
+function suggestFromViews(rows, viewed) {
+  const seen = new Set(viewed.map(x=>x.product.id));
+  const affinity = p => viewed.slice(0,6).reduce((score,{product:q},index) => score +
+    (6-index) * (Number(p.categoryId===q.categoryId)*3 +
+    Number(!!p.fabricMaterial && p.fabricMaterial===q.fabricMaterial)*2 +
+    Number(!!p.occasion && p.occasion===q.occasion)),0);
+  return rows.filter(x => !seen.has(x.product.id) && Number.isFinite(listingPrice(x)))
+    .map(row=>({row,score:affinity(row.product)})).filter(x=>x.score>0)
+    .sort((a,b)=>b.score-a.score).slice(0,4).map(x=>x.row);
+}
+
+function colourMatches(rows, rgb) {
+  return rows.map(row=>{
+    let nearest;
+    for (const variant of row.variants) {
+      if (!(variant.availableStock>0) || !/^#[0-9a-f]{6}$/i.test(variant.colorHex)) continue;
+      const channels=variant.colorHex.slice(1).match(/../g).map(c=>parseInt(c,16));
+      const distance=channels.reduce((sum,n,i)=>sum+(rgb[i]-n)**2,0);
+      if (!nearest || distance<nearest.distance) nearest={row,variant,distance};
+    }
+    return nearest;
+  }).filter(Boolean).sort((a,b)=>a.distance-b.distance).slice(0,6);
+}
+
+let colourAttempt=0;
+async function matchPhoto(input) {
+  const attempt=++colourAttempt, epoch=routeEpoch;
+  const file=input.files[0], status=document.getElementById('colour-status');
+  const results=document.getElementById('colour-results');
+  results.replaceChildren();
+  input.value='';
+  if (!file) {status.textContent='';return;}
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>6000000) {
+    status.textContent='Select a JPEG, PNG or WebP up to 6 MB.';return;
+  }
+  status.textContent='Checking colours…';
+  let bitmap;
+  try {
+    bitmap=await createImageBitmap(file,{resizeWidth:48,resizeHeight:48});
+    if (attempt!==colourAttempt || epoch!==routeEpoch) return;
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=48;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(bitmap,0,0);
+    const pixels=ctx.getImageData(12,12,24,24).data;
+    const rgb=[0,0,0];
+    let samples=0;
+    for(let i=0;i<pixels.length;i+=4) {
+      if(pixels[i+3]<128)continue;
+      samples++;
+      for(let n=0;n<3;n++)rgb[n]+=pixels[i+n];
+    }
+    if(!samples)throw new Error();
+    const matches=colourMatches(state.products,rgb.map(n=>n/samples));
+    status.textContent=matches.length?'Closest available colours. Open a piece to choose the matching variant.':'No available colours in this catalogue.';
+    for(const {row,variant} of matches) {
+      const link=document.createElement('a');
+      link.href=scopedURL('/product/'+encodeURIComponent(row.product.slug));
+      const dot=document.createElement('span');
+      dot.style.backgroundColor=variant.colorHex;
+      link.append(dot,row.product.title+' · '+(variant.colorName||variant.colorHex)+' · '+formatPrice(variant.price));
+      results.append(link);
+    }
+  } catch {
+    if(attempt===colourAttempt && epoch===routeEpoch)status.textContent='Could not read this image. Try a different photo.';
+  } finally {bitmap?.close();}
+}
+
 function listingPrice(item) {
   return item.variants.reduce((lowest, v) =>
     v.availableStock > 0 && Number.isFinite(v.price) ? Math.min(lowest, v.price) : lowest, Infinity);
@@ -1418,6 +1511,7 @@ async function renderHomepageNewArrivals() {
   try {
     const arrivals = state.products || [];
     const totalCount = arrivals.length;
+    renderPriceEdits(arrivals);
 
     // Update browse all catalog links dynamically
     const desktopLink = document.getElementById('browse-full-catalog-link');
@@ -1694,17 +1788,7 @@ async function renderCatalogPage() {
     let products = json.data;
 
     // Client-side Price Range Filter
-    if (state.activePrice) {
-      products = products.filter((item) => {
-        const vPrice = listingPrice(item);
-        if (!Number.isFinite(vPrice)) return false;
-        if (state.activePrice === 'under_5000') return vPrice < 5000;
-        if (state.activePrice === '5000_15000') return vPrice >= 5000 && vPrice <= 15000;
-        if (state.activePrice === '15000_30000') return vPrice >= 15000 && vPrice <= 30000;
-        if (state.activePrice === 'above_30000') return vPrice > 30000;
-        return true;
-      });
-    }
+    if (state.activePrice) products = products.filter(item => priceBand(listingPrice(item)) === state.activePrice);
 
     if (countBadge) countBadge.textContent = `Showing ${products.length} Creation${products.length === 1 ? '' : 's'}`;
 
@@ -1769,7 +1853,8 @@ function renderActiveFilterChips() {
     chips.push({ key: 'fabric', label: `Fabric: ${state.activeFabric}` });
   }
   if (state.activePrice) {
-    chips.push({ key: 'price', label: `Price: ${state.activePrice.replace('_', '–')}` });
+    const option = document.getElementById('filter-price')?.selectedOptions[0];
+    chips.push({key:'price',label:'Price: '+(option?.textContent || 'Unknown')});
   }
 
   if (chips.length === 0) {
@@ -2033,6 +2118,13 @@ async function renderProductDetailPage(slug) {
     // Accordions
     document.getElementById('pdp-spec-fabric').textContent = [prod.fabricMaterial && 'Material: '+prod.fabricMaterial,prod.brandClaim && 'Brand: '+prod.brandClaim].filter(Boolean).join(' · ') || 'Not specified';
     document.getElementById('pdp-spec-fit').textContent = [prod.fit && 'Fit: '+prod.fit,prod.occasion && 'Occasion: '+prod.occasion].filter(Boolean).join(' · ') || 'Not specified';
+    const sizeList=document.getElementById('pdp-size-list');
+    sizeList.replaceChildren();
+    for (const v of variants) {
+      const li=document.createElement('li');
+      li.textContent=[v.sizeName,v.colorName,v.availableStock>0 ? formatPrice(v.price) : 'Sold out'].filter(Boolean).join(' · ');
+      sizeList.append(li);
+    }
     document.getElementById('pdp-spec-care').textContent = prod.careInstructions || 'Not specified';
     document.getElementById('pdp-shipping-info').textContent = Number.isFinite(prod.dispatchLeadDays) ? 'Seller-listed dispatch estimate: '+prod.dispatchLeadDays+' day(s). Delivery charges and availability depend on the order.' : 'Delivery charges and availability depend on the order.';
 
@@ -3697,6 +3789,14 @@ async function renderRecentlyViewed() {
       return;
     }
 
+    const picks = document.getElementById('history-picks');
+    if (picks) {
+      const suggestions = suggestFromViews(state.products,matchedProducts);
+      picks.replaceChildren();
+      picks.hidden = !suggestions.length;
+      if (suggestions.length) picks.innerHTML = '<h3>Based on your recent views</h3><div class="product-cards-grid product-grid">'+
+        suggestions.map(row=>renderProductCardHtml(row)).join('')+'</div>';
+    }
     grid.innerHTML = matchedProducts.map((p) => renderProductCardHtml(p)).join('');
     section.style.display = 'block';
     initScrollReveals();
@@ -3998,4 +4098,11 @@ async function staffPanel(portal,method='GET',suffix='',memberId) {
   } catch {
     if(current()) node.textContent='Request unsuccessful. Check the member ID and refresh the list.';
   }
+}
+
+// Deferred scripts may already see interactive. Initialize after all session keys and state.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
 }

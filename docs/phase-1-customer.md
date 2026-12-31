@@ -32,6 +32,10 @@ Paytm has a simulation path. Razorpay and Cashfree identifiers alone do not esta
 4. In demo checkout save or load one default Indian address. Use synthetic details. Removing this address in Account does not edit past orders. Account download includes profile, saved details and customer-visible order history.
 5. Retry the same demo checkout with the same UUID Idempotency-Key. Replay returns the stored order. Changed items, store or address must conflict. The browser keeps the attempt in memory only. After reload, check order history before resubmission. This mechanism does not initiate real payments.
 
+## Discovery follow-up
+
+Homepage price bands use the lowest in-stock variant and non-overlapping thresholds of ₹5,000, ₹15,000 and ₹30,000. Recent suggestions use the current tab’s viewed products, category, material and occasion. A photo search compares average centre RGB with available seller swatches in the browser. It cannot identify patterns or recognize a garment. Size options show seller labels and current variant prices without inventing measurements.
+
 ## Open product acceptance
 
-Remaining work includes full merchandising and editorial coverage, visual search, personalized recommendations, seller-supplied sizing charts and product video, buyer questions, automated wishlist synchronization, account deletion with retention rules, coupons, exchanges, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
+Remaining work includes full merchandising and editorial coverage, full garment image matching beyond local colour search, seller-supplied sizing charts and product video, buyer questions, automated wishlist synchronization, account deletion with retention rules, coupons, exchanges, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
