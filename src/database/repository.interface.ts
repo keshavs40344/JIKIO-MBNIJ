@@ -203,7 +203,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   listCustomerOrders(customerId:string, paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]>;
   findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null>;
   listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & {
-    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null;
+    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null; orderPaymentMethod?: string;
   })[]>;
   updateSubOrderStatus(
     subOrderId: string,
@@ -211,7 +211,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     carrierName?: string,
     trackingNumber?: string
   ): Promise<void>;
-  cancelSubOrder(subOrderId: string, reason: string): Promise<FulfilmentSubOrderRecord>;
+  cancelSubOrder(subOrderId: string, reason: string, demoOnly?: boolean): Promise<FulfilmentSubOrderRecord>;
 
   // Financial Ledger & Payouts
   disburseSellerPayout(

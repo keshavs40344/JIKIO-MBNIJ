@@ -121,6 +121,10 @@ const catalogueQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100000).optional(),
 }).refine(value => (value.minPrice ?? 0) <= (value.maxPrice ?? Infinity));
 
+const sellerDemoCancellation = z.strictObject({
+  reason: z.string().trim().min(1).max(200).optional(),
+});
+
 const fulfillmentUpdate = z.strictObject({
   status: z.enum(FulfilmentStatus),
   carrierName: z.string().trim().min(1).max(100).optional(),
@@ -1773,7 +1777,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const subOrders = await repo.listSellerSubOrders(sellerProfile.id);
-      res.status(200).json({ success: true, data: subOrders });
+      const data = subOrders.map(({ orderPaymentMethod, ...order }) => ({ ...order,
+        cancellationAllowed: allowSimulatedCheckout && orderPaymentMethod === "DEMO" &&
+          order.paymentStatus === OrderPaymentStatus.PAID &&
+          [FulfilmentStatus.PLACED, FulfilmentStatus.PROCESSING].includes(order.status),
+      }));
+      res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
     }
@@ -1808,19 +1817,31 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.post("/api/v1/seller/sub-orders/:id/cancel", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.assertApprovedSeller(req.user!);
+      if (req.user!.role !== UserRole.APPROVED_SELLER) {
+        res.status(403).json({ success: false, error: { message: "Only approved sellers may cancel their demo packages." } });
+        return;
+      }
+      const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved seller not found.");
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { reason } = req.body;
-
-      const subOrder = await repo.findSubOrderById(subOrderId);
-      if (!subOrder) {
-        res.status(404).json({ success: false, error: { message: "Sub-order not found." } });
+      const parsed = sellerDemoCancellation.safeParse(req.body === undefined ? {} : req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Cancellation reason must be text of 1–200 characters, or omitted." } });
         return;
       }
 
+      const subOrder = await repo.findSubOrderById(subOrderId);
+      if (!subOrder || subOrder.sellerId !== seller.id) throw new ResourceNotFoundError("Sub-order not found.");
       OwnershipGuard.assertSellerOwnership(req.user!, subOrder.sellerId, "SubOrder");
+      if (!allowSimulatedCheckout) {
+        res.status(409).json({ success: false, error: { message: "Demo cancellation is disabled. Contact the owner for payment reconciliation." } });
+        return;
+      }
 
-      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation");
+      // Check the immutable payment method, payment status and fulfillment state inside
+      // the inventory/ledger mutation, including concurrent requests.
+      const { reason } = parsed.data;
+      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation", true);
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1829,10 +1850,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "FulfilmentSubOrder",
         targetId: subOrderId,
         clientIp: req.ip,
-        details: { reason, sellerLedgerReversal: updated.netSellerAmount },
+        details: { reasonProvided: reason !== undefined, sellerLedgerReversal: updated.netSellerAmount, demoOnly: true },
       });
 
-      res.status(200).json({ success: true, message: "Sub-order cancelled and inventory/settlement ledger reconciled.", data: updated });
+      res.status(200).json({ success: true, message: "Demo package cancelled; inventory and settlement ledger reconciled. No real refund initiated.", data: updated });
     } catch (err) {
       next(err);
     }

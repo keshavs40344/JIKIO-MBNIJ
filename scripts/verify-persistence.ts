@@ -441,6 +441,32 @@ try {
   assert.equal(guarded.orderNumber,order.orderNumber);
   assert.deepEqual(guarded.items,[]);
   assert.ok(!JSON.stringify(guarded).includes(unrelated.orderNumber));
+  // Cancellation is an explicit DEMO-only mutation, tested with local PostgreSQL.
+  const stockForCancellation=async()=>await repo.prisma.inventory.findUniqueOrThrow({where:{variantId:variant.id}});
+  const beforeCancelStock=(await stockForCancellation()).availableStock;
+  assert.equal(beforeCancelStock,1);
+  const cancellable=(await api.post("/api/v1/checkout/create-order").set("Authorization",customer)
+    .send({...checkout,items:[{variantId:variant.id,quantity:1}]}).expect(201)).body.data;
+  const ordersForCancellation=async()=> (await api.get("/api/v1/seller/orders").set("Authorization",seller).expect(200)).body.data;
+  const cancelRow=(await ordersForCancellation()).find((entry:{parentOrderId:string})=>entry.parentOrderId===cancellable.id);
+  assert.equal(cancelRow.cancellationAllowed,true);
+  assert.equal(cancelRow.orderPaymentMethod,undefined);
+  const cancelUrl="/api/v1/seller/sub-orders/"+cancelRow.id+"/cancel";
+  const sendCancel=(auth:string,body:unknown)=>api.post(cancelUrl).set("Authorization",auth).send(body as object);
+  await sendCancel(secondSellerToken,{reason:"Order correction"}).expect(404);
+  await sendCancel(seller,{reason:{invalid:true}}).expect(400);
+  const cancellations=await Promise.all([sendCancel(seller,{reason:"Order correction"}),sendCancel(seller,{reason:"Order correction"})]);
+  assert.deepEqual(cancellations.map(result=>result.status).sort(),[200,409]);
+  assert.equal((await stockForCancellation()).availableStock,beforeCancelStock);
+  assert.equal((await repo.listSellerLedger(profile.body.data.id)).filter(entry=>entry.subOrderId===cancelRow.id&&entry.entryType==="RETURN_DEBIT").length,1);
+  assert.equal((await ordersForCancellation()).find((entry:{id:string})=>entry.id===cancelRow.id).cancellationAllowed,false);
+  const imported=await repo.createCustomerOrder(orderAfterReturn!.customerId, orderAfterReturn!.customerEmail, [{variantId:variant.id,quantity:1}], checkout.shippingAddress, OrderPaymentStatus.PAID,{paymentMethod:"CARD"});
+  const importedPart=imported.subOrders[0];
+  assert.equal((await ordersForCancellation()).find((entry:{id:string})=>entry.id===importedPart.id).cancellationAllowed,false);
+  const snapshot=await stockForCancellation();
+  await api.post("/api/v1/seller/sub-orders/"+importedPart.id+"/cancel").set("Authorization",seller).send({reason:"Order correction"}).expect(409);
+  assert.equal((await stockForCancellation()).availableStock,snapshot.availableStock);
+  console.log("Explicit DEMO cancellation, wrong seller, malformed input, concurrent one-time reversal, and non-DEMO rejection passed.");
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);

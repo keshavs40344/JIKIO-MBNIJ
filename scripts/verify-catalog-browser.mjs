@@ -300,6 +300,40 @@ async function verifyChannelFilters(browser) {
       assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
     }
     console.log('Seller inventory channel filters passed at five widths.');
+    await page.evaluate(() => {
+      document.querySelector('.table-responsive').innerHTML = '<table class="data-table"><tbody id="seller-orders-table-body"></tbody></table>';
+      state.sellerRole='APPROVED_SELLER'; state.sellerToken='fixture-cancel';
+      window.cancelFixture={writes:0,done:false,fail:true};
+      const packageRow={status:'PLACED',paymentStatus:'PAID',netSellerAmount:430,parentOrderNumber:'ORDER-1',subOrderNumber:'DEMO-1'};
+      window.fetch=async(url,options)=>{
+        if(options.headers.Authorization!=='Bearer fixture-cancel') throw Error('Wrong seller session');
+        if(url==='/api/v1/seller/orders') return Response.json({success:true,data:[
+          {...packageRow,id:'demo',status:cancelFixture.done?'CANCELLED':'PLACED',cancellationAllowed:!cancelFixture.done},
+          {...packageRow,id:'live',subOrderNumber:'LIVE-1',cancellationAllowed:false},
+        ]});
+        if(url==='/api/v1/seller/sub-orders/demo/cancel'&&options.method==='POST') {
+          if(JSON.parse(options.body).reason!=='Stock unavailable') throw Error('Wrong cancellation reason');
+          cancelFixture.writes++;
+          if(cancelFixture.fail) return Response.json({success:false,error:{message:'Retry cancellation'}},{status:409});
+          cancelFixture.done=true;
+          return Response.json({success:true});
+        }
+        throw Error('Unexpected request '+url);
+      };
+      return loadSellerOrders();
+    });
+    assert.equal(await page.$$eval('.seller-demo-cancellation',els=>els.length),1);
+    await page.click('.seller-demo-cancellation summary');
+    await page.select('.seller-demo-cancellation select','Stock unavailable');
+    await page.click('.seller-demo-cancellation button');
+    await page.waitForFunction(()=>cancelFixture.writes===1 && !document.querySelector('.seller-demo-cancellation button').disabled);
+    await page.evaluate(()=>{cancelFixture.fail=false;});
+    await page.click('.seller-demo-cancellation button');
+    await page.waitForFunction(()=>cancelFixture.done&&!document.querySelector('.seller-demo-cancellation'));
+    assert.equal(await page.evaluate(()=>cancelFixture.writes),2);
+    assert.match(await page.$eval('#seller-orders-table-body',el=>el.textContent),/Cancelled/i);
+    assert.match(await page.$eval('#seller-orders-table-body',el=>el.textContent),/LIVE-1/);
+    console.log('Seller demo cancellation visibility, rejected request retry and refresh verified in Chromium.');
   } finally { await page.close(); }
 }
 
