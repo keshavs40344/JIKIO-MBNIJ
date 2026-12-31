@@ -11,6 +11,7 @@
           <button class="tab-btn active" data-seller-tab="orders" aria-pressed="true" onclick="switchSellerSubRoute('orders')">Orders</button>
           <button class="tab-btn" data-seller-tab="catalogue" aria-pressed="false" onclick="switchSellerSubRoute('catalogue')">Catalogue</button>
           <button class="tab-btn" data-seller-tab="inventory" aria-pressed="false" onclick="switchSellerSubRoute('inventory')">Inventory</button>
+          <button class="tab-btn" data-seller-tab="returns" aria-pressed="false" onclick="switchSellerSubRoute('returns')">Returns</button>
           <button class="tab-btn" data-seller-tab="settlements" aria-pressed="false" onclick="switchSellerSubRoute('settlements')">Settlements</button>
           <button class="tab-btn" data-seller-tab="documents" aria-pressed="false" onclick="switchSellerSubRoute('documents')">Documents</button>
         </div>
@@ -105,6 +106,24 @@
           </table>
         </div>
       </div>
+
+      <section id="seller-tab-returns" class="seller-sub-tab" style="display:none" aria-labelledby="seller-returns-heading">
+        <h3 id="seller-returns-heading">Returns for your orders</h3>
+        <p>Track return status and affected pieces. Owner review, pickup, refunds and restocking are separate operations.</p>
+        <label>Return status <select id="seller-return-filter">
+          <option value="ALL">All statuses</option><option value="REQUESTED">Requested</option><option value="APPROVED">Approved</option>
+          <option value="PICKUP_SCHEDULED">Pickup scheduled</option><option value="RECEIVED_QC_PENDING">Received – quality check pending</option>
+          <option value="QC_PASSED">Quality check passed</option><option value="QC_FAILED">Quality check failed</option>
+          <option value="REJECTED">Rejected</option><option value="REFUNDED">Refunded</option>
+        </select></label>
+        <button type="button" class="btn btn-outline-dark btn-sm" id="seller-returns-refresh">Refresh returns</button>
+        <p id="seller-returns-status" role="status" aria-live="polite"></p>
+        <div id="seller-return-results" style="display:grid;gap:12px;overflow-wrap:anywhere"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button type="button" class="btn btn-outline-dark btn-sm" id="seller-returns-prev" disabled>Previous</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="seller-returns-next" disabled>Next</button>
+        </div>
+      </section>
 
       <!-- Seller Sub-Tab 2: Catalogue -->
       <div id="seller-tab-catalogue" class="seller-sub-tab" style="display: none;">

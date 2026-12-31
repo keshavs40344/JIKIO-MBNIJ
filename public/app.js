@@ -604,7 +604,7 @@ function activateView(viewId) {
 // --------------------------------------------------------------------------
 // SESSION & AUTH SETUP
 // --------------------------------------------------------------------------
-const sellerPortalPages = new Set(['onboarding', 'verification', 'catalogue', 'inventory', 'orders', 'dispatch', 'settlements', 'login']);
+const sellerPortalPages = new Set(['onboarding', 'verification', 'catalogue', 'inventory', 'orders', 'dispatch', 'returns', 'settlements', 'login']);
 
 function getRoutePortal(pathname) {
   if (pathname === '/account' || pathname.startsWith('/account/')) return 'customer';

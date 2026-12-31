@@ -16,7 +16,7 @@ import { z } from "zod";
 import { FoundationRepository } from "../database/repository.js";
 import type { MarketplaceRepository } from "../database/repository.interface.js";
 import { reviewPageSize } from "../types/product-review.js";
-import { returnDecisions, returnPageSize, returnReasons } from "../types/order-return.js";
+import { returnDecisions, returnPageSize, returnReasons, sellerReturnStatuses } from "../types/order-return.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
 import { PasswordService } from "../auth/password.service.js";
@@ -1737,6 +1737,30 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     } catch (err) {
       next(err);
     }
+  });
+
+  // Sell-side return visibility only. Buyer notes and owner decisions are not exposed here.
+  const sellerReturnQueueFilter = returnPaging.extend({
+    status: z.enum(["ALL", ...sellerReturnStatuses]).default("ALL"),
+  }).strict();
+  app.get("/api/v1/seller/returns", authenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    // Owner-wide access is handled by the separate admin queue, not this seller endpoint.
+    if (req.user!.role !== UserRole.APPROVED_SELLER) {
+      res.status(403).json({success:false,error:{message:"Approved seller access required."}});
+      return;
+    }
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved seller not found.");
+    const filter = sellerReturnQueueFilter.safeParse(req.query);
+    if (!filter.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid return status or page." } });
+      return;
+    }
+    const {status, offset} = filter.data;
+    const rows = await repo.listSellerOrderReturns(profile.id, status === "ALL" ? undefined : status, offset);
+    res.json({success:true, data:rows.slice(0,returnPageSize),hasMore:rows.length>returnPageSize && offset+returnPageSize<=10000});
   });
 
   app.get("/api/v1/seller/orders", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {

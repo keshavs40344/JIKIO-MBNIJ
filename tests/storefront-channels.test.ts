@@ -156,6 +156,63 @@ describe("JIKIO sales channels", () => {
     expect((await orders(other)).body.data).not.toContainEqual(expect.objectContaining({ id: part.id }));
   });
 
+  it("scopes seller returns to owned packages and never exposes customer or owner notes", async () => {
+    const {repo,app,own,other,banaras,jaipur,createToken}=await setup();
+    const buyer="Bearer "+await createToken("seller-return-buyer",UserRole.CUSTOMER);
+    const seller="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+    const second="Bearer "+await createToken(jaipur.userId,UserRole.APPROVED_SELLER);
+    const admin="Bearer "+await createToken("seller-return-admin",UserRole.SUPER_ADMIN);
+    const url="/api/v1/seller/returns";
+    const place=async (variantId:string, auth:string) => {
+      const result=await app.post("/api/v1/checkout/create-order").set("Authorization",buyer)
+        .send({items:[{variantId,quantity:1}],shippingAddress:address,paymentMethod:"DEMO"}).expect(201);
+      const orders=await app.get("/api/v1/seller/orders").set("Authorization",auth).expect(200);
+      const part=orders.body.data.find((entry:{parentOrderId:string})=>entry.parentOrderId===result.body.data.id);
+      expect(part).toBeDefined();
+      for(const status of ["PROCESSING","DISPATCHED","IN_TRANSIT","DELIVERED"]) await app.put("/api/v1/seller/orders/"+part.id+"/fulfill")
+        .set("Authorization",auth).send({status}).expect(200);
+      await app.post("/api/v1/customer/orders/"+result.body.data.id+"/returns").set("Authorization",buyer)
+        .send({orderItemId:part.items[0].id,quantity:1,reason:"DAMAGED",notes:"Private buyer note"}).expect(201);
+      return part;
+    };
+    const first=await place(own.variants[0].id,seller);
+    const secondPart=await place(other.variants[0].id,second);
+    await app.get(url).expect(401);
+    await app.get(url).set("Authorization",buyer).expect(403);
+    await app.get(url).set("Authorization",admin).expect(403);
+    await app.get(url).set("Authorization",seller).query({sellerId:jaipur.id}).expect(400);
+    await app.get(url).set("Authorization",seller).query({offset:-1}).expect(400);
+    await app.get(url).set("Authorization",seller).query({status:"INVALID"}).expect(400);
+    const get= (auth:string, status="ALL",offset=0)=>app.get(url).set("Authorization",auth).query({status,offset}).expect(200);
+    const firstPage=await get(seller);
+    expect(firstPage.headers["cache-control"]).toContain("no-store");
+    expect(firstPage.body.data).toHaveLength(1);
+    expect(firstPage.body.data[0]).toMatchObject({subOrderNumber:first.subOrderNumber,status:"REQUESTED",items:[expect.objectContaining({quantity:1})]});
+    expect(JSON.stringify(firstPage.body)).not.toContain("Private buyer note");
+    expect(firstPage.body.data[0]).not.toHaveProperty("customerId");
+    expect(firstPage.body.data[0]).not.toHaveProperty("response");
+    expect(firstPage.body.data[0].items[0]).not.toHaveProperty("orderItemId");
+    expect((await get(second)).body.data).toHaveLength(1);
+    expect((await get(second)).body.data[0].subOrderNumber).toBe(secondPart.subOrderNumber);
+    expect((await get(seller,"APPROVED")).body.data).toEqual([]);
+    expect((await get(seller,"ALL",20)).body.data).toEqual([]);
+    const id=firstPage.body.data[0].id;
+    await app.patch("/api/v1/admin/returns/"+id).set("Authorization",seller).send({decision:"APPROVED"}).expect(403);
+    await app.patch("/api/v1/admin/returns/"+id).set("Authorization",admin).send({decision:"REJECTED",response:"Owner-only note"}).expect(200);
+    expect((await get(seller,"REQUESTED")).body.data).toEqual([]);
+    const rejected=await get(seller,"REJECTED");
+    expect(rejected.body.data).toHaveLength(1);
+    expect(JSON.stringify(rejected.body)).not.toContain("Owner-only note");
+    const row=(await repo.listSellerOrderReturns(banaras.id,undefined,0))[0];
+    const bounded=vi.spyOn(repo,"listSellerOrderReturns").mockResolvedValue(Array.from({length:21},(_,i)=>({...row,id:"fixture-"+i})));
+    try {
+      const cap=await get(seller,"ALL",10000);
+      expect(cap.body.data).toHaveLength(20);
+      expect(cap.body.hasMore).toBe(false);
+      expect((await get(seller,"ALL",9980)).body.hasMore).toBe(true);
+    } finally { bounded.mockRestore(); }
+  });
+
   it("restricts staff counts to the invited account and supports revocation",async()=>{
     const {app,banaras,jaipur,createToken}=await setup();
     const owner="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
