@@ -6221,3 +6221,11 @@ body.nav-drawer-open {
 #saved-report caption {text-align:left;font:24px Georgia,serif;padding:14px 0}
 #saved-report :is(th,td) {padding:12px;min-width:100px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid #e6d8cf}
 #saved-report th[scope=row] {position:sticky;left:0;background:#f3e8dc}
+#price-edits:not([hidden]),#colour-results {display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+#price-edits a,#colour-results a {border:1px solid #cdbfae;border-radius:6px;padding:12px;color:#492832;background:#fffaf5;overflow-wrap:anywhere}
+#colour-results span {display:inline-block;width:18px;height:18px;border-radius:50%;margin-right:8px;vertical-align:middle;border:1px solid #0003}
+.colour-finder {background:#f7f1ea;color:#432b2b;margin-block:18px;padding:14px 18px;border-radius:8px}
+.colour-finder summary {cursor:pointer;font-weight:600}
+.colour-finder p {margin-block:10px}
+.colour-finder input {max-width:100%}
+#history-picks h3 {font:26px Georgia,serif;margin:32px 0 16px}

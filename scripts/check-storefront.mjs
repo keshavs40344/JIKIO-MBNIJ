@@ -334,3 +334,15 @@ test('Shop export limits public listings, escapes text and preserves channel lin
   assert.match(empty,/shops\/loom/);
   assert.doesNotMatch(empty,/\/product\//);
 });
+
+test('budget edits split boundary prices exactly once and omit unavailable lines',()=>{
+  const {ctx}=setup();
+  assert.deepEqual([4999,5000,14999,15000,29999,30000,Infinity].map(ctx.priceBand),
+    ['under_5000','5000_15000','5000_15000','15000_30000','15000_30000','above_30000','']);
+});
+test('photo swatches and recent suggestions skip unavailable inventory',()=>{
+  const {ctx}=setup(),a=item('a',20),b=item('b',30),c=item('c',40,0);
+  a.variants[0].colorHex='#ffffff';b.variants[0].colorHex='#a00000';c.variants[0].colorHex='#990000';
+  assert.deepEqual(Array.from(ctx.colourMatches([a,b,c],[153,0,0]),x=>x.row.product.id),['b','a']);
+  assert.deepEqual(Array.from(ctx.suggestFromViews([a,b,c],[a]),x=>x.product.id),['b']);
+});
