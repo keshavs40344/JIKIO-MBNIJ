@@ -215,6 +215,17 @@ try {
   assert.deepEqual(returnResults.map(result => result.status).sort(), [201, 409]);
   const customerReturns = "/api/v1/customer/returns";
   const ownerReturns = "/api/v1/admin/returns";
+  const sellerReturns = "/api/v1/seller/returns";
+  const secondSellerToken = await login("second-seller");
+  const sellerReturnList = () => api.get(sellerReturns).set("Authorization",seller).expect(200);
+  const ownReturn = await sellerReturnList();
+  assert.equal(ownReturn.body.data.length,1);
+  assert.equal(ownReturn.body.data[0].subOrderNumber,part.subOrderNumber);
+  assert.ok(!JSON.stringify(ownReturn.body).includes(returnInput.notes));
+  assert.ok(!("orderItemId" in ownReturn.body.data[0].items[0]));
+  assert.deepEqual((await api.get(sellerReturns).set("Authorization",secondSellerToken).expect(200)).body.data,[]);
+  await api.get(sellerReturns).set("Authorization",customer).expect(403);
+  await api.get(sellerReturns).set("Authorization",seller).query({sellerId:secondId}).expect(400);
   await api.get(ownerReturns).set("Authorization", seller).expect(403);
   const otherReturns = await api.get(customerReturns).set("Authorization", otherCustomer).expect(200);
   assert.deepEqual(otherReturns.body.data, []);
@@ -248,6 +259,8 @@ try {
   const removed = await api.get(reviewsPath).expect(200);
   assert.equal(removed.body.data.reviews.length, 0);
 
+  const persistedSellerReturn = await sellerReturnList();
+  assert.deepEqual(persistedSellerReturn.body.data,ownReturn.body.data);
   const pendingReturns = await api.get(ownerReturns).set("Authorization", admin).expect(200);
   const [originalReturn] = pendingReturns.body.data;
   assert.equal(pendingReturns.body.data.length, 1);
@@ -261,6 +274,10 @@ try {
   await api.patch(decisionPath).set("Authorization", admin)
     .send({ decision: "REJECTED", response: "Please confirm the affected quantity." }).expect(200);
   await api.patch(decisionPath).set("Authorization", admin).send({ decision: "APPROVED" }).expect(409);
+  const sellerRejected = await api.get(sellerReturns).set("Authorization",seller).query({status:"REJECTED"}).expect(200);
+  assert.equal(sellerRejected.body.data.length,1);
+  assert.ok(!JSON.stringify(sellerRejected.body).includes("Please confirm the affected quantity."));
+  assert.deepEqual((await api.get(sellerReturns).set("Authorization",seller).query({status:"REQUESTED"}).expect(200)).body.data,[]);
 
   const submitSingleUnit = () => api.post(returnPath).set("Authorization", customer).send({ ...returnInput, quantity: 1 });
   await submitSingleUnit().expect(201);

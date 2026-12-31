@@ -9,7 +9,7 @@ import {
   reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
 import {
-  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  returnPageSize, type OrderReturn, type SellerOrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
   type ReturnSubmissionResult,
 } from "../types/order-return.js";
 import crypto from "crypto";
@@ -2720,6 +2720,24 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       ...request, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
       isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(order.paymentMethod), response: resolutionNotes,
       items: items.map(({ conditionNotes, orderItem, ...item }) => ({ ...item, ...orderItem, notes: conditionNotes })),
+    }));
+  }
+
+  public async listSellerOrderReturns(sellerId: string, status: SellerOrderReturn["status"] | undefined, offset: number): Promise<SellerOrderReturn[]> {
+    const rows = await (this.prisma as PrismaClient).returnRequest.findMany({
+      where: { subOrder: { sellerId }, ...(status ? { status } : {}) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: returnPageSize + 1,
+      select: {
+        id: true, status: true, reason: true, createdAt: true, updatedAt: true,
+        order: { select: { orderNumber: true, paymentMethod: true } },
+        subOrder: { select: { subOrderNumber: true } },
+        items: { select: { quantity: true, orderItem: { select: { productName: true, size: true } } } },
+      },
+    });
+    return rows.map(({ order, subOrder, items, ...row }) => ({
+      ...row, orderNumber: order.orderNumber, subOrderNumber: subOrder.subOrderNumber,
+      isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(order.paymentMethod),
+      items: items.map(({ quantity, orderItem }) => ({ quantity, ...orderItem })),
     }));
   }
 

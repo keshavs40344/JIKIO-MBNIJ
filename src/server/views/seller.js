@@ -1,6 +1,6 @@
 function switchSellerSubRoute(sub) {
   if (sub === "dispatch") sub = "orders";
-  if (!["overview","orders","catalogue","inventory","settlements","onboarding","documents"].includes(sub)) sub = "orders";
+  if (!["overview","orders","catalogue","inventory","returns","settlements","onboarding","documents"].includes(sub)) sub = "orders";
   if (state.sellerRole !== "APPROVED_SELLER" && sub !== "documents") sub = "onboarding";
   document.querySelectorAll('.seller-sub-tab').forEach((el) => (el.style.display = 'none'));
   const target = document.getElementById(`seller-tab-${sub}`);
@@ -35,6 +35,7 @@ function initSellerWorkspace(sub = 'orders') {
   if (sub === 'catalogue' || sub === 'inventory') loadSellerListings();
   if (sub === 'catalogue') loadSellerStoreAddress();
   if (sub === 'settlements') loadSellerSettlements();
+  if (sub === 'returns') mountSellerReturns();
 }
 
 async function loadSellerApplicationStatus() {
@@ -77,6 +78,48 @@ async function submitSellerApplication(event) {
 }
 
 
+
+let sellerReturnsVersion = 0;
+function mountSellerReturns() {
+  const panel = document.getElementById('seller-tab-returns'), token = state.sellerToken;
+  if (!panel || !token || state.sellerRole !== 'APPROVED_SELLER') return;
+  const filter = document.getElementById('seller-return-filter'), status = document.getElementById('seller-returns-status');
+  const results = document.getElementById('seller-return-results');
+  const previous = document.getElementById('seller-returns-prev'), next = document.getElementById('seller-returns-next');
+  const refresh = document.getElementById('seller-returns-refresh');
+  let offset = 0;
+  const load = async (targetOffset = 0) => {
+    const version = ++sellerReturnsVersion;
+    const active = () => version === sellerReturnsVersion && token === state.sellerToken && state.sellerRole === 'APPROVED_SELLER' && panel.isConnected;
+    previous.disabled = next.disabled = refresh.disabled = true;
+    results.replaceChildren(); status.textContent = 'Loading returns…';
+    try {
+      const query = new URLSearchParams({status:filter.value,offset:String(targetOffset)});
+      const response = await fetch('/api/v1/seller/returns?'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+      const payload = await response.json();
+      if (!active()) return;
+      if (!response.ok || !payload.success) throw new Error('Returns could not be loaded.');
+      offset = targetOffset;
+      for (const row of payload.data) {
+        const card = document.createElement('article'); card.className='account-card';
+        const title=document.createElement('h4');title.textContent=row.subOrderNumber+' · '+row.status.replaceAll('_',' ').toLowerCase();
+        const description=document.createElement('p');description.textContent='Order '+row.orderNumber+' · '+row.reason.replaceAll('_',' ').toLowerCase()+(row.isDemo?' · Demo':'');
+        const items=document.createElement('ul');
+        for(const item of row.items){const li=document.createElement('li');li.textContent=item.productName+' · '+item.size+' × '+item.quantity;items.append(li);}
+        card.append(title,description,items);results.append(card);
+      }
+      status.textContent=payload.data.length?'Page '+(offset/20+1)+' · '+payload.data.length+' return requests':'No return requests found.';
+      previous.disabled=offset===0; next.disabled=!payload.hasMore;
+    } catch {
+      if(active()) {status.textContent='Returns unavailable. Refresh to retry.';previous.disabled=offset===0;}
+    } finally {if(active()) refresh.disabled=false;}
+  };
+  filter.onchange=()=>{offset=0;load();};
+  refresh.onclick=()=>load(offset);
+  previous.onclick=()=>{if(offset>=20)load(offset-20);};
+  next.onclick=()=>load(offset+20);
+  load();
+}
 
 const orderChannels = {store: 'Storefront', marketplace: 'Marketplace'};
 const listingChannels = {both: 'Shared stock', store: 'Storefront only', marketplace: 'Marketplace only'};

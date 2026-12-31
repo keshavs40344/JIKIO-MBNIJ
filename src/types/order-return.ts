@@ -31,6 +31,19 @@ export interface OrderReturn {
   updatedAt: Date;
 }
 
+export const sellerReturnStatuses = ["REQUESTED", "APPROVED", "PICKUP_SCHEDULED", "RECEIVED_QC_PENDING", "QC_PASSED", "QC_FAILED", "REJECTED", "REFUNDED"] as const;
+export type SellerOrderReturn = {
+  id: string;
+  orderNumber: string;
+  subOrderNumber: string;
+  status: ReturnRequestStatus;
+  reason: string;
+  isDemo: boolean;
+  items: { productName: string; size: string; quantity: number }[];
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 export type ReturnFilter = { customerId: string } | { status?: ReturnRequestStatus };
 export type ReturnSubmissionResult = "CREATED" | "NOT_FOUND" | "NOT_DELIVERED" | "QUANTITY_UNAVAILABLE";
 
@@ -38,5 +51,6 @@ export interface OrderReturnRepository {
   listRequestedReturnQuantities(orderId: string): Promise<Record<string, number>>;
   requestOrderReturn(customerId: string, orderId: string, input: ReturnSubmission): Promise<ReturnSubmissionResult>;
   listOrderReturns(filter: ReturnFilter, offset: number): Promise<OrderReturn[]>;
+  listSellerOrderReturns(sellerId: string, status: ReturnRequestStatus | undefined, offset: number): Promise<SellerOrderReturn[]>;
   resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord): Promise<boolean>;
 }

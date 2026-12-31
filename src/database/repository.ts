@@ -10,7 +10,7 @@ import {
   reviewPageSize, type PublishedReview, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
 import {
-  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  returnPageSize, type OrderReturn, type SellerOrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
   type ReturnSubmissionResult,
 } from "../types/order-return.js";
 import {
@@ -87,7 +87,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private productReviews = new Map<string, PublishedReview & {
     id: string; productId: string; customerId: string; status: ReviewStatus;
   }>();
-  private orderReturns = new Map<string, OrderReturn & { customerId: string }>();
+  private orderReturns = new Map<string, OrderReturn & { customerId: string; sellerId: string; subOrderNumber: string }>();
   private paymentTransactions: Map<string, PaymentTransactionRecord> = new Map();
   private settlementLedgers: Map<string, SettlementLedgerRecord[]> = new Map(); // sellerId -> entries
 
@@ -1748,7 +1748,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const id = crypto.randomUUID();
     const now = new Date();
     this.orderReturns.set(id, {
-      id, customerId, orderId, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
+      id, customerId, sellerId: subOrder.sellerId, subOrderNumber: subOrder.subOrderNumber, orderId, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
       status: "REQUESTED", isDemo: true, reason: input.reason, response: null, createdAt: now, updatedAt: now,
       items: [{ orderItemId: item.id, productName: item.productName, size: item.size, quantity: input.quantity, notes: input.notes || null }],
     });
@@ -1759,7 +1759,19 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return [...this.orderReturns.values()].reverse()
       .filter(request => "customerId" in filter ? request.customerId === filter.customerId : !filter.status || request.status === filter.status)
       .slice(offset, offset + returnPageSize + 1)
-      .map(({ customerId, ...request }) => request);
+      .map(({ customerId, sellerId, subOrderNumber, ...request }) => request);
+  }
+
+  public async listSellerOrderReturns(sellerId: string, status: SellerOrderReturn["status"] | undefined, offset: number): Promise<SellerOrderReturn[]> {
+    return [...this.orderReturns.values()]
+      .filter(row => row.sellerId === sellerId && (!status || row.status === status))
+      .sort((a,b) => b.createdAt.getTime()-a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .slice(offset, offset + returnPageSize + 1)
+      .map(row => ({
+        id: row.id, orderNumber: row.orderNumber, subOrderNumber: row.subOrderNumber, status: row.status,
+        reason: row.reason, isDemo: row.isDemo, createdAt: row.createdAt, updatedAt: row.updatedAt,
+        items: row.items.map(({ productName, size, quantity }) => ({ productName, size, quantity })),
+      }));
   }
 
   public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {

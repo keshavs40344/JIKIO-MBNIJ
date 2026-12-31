@@ -209,6 +209,11 @@ async function verifySellerWorkspace(browser) {
             verificationStatus:'PENDING', documentId:'sample'});
           return Response.json({success:true});
         }
+        if (url.startsWith('/api/v1/seller/returns?')) {
+          const query=new URLSearchParams(url.split('?')[1]), offset=Number(query.get('offset')), status=query.get('status');
+          const data=status==='REJECTED'?[]:[{subOrderNumber:offset?'TEST-21':'TEST-01',orderNumber:'ORDER-1',status:'REQUESTED',reason:'DAMAGED',isDemo:true,items:[{productName:'Silk <sample>',size:'Free size',quantity:1}]}];
+          return Response.json({success:true,data,hasMore:offset===0&&data.length>0});
+        }
         const payload = { orders:[{status:'PLACED',paymentStatus:'PAID'}],
           products:[{variants:[{availableStock:2}]}], settlements:{currency:'INR', currentBalance:430},
           documents:docs };
@@ -221,6 +226,17 @@ async function verifySellerWorkspace(browser) {
     assert.equal(await page.$eval('#hq-orders', e=>e.textContent),'0 storefront · 1 marketplace');
     assert.equal(await page.$eval('#hq-inventory', e=>e.textContent),'1 low · 0 sold out');
     assert.equal(await page.$eval('#hq-settlements', e=>e.textContent),'₹430');
+    await page.click('[data-seller-tab="returns"]');
+    await page.waitForFunction(()=>document.querySelector('#seller-return-results').textContent.includes('TEST-01'));
+    assert.match(await page.$eval('#seller-return-results',e=>e.textContent),/Silk <sample>/);
+    assert.ok(!(await page.$('#seller-return-results sample')));
+    await page.click('#seller-returns-next');
+    await page.waitForFunction(()=>document.querySelector('#seller-return-results').textContent.includes('TEST-21'));
+    await page.click('#seller-returns-prev');
+    await page.waitForFunction(()=>document.querySelector('#seller-return-results').textContent.includes('TEST-01'));
+    await page.select('#seller-return-filter','REJECTED');
+    await page.waitForFunction(()=>document.querySelector('#seller-returns-status').textContent==='No return requests found.');
+    console.log('Seller returns read-only queue, pagination, status filter and safe text rendering verified.');
     await page.click('[data-seller-tab="documents"]');
     await page.evaluate(() => {
       const transfer = new DataTransfer();
