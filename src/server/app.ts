@@ -7,6 +7,7 @@ import { rankCatalogue } from "../storefront/search-ranking.js";
 import { createAuthAttemptGuard } from "../middleware/auth-attempt-guard.js";
 import { createCorsAndOriginGuard } from "../middleware/origin-guard.js";
 import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
+import { parseStorefrontDraftSave } from "../storefront/storefront-draft.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
@@ -1199,6 +1200,40 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     const profile = await repo.findSellerProfileByUserId(req.user!.userId);
     if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
     res.json({ success: true, data: { ...linkInfo(profile), requestedStoreDomain: profile.requestedStoreDomain ?? null } });
+  });
+
+  // Draft data is private to the authenticated approved seller. Saving does not publish.
+  app.get("/api/v1/seller/storefront/draft", authenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    res.json({ success: true, data: await repo.getSellerStorefrontDraft(profile.id) });
+  });
+
+  app.put("/api/v1/seller/storefront/draft", authenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    const input = parseStorefrontDraftSave(req.body);
+    if (!input) {
+      res.status(400).json({ success: false, error: { message: "Invalid storefront draft." } });
+      return;
+    }
+    if (input.config.featuredSlug !== null) {
+      const listing = await repo.findProductBySlug(input.config.featuredSlug);
+      if (!listing || !listedForChannel(listing.product, profile.id)) {
+        res.status(400).json({ success: false, error: { message: "Choose an available listing from your own storefront." } });
+        return;
+      }
+    }
+    const saved = await repo.saveSellerStorefrontDraft(profile.id, input.expectedRevision, input.config);
+    if (!saved) {
+      res.status(409).json({ success: false, error: { message: "Draft changed. Reload the latest revision before saving." } });
+      return;
+    }
+    res.json({ success: true, data: saved });
   });
 
   app.put("/api/v1/seller/storefront/domain-request", authenticate, async (req, res) => {
