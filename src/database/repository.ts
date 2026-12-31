@@ -3,7 +3,7 @@ import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
-import { buildDefaultCategoriesList } from "./marketplace-helpers.js";
+import { buildDefaultCategoriesList, validateVariantFinancialInputs, resolveVariantEditTargets } from "./marketplace-helpers.js";
 import { listedForChannel, storeSlugFor } from "../storefront/channels.js";
 import type { OrderCreationOptions } from "./repository.interface.js";
 import {
@@ -797,23 +797,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     product: ProductRecord,
     variants: Omit<ProductVariantRecord, "id" | "productId">[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
-    // Validate variants pricing, cost, stock, and SKU
+    for (const v of variants) validateVariantFinancialInputs(v);
+    resolveVariantEditTargets(variants.map(v => ({ sku: v.sku })), []);
     for (const v of variants) {
-      if (typeof v.price !== "number" || isNaN(v.price) || v.price <= 0) {
-        throw new Error(`Invalid price for SKU '${v.sku}': Selling price must be a positive number.`);
-      }
-      if (typeof v.mrp === "number" && v.mrp < v.price) {
-        throw new Error(`MRP constraint violation for SKU '${v.sku}': MRP (${v.mrp}) cannot be lower than selling price (${v.price}).`);
-      }
-      if (typeof v.costPrice === "number" && v.costPrice <= 0) {
-        throw new Error(`Invalid cost price for SKU '${v.sku}': Cost price must be a positive number.`);
-      }
-      if (typeof v.availableStock !== "number" || v.availableStock < 0) {
-        throw new Error(`Invalid stock quantity for SKU '${v.sku}': Available stock cannot be negative.`);
-      }
       for (const existing of this.variants.values()) {
         if (existing.sku.toLowerCase() === v.sku.toLowerCase()) {
-          throw new Error(`SKU constraint violation: SKU '${v.sku}' is already in use.`);
+          throw new Error("SKU constraint violation: SKU is already in use.");
         }
       }
     }
@@ -857,9 +846,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
     for (const v of variants) {
       const variantRecord: ProductVariantRecord = {
+        ...v,
         id: crypto.randomUUID(),
         productId: product.id,
-        ...v,
       };
       this.variants.set(variantRecord.id, variantRecord);
       createdVariants.push(variantRecord);
@@ -938,48 +927,30 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       materialTaxAttributesChanged = true;
     }
 
-    // Check variant updates for price changes or variant additions
+    // Validate the entire batch and resolve only variants owned by this product
+    // before changing any row. New variants get server-generated identities.
     if (Array.isArray(variantsUpdates)) {
-      for (const vUp of variantsUpdates) {
-        if (typeof vUp.price !== "number" || isNaN(vUp.price) || vUp.price <= 0) {
-          throw new Error(`Invalid price for SKU '${vUp.sku}': Selling price must be a positive number.`);
+      for (const v of variantsUpdates) validateVariantFinancialInputs(v);
+      const targets = resolveVariantEditTargets(variantsUpdates, this.findVariantsByProductId(productId));
+      const staged = variantsUpdates.map((v, index): ProductVariantRecord => {
+        const previous = targets[index];
+        if (previous) {
+          validateVariantFinancialInputs({ ...v, mrp: v.mrp ?? previous.mrp });
+          if (v.price !== previous.price) materialTaxAttributesChanged = true;
+          return { ...previous, price: v.price, mrp: v.mrp ?? previous.mrp,
+            costPrice: v.costPrice !== undefined ? v.costPrice : previous.costPrice,
+            availableStock: v.availableStock, colorName: v.colorName || previous.colorName,
+            colorHex: v.colorHex || previous.colorHex, sizeName: v.sizeName || previous.sizeName };
         }
-        if (typeof vUp.mrp === "number" && vUp.mrp < vUp.price) {
-          throw new Error(`MRP constraint violation for SKU '${vUp.sku}': MRP (${vUp.mrp}) cannot be lower than selling price (${vUp.price}).`);
+        if ([...this.variants.values()].some(row => row.sku.toLowerCase() === v.sku.toLowerCase())) {
+          throw new Error("SKU constraint violation: SKU is already in use.");
         }
-        if (typeof vUp.costPrice === "number" && vUp.costPrice <= 0) {
-          throw new Error(`Invalid cost price for SKU '${vUp.sku}': Cost price must be a positive number.`);
-        }
-        if (typeof vUp.availableStock !== "number" || vUp.availableStock < 0) {
-          throw new Error(`Invalid stock quantity for SKU '${vUp.sku}': Available stock cannot be negative.`);
-        }
-
-        let existingVar = vUp.id ? this.variants.get(vUp.id) : null;
-        if (!existingVar) {
-          for (const ev of this.variants.values()) {
-            if (ev.productId === productId && ev.sku.toLowerCase() === vUp.sku.toLowerCase()) {
-              existingVar = ev;
-              break;
-            }
-          }
-        }
-
-        if (!existingVar) {
-          // New variant added to existing product requires tax review
-          materialTaxAttributesChanged = true;
-        } else {
-          if (typeof vUp.price === "number" && vUp.price !== existingVar.price) {
-            materialTaxAttributesChanged = true;
-          }
-          existingVar.price = vUp.price;
-          if (vUp.mrp !== undefined) existingVar.mrp = vUp.mrp;
-          if (vUp.costPrice !== undefined) existingVar.costPrice = vUp.costPrice;
-          if (vUp.availableStock !== undefined) existingVar.availableStock = vUp.availableStock;
-          if (vUp.colorName) existingVar.colorName = vUp.colorName;
-          if (vUp.colorHex) existingVar.colorHex = vUp.colorHex;
-          if (vUp.sizeName) existingVar.sizeName = vUp.sizeName;
-        }
-      }
+        materialTaxAttributesChanged = true;
+        return { id: crypto.randomUUID(), productId, sku: v.sku, price: v.price, mrp: v.mrp ?? v.price,
+          costPrice: v.costPrice ?? null, availableStock: v.availableStock, reservedStock: 0,
+          colorName: v.colorName || "Classic", colorHex: v.colorHex || "#000000", sizeName: v.sizeName || "Free Size" };
+      });
+      for (const variant of staged) this.variants.set(variant.id, variant);
     }
 
     let newTaxStatus = existing.taxVerificationStatus;
