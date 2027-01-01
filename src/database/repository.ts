@@ -1,3 +1,4 @@
+import { SizeCharts } from "../storefront/size-chart.js";
 import { BuyerInquiries } from "./buyer-inquiries.js";
 import { copyStorefrontDraft, type StorefrontDraftConfig, type StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
@@ -561,6 +562,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   private readonly addressesByBuyer = new Map<string,OrderAddress>();
   private readonly productsByBuyer = new Map<string,string[]>();
+  readonly sizeCharts = new SizeCharts();
   readonly inquiries = new BuyerInquiries();
   public async deliveryAddress(userId:string) {
     const address = this.addressesByBuyer.get(userId);

@@ -1441,6 +1441,72 @@ function colourMatches(rows, rgb) {
 }
 
 let colourAttempt=0;
+// Compare the layout of colour and local contrast in 36 regions.
+function photoFeatures(ctx){
+  const data=ctx.getImageData(0,0,48,48).data;
+  const features=new Float32Array(36*4);
+  let visible=false;
+  for(let y=0;y<48;y++)for(let x=0;x<48;x++){
+    const i=4*(y*48+x), k=4*(6*Math.floor(y/8)+Math.floor(x/8));
+    const alpha=data[i+3]/255;
+    if(alpha>0.5)visible=true;
+    for(let c=0;c<3;c++){
+      const v=data[i+c];
+      features[k+c]+=(v*alpha+255*(1-alpha))/64;
+      const dx=x?Math.abs(v-data[i+c-4]):0;
+      const dy=y?Math.abs(v-data[i+c-192]):0;
+      features[k+3]+=(dx+dy)*alpha/192;
+    }
+  }
+  if(!visible)throw Error('Empty photo');
+  return features;
+}
+
+async function findPhotoPieces(target,current,status,results){
+  const groups=new Map();
+  for(const item of state.products){
+    if(!Number.isFinite(listingPrice(item)))continue;
+    const path=item.product.images?.[0];
+    if(!/^\/(assets|images)\/[a-z0-9_/-]+\.(jpg|jpeg|png|webp)$/i.test(path))continue;
+    if(!groups.has(path)&&groups.size>=60)continue;
+    if(!groups.has(path))groups.set(path,[]);
+    groups.get(path).push(item);
+  }
+  const queue=groups.entries(), matches=[];
+  const signal=AbortSignal.timeout(12000);
+  async function worker(){
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=48;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    for(const [path,items] of queue){
+      if(!current()||signal.aborted)return;
+      let bitmap;
+      try{
+        const res=await fetch(path,{signal,credentials:'omit',redirect:'error',mode:'same-origin'});
+        if(!res.ok)continue;
+        const blob=await res.blob();
+        if(blob.size>6000000)continue;
+        bitmap=await createImageBitmap(blob,{resizeWidth:48,resizeHeight:48});
+        ctx.clearRect(0,0,48,48);
+        ctx.drawImage(bitmap,0,0);
+        const distance=photoFeatures(ctx).reduce((sum,v,i)=>sum+(v-target[i])**2,0);
+        for(const item of items)matches.push({item,distance});
+      }catch{/* Skip an unreadable catalogue cover. */}
+      finally{bitmap?.close();}
+    }
+  }
+  await Promise.all([worker(),worker(),worker()]);
+  if(!current())return;
+  status.textContent=matches.length?'Closest cover photos by colour layout and texture. Backgrounds affect results.':'No comparable photos available. Try centre colour.';
+  matches.sort((a,b)=>a.distance-b.distance||a.item.product.slug.localeCompare(b.item.product.slug));
+  for(const {item} of matches.slice(0,6)){
+    const link=document.createElement('a');
+    link.href=scopedURL('/product/'+encodeURIComponent(item.product.slug));
+    link.textContent=item.product.title+' · from '+formatPrice(listingPrice(item));
+    results.append(link);
+  }
+}
+
 async function matchPhoto(input) {
   const attempt=++colourAttempt, epoch=routeEpoch;
   const file=input.files[0], status=document.getElementById('colour-status');
@@ -1451,6 +1517,7 @@ async function matchPhoto(input) {
   if (!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>6000000) {
     status.textContent='Select a JPEG, PNG or WebP up to 6 MB.';return;
   }
+  const whole=document.getElementById('photo-method').value==='whole';
   status.textContent='Checking colours…';
   let bitmap;
   try {
@@ -1460,6 +1527,11 @@ async function matchPhoto(input) {
     canvas.width=canvas.height=48;
     const ctx=canvas.getContext('2d');
     ctx.drawImage(bitmap,0,0);
+    if(whole){
+      status.textContent='Comparing catalogue covers…';
+      await findPhotoPieces(photoFeatures(ctx),()=>attempt===colourAttempt&&epoch===routeEpoch,status,results);
+      return;
+    }
     const pixels=ctx.getImageData(12,12,24,24).data;
     const rgb=[0,0,0];
     let samples=0;
@@ -2090,6 +2162,39 @@ function renderProductCardHtml(item, store = activeStore) {
 // --------------------------------------------------------------------------
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
+const sizeDimensions={chest:'Chest',waist:'Waist',hip:'Hip',length:'Length',width:'Width',foot:'Foot length'};
+function displaySizeChart(rows){
+  const panel=document.getElementById('pdp-fit-chart');
+  if(!panel)return;
+  panel.replaceChildren();panel.hidden=!rows?.length;
+  if(panel.hidden)return;
+  const tools=document.createElement('div'),unit=document.createElement('button');
+  const wrap=document.createElement('div');
+  wrap.className='fit-scroll';wrap.tabIndex=0;
+  tools.append('Seller measurements · ',unit);
+  unit.type='button';unit.className='btn btn-sm btn-outline-dark';
+  panel.append(tools,wrap);
+  const columns=Object.keys(sizeDimensions).filter(key=>rows.some(row=>row[key]!=null));
+  let inches=false;
+  function render(){
+    const table=document.createElement('table');
+    table.className='data-table';
+    const head=table.createTHead().insertRow();
+    unit.textContent=inches?'Show cm':'Show inches';
+    for(const label of ['Size',...columns.map(k=>sizeDimensions[k]+(inches?' (in)':' (cm)'))]){
+      const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);
+    }
+    const body=table.createTBody();
+    for(const row of rows){
+      const tr=body.insertRow(),th=document.createElement('th');
+      th.scope='row';th.textContent=row.size;tr.append(th);
+      for(const key of columns)tr.insertCell().textContent=row[key]==null?'—':inches?String(Math.round(row[key]/2.54*100)/100):String(row[key]);
+    }
+    wrap.replaceChildren(table);
+  }
+  unit.onclick=()=>{inches=!inches;render();};
+  render();
+}
 let pdpRequest;
 async function renderProductDetailPage(slug) {
   pdpRequest?.abort();
@@ -2191,6 +2296,22 @@ async function renderProductDetailPage(slug) {
     // Accordions
     document.getElementById('pdp-spec-fabric').textContent = [prod.fabricMaterial && 'Material: '+prod.fabricMaterial,prod.brandClaim && 'Brand: '+prod.brandClaim].filter(Boolean).join(' · ') || 'Not specified';
     document.getElementById('pdp-spec-fit').textContent = [prod.fit && 'Fit: '+prod.fit,prod.occasion && 'Occasion: '+prod.occasion].filter(Boolean).join(' · ') || 'Not specified';
+    const transitForm=document.getElementById('pdp-transit');
+    const pin=transitForm.querySelector('input'),note=transitForm.querySelector('p');
+    pin.value=note.textContent='';
+    transitForm.hidden=!Object.keys(item.transit||{}).length||!variants.some(v=>v.availableStock>0);
+    pin.oninput=()=>{note.textContent='';};
+    transitForm.onsubmit=event=>{
+      event.preventDefault();
+      const range=item.transit?.[pin.value];
+      if(!range){note.textContent='No estimate available for this PIN code.';return;}
+      const lead=prod.dispatchLeadDays;
+      const includeLead=Number.isInteger(lead)&&lead>=0&&lead<=30;
+      const [min,max]=range.map(n=>n+(includeLead?lead:0));
+      note.textContent='Estimated '+(min===max?min:min+'–'+max)+' calendar days '+
+        (includeLead?'including dispatch.':'after dispatch.')+' Timing may vary.';
+    };
+    displaySizeChart(item.sizeChart);
     const sizeList=document.getElementById('pdp-size-list');
     sizeList.replaceChildren();
     for (const v of variants) {

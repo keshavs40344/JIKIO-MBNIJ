@@ -73,6 +73,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   acceptStaff(id: string, memberId: string): Promise<boolean>;
   removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
+  readonly sizeCharts: import("../storefront/size-chart.js").SizeCharts;
   readonly inquiries: import("./buyer-inquiries.js").BuyerInquiries;
   deliveryAddress(userId:string): Promise<OrderAddress | null>;
   saveDeliveryAddress(userId:string, address:OrderAddress | null): Promise<void>;

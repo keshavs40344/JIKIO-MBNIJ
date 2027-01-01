@@ -155,6 +155,18 @@
       </div>
 
       <!-- Seller Sub-Tab 3: Inventory -->
+      <dialog id="seller-fit-editor" aria-labelledby="fit-title">
+        <form>
+          <h3 id="fit-title"></h3>
+          <p>Enter finished garment measurements in centimetres. Use full circumferences for chest, waist and hip. For footwear enter foot length. Leave unknown fields blank.</p>
+          <div class="fit-scroll" tabindex="0"><table class="data-table">
+            <thead><tr><th>Size</th><th>Chest</th><th>Waist</th><th>Hip</th><th>Length</th><th>Width</th><th>Foot length</th></tr></thead><tbody></tbody>
+          </table></div>
+          <p role="status"></p>
+          <button type="button" class="btn btn-outline-dark" onclick="this.closest('dialog').close()">Cancel</button>
+          <button type="submit" class="btn btn-gold" disabled>Save chart</button>
+        </form>
+      </dialog>
       <div id="seller-tab-inventory" class="seller-sub-tab" style="display: none;">
         <div class="flex-between" style="margin-bottom: 20px;">
           <div>

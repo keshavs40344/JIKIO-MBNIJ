@@ -16,6 +16,9 @@ const paths = categories.map(item => '/category/' + item.id);
 process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
 process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
 process.env.IKIO_EDITORIAL_PICK_SLUGS = 'katan-silk-handloom-sari';
+const sari=await repo.findProductById('prod_katan_sari');
+await repo.sizeCharts.save(sari.id,sari.sellerId,{revision:0,rows:[{size:'Free Size',length:101.6}]});
+process.env.IKIO_PUBLIC_TRANSIT_JSON=JSON.stringify({[sari.sellerId]:{'110001':[2,4]}});
 const app = createApp({ repo });
 let connectionAvailable = true;
 const server = createServer((request, response) => {
@@ -85,6 +88,16 @@ try {
   await buyer.waitForSelector('#colour-results a');
   assert.match(await buyer.$eval('#colour-results a',a=>a.textContent),/Crimson Red/);
   assert.equal(await buyer.$eval('.colour-finder input',el=>el.files.length),0);
+  await buyer.evaluate(async()=>{
+    const blob=await (await fetch('/assets/campaigns/campaign-sarees.jpg')).blob();
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([blob],'fabric.jpg',{type:'image/jpeg'}));
+    document.querySelector('#photo-method').value='whole';
+    const input=document.querySelector('.colour-finder input');
+    input.files=transfer.files;
+    await matchPhoto(input);
+  });
+  assert.equal(await buyer.$eval('#colour-results a',a=>a.pathname),'/product/katan-silk-handloom-sari');
   // Check an actual reload so a deferred bootstrap cannot read an uninitialized session key.
   await buyer.evaluate(async()=>{
     const profile={email:'reload@example.test',password:'Buyer!9'+crypto.randomUUID()};
@@ -180,6 +193,16 @@ try {
   await productPage.waitForFunction(()=>document.querySelector('#pdp-title')?.textContent==='Katan Silk Handloom Sari');
   assert.equal(await productPage.$eval('#pdp-seller-link',a=>a.pathname),'/shops/banaras-heritage');
   assert.equal(await productPage.$$eval('#pdp-size-list li',rows=>rows.length),2);
+  assert.equal(await productPage.$eval('#pdp-fit-chart td',el=>el.textContent),'101.6');
+  await productPage.$eval('#pdp-fit-chart button',btn=>btn.click());
+  assert.equal(await productPage.$eval('#pdp-fit-chart td',el=>el.textContent),'40');
+  const estimate=pin=>productPage.$eval('#pdp-transit',(form,pin)=>{
+    form.querySelector('input').value=pin;
+    form.requestSubmit();
+    return form.querySelector('p').textContent;
+  },pin);
+  assert.match(await estimate('110001'),/Estimated .* calendar days/);
+  assert.match(await estimate('110002'),/No estimate/);
   await productPage.evaluate(()=>{state.pdpQuantity=6;renderPdpVariants();});
   await productPage.click('#pdp-color-swatches button:nth-child(2)');
   assert.equal(await productPage.$eval('#pdp-qty-val',el=>el.textContent),'4');

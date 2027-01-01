@@ -746,6 +746,7 @@ function renderSellerInventory(products) {
     (p.variants || []).forEach((v) => {
       allVariants.push({
         ...v,
+        chartProductId: p.product.id,
         productTitle: p.product.title,
         channel: p.product.marketplaceListed === false ? 'store' : p.product.storeListed === false ? 'marketplace' : 'both',
       });
@@ -773,6 +774,7 @@ function renderSellerInventory(products) {
       </td>
       <td>${v.reservedStock || 0}</td>
       <td>
+        <button type="button" class="btn btn-outline-dark btn-sm" data-chart="${escapeHtml(v.chartProductId)}" data-title="${escapeHtml(v.productTitle)}" onclick="editSizeChart(this)">Size chart</button>
         <button class="btn btn-outline-dark btn-sm" data-variant="${escapeHtml(v.id)}" onclick="promptUpdateStock(this.dataset.variant, ${Number(v.availableStock)})">
           Update Stock
         </button>
@@ -1202,4 +1204,63 @@ async function loadSellerOverview() {
   }));
   if (current()) status.textContent = failed ? 'Some figures are unavailable. Refresh to retry.' :
     'Updated at ' + new Date().toLocaleTimeString('en-IN');
+}
+
+let chartRequest=0;
+async function editSizeChart(button){
+  const panel=document.getElementById('seller-fit-editor');
+  if(panel.open)return;
+  const token=state.sellerToken, request=++chartRequest;
+  const current=()=>token===state.sellerToken&&request===chartRequest&&panel.open&&panel.isConnected;
+  const url='/api/v1/seller/products/'+encodeURIComponent(button.dataset.chart)+'/size-chart';
+  const form=panel.querySelector('form'),message=panel.querySelector('[role=status]');
+  const save=form.querySelector('[type=submit]'), fields=panel.querySelector('tbody');
+  panel.querySelector('h3').textContent=button.dataset.title;
+  fields.replaceChildren();
+  save.disabled=true;
+  message.textContent='Loading measurements…';
+  panel.onclose=()=>{chartRequest++;button.focus();};
+  panel.showModal();
+  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  try{
+    const res=await fetch(url,{headers,cache:'no-store'});
+    const {data}=await res.json();
+    if(!current())return;
+    if(!res.ok||!data)throw Error('Could not open this listing.');
+    for(const size of data.sizes){
+      const tr=document.createElement('tr'),th=document.createElement('th');
+      th.scope='row';th.textContent=size;tr.append(th);
+      const row=data.rows.find(x=>x.size===size);
+      for(const [key,label] of Object.entries(sizeDimensions)){
+        const cell=document.createElement('td'),input=document.createElement('input');
+        input.type='number';input.min='0.1';input.max='2000';input.step='0.1';
+        input.name=key;input.value=row?.[key]??'';
+        input.setAttribute('aria-label',size+' '+label+' cm');
+        cell.append(input);tr.append(cell);
+      }
+      fields.append(tr);
+    }
+    message.textContent=data.sizes.length?'':'Create a variant first.';
+    save.disabled=!data.sizes.length;
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!current()||save.disabled)return;
+      const rows=[];
+      for(const tr of fields.rows){
+        const row={size:tr.cells[0].textContent};
+        for(const field of tr.querySelectorAll('input'))if(field.value!=='')row[field.name]=field.valueAsNumber;
+        if(Object.keys(row).length>1)rows.push(row);
+      }
+      if(!rows.length&&data.rows.length&&!confirm('Remove the published measurements for this listing?'))return;
+      save.disabled=true;
+      message.textContent='Saving…';
+      try{
+        const response=await fetch(url,{method:'PUT',headers,body:JSON.stringify({rows,revision:data.revision})});
+        const json=await response.json();
+        if(!current())return;
+        if(!response.ok)throw Error(json.error?.message||'Could not save the chart.');
+        panel.close();showToast('Size chart saved');
+      }catch(error){if(current()){message.textContent=error.message;save.disabled=false;}}
+    };
+  }catch(error){if(current())message.textContent=error.message;}
 }

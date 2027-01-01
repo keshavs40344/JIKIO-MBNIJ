@@ -34,7 +34,13 @@ Paytm has a simulation path. Razorpay and Cashfree identifiers alone do not esta
 
 ## Discovery follow-up
 
-Homepage price bands use the lowest in-stock variant and non-overlapping thresholds of ₹5,000, ₹15,000 and ₹30,000. Recent suggestions use the current tab’s viewed products, category, material and occasion. A photo search compares average centre RGB with available seller swatches in the browser. It cannot identify patterns or recognize a garment. Size options show seller labels and current variant prices without inventing measurements.
+Homepage price bands use the lowest in-stock variant and non-overlapping thresholds of ₹5,000, ₹15,000 and ₹30,000. Recent suggestions use the current tab’s viewed products, category, material and occasion. Photo search runs on the device. Centre colour compares the middle of a photo with available swatches. Whole photo ranks available products by colour and contrast across a 6 × 6 grid. It compares up to 60 distinct same-origin covers under /assets/ and /images/ from the current catalogue. Backgrounds and repeated covers can produce unrelated matches. It cannot identify a garment.
+
+## Seller measurements and delivery windows
+
+On the Express application, open Inventory → Size chart. Enter positive measurements in centimetres for existing sizes. Leave unknown dimensions blank. Save, reopen and check the product page in cm and inches. Clearing all measurements hides the table. Concurrent updates require reopening the latest revision. The existing ProductAttribute table stores a product-level chart. Seller access requires an approved account and listing ownership.
+
+IKIO_PUBLIC_TRANSIT_JSON accepts a public map of seller IDs to six-digit PIN codes and inclusive minimum and maximum transit days. For example, a test fixture can use `{"sample-seller":{"110001":[2,4]}}`. Both bounds must be integers between 0 and 90. Restart the application after configuration. Each listing exposes its own seller's public ranges. The browser checks the PIN locally, adds the dispatch lead time if supplied and labels other windows as time after dispatch. Invalid or missing configuration hides the form. Estimates do not establish courier availability or change checkout charges.
 
 ## Customer support and saved products
 
@@ -54,4 +60,4 @@ In memory simulation, apply IKIODEMO in the bag to waive platform shipping. Sell
 
 ## Open product acceptance
 
-Remaining work includes full merchandising and editorial coverage, full garment image matching beyond local colour search, seller-supplied sizing charts and video assets, final account erasure and retention rules, production promotion rules, replacement fulfilment, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
+Remaining work includes full merchandising and editorial coverage, garment recognition beyond visual similarity, seller entry of actual measurements and approved video assets, final account erasure and retention rules, production promotion rules, replacement fulfilment, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
