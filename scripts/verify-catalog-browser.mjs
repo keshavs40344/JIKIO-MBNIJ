@@ -21,7 +21,15 @@ await repo.sizeCharts.save(sari.id,sari.sellerId,{revision:0,rows:[{size:'Free S
 process.env.IKIO_PUBLIC_TRANSIT_JSON=JSON.stringify({[sari.sellerId]:{'110001':[2,4]}});
 await repo.videos.submit(sari.id,sari.sellerId,{revision:0,videoId:'SampleVid01',rightsConfirmed:true});
 await repo.videos.review(sari.id,'fixture-admin',{revision:1,decision:'APPROVED'});
-const app = createApp({ repo,allowSimulatedCheckout:true });
+const {TokenService}=await import('../dist/src/auth/token.service.js');
+const tokenService=new TokenService(crypto.randomUUID(),'15m');
+const identity={userId:'fixture-admin',sessionId:crypto.randomUUID(),email:'owner@example.test',role:'SUPER_ADMIN'};
+await repo.createUser({id:identity.userId,email:identity.email,role:identity.role,passwordHash:'unused',isActive:true,
+  isMfaEnabled:true,createdAt:new Date(),updatedAt:new Date()});
+await repo.createSession({id:identity.sessionId,userId:identity.userId,tokenHash:crypto.randomUUID(),
+  createdAt:new Date(),expiresAt:new Date(Date.now()+900000)});
+const ownerToken=tokenService.signAccessToken(identity);
+const app = createApp({ repo,tokenService,allowSimulatedCheckout:true });
 let connectionAvailable = true;
 const server = createServer((request, response) => {
   if (connectionAvailable) app(request, response);
@@ -40,6 +48,54 @@ try {
   page.on('pageerror', error => consoleErrors.push(error.message));
   page.setDefaultTimeout(12000);
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const owner=await browser.newPage();
+  owner.setDefaultTimeout(10000);
+  owner.on('pageerror',error=>consoleErrors.push(error.message));
+  await owner.setViewport({width:375,height:850});
+  await owner.goto(origin+'/admin/reviews',{waitUntil:'networkidle0'});
+  assert.equal(await owner.$('#buyer-checks'),null);
+  await owner.evaluate(async token=>{
+    state.adminToken=token;
+    await handleRoute('/admin/reviews','');
+  },ownerToken);
+  await owner.waitForSelector('#buyer-checks summary',{visible:true});
+  await owner.click('#buyer-checks summary');
+  await owner.click('#check-load');
+  await owner.waitForSelector('#check-sku:enabled');
+  const chooseSku=async sku=>{
+    const choice=await owner.$eval('#check-sku',(el,sku)=>[...el.options].find(o=>o.text.startsWith(sku)).value,sku);
+    await owner.select('#check-sku',choice);
+    await owner.waitForSelector('#check-fields:enabled');
+  };
+  await chooseSku('BHS-KATAN-RED-FS');
+  assert.match(await owner.$eval('#check-listing',n=>n.textContent),/SampleVid01/);
+  await owner.type('#check-cm','101.6');
+  assert.match(await owner.$eval('#check-result',n=>n.textContent),/Matches.*40 in/);
+  await owner.$eval('#check-cm',n=>{n.value='99';n.dispatchEvent(new Event('input'));});
+  assert.match(await owner.$eval('#check-result',n=>n.textContent),/Mismatch/);
+  const tryPhoto=async name=>{
+    await owner.evaluate(async name=>{
+      const file=await (await fetch('/assets/campaigns/campaign-'+name+'.jpg')).blob();
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([file],'test.jpg',{type:'image/jpeg'}));
+      const input=document.getElementById('check-photo');
+      input.files=transfer.files;
+      await input.onchange();
+    },name);
+    return owner.$eval('#check-match',n=>n.textContent);
+  };
+  assert.match(await tryPhoto('sarees'),/Identical/);
+  assert.match(await owner.$eval('#check-summary',n=>n.textContent),/No test photos counted/);
+  assert.match(await tryPhoto('craft-storytelling'),/first result|comparable covers/);
+  assert.match(await tryPhoto('craft-storytelling'),/Already tested/);
+  assert.match(await owner.$eval('#check-summary',n=>n.textContent),/Unique test photos: 1/);
+  assert.equal(await owner.evaluate(()=>photoOutcome(['a','b'].map(id=>({item:{product:{id}},distance:1})),'b')),'ambiguous');
+  await chooseSku('JRW-MOJARI-GOLD-8');
+  assert.match(await owner.$eval('#check-listing',n=>n.textContent),/No published video/);
+  assert.equal(await owner.$eval('#check-cm',n=>n.disabled),true);
+  assert(await owner.$eval('#buyer-checks',el=>el.scrollWidth<=el.clientWidth+1),'owner checks overflow');
+  await owner.close();
+  console.log('Owner listing checks, duplicate photos, ties and missing evidence verified.');
   const visit = path => page.goto(origin + path, { waitUntil: 'domcontentloaded' });
   const buyer = await browser.newPage();
   buyer.on('pageerror', error => consoleErrors.push(error.message));
@@ -118,6 +174,35 @@ try {
     await matchPhoto(input);
   });
   assert.equal(await buyer.$eval('#colour-results a',a=>a.pathname),'/product/katan-silk-handloom-sari');
+  // Re-encoded demo covers test robustness, not generalization to new photos.
+  const benchmark=await buyer.evaluate(async()=>{
+    const items=state.products.filter(item=>Number.isFinite(listingPrice(item)));
+    const counts={matched:0,ambiguous:0,missed:0,unavailable:0,duplicate:0};
+    for(const {product} of items){
+      const image=new Image();
+      image.src=product.images[0];
+      await image.decode();
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=240;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.filter='brightness(0.94)';
+      ctx.drawImage(image,0,0,240,240);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+      const bitmap=await createImageBitmap(blob,{resizeWidth:48,resizeHeight:48});
+      canvas.width=canvas.height=48;
+      ctx.drawImage(bitmap,0,0);
+      bitmap.close();
+      const matches=await rankPhotoPieces(photoFeatures(ctx),()=>true,items);
+      const result=photoOutcome(matches,product.id);
+      counts[result]++;
+      if(result==='ambiguous'&&!matches.some(m=>m.item.product.id===product.id&&m.distance===matches[0].distance))
+        throw Error('Expected listing absent from tie');
+    }
+    return counts;
+  });
+  console.log('Re-encoded cover results',benchmark);
+  assert.ok(benchmark.matched>0&&benchmark.ambiguous>=2);
+  assert.equal(benchmark.missed+benchmark.unavailable+benchmark.duplicate,0);
   assert.equal(await buyer.evaluate(()=>{
     const example=categoryId=>({item:{product:{images:['shared.jpg'],categoryId}},distance:0});
     return suggestPhotoCategory([example(state.categories[0].id),example(state.categories[1].id)]);

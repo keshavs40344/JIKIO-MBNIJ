@@ -27,6 +27,23 @@
       </section>
       <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
         <h2>Buyer requests and product media</h2>
+        <details id="buyer-checks" class="review-form">
+          <summary>Check the buyer experience</summary>
+          <p>Compare a published marketplace listing with the seller’s measurements and an independent photo. No customer photo is uploaded. Results stay in this tab until you leave Reviews or reset.</p>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="check-load">Load catalogue and reset</button>
+          <label>Listing and size <select id="check-sku" disabled></select></label>
+          <p role="status" id="check-status"></p>
+          <div id="check-listing"></div>
+          <fieldset disabled id="check-fields">
+            <legend>Check one seller measurement</legend>
+            <label>Dimension <select id="check-dimension"></select></label>
+            <label>Seller value in cm <input id="check-cm" type="number" min="0.1" max="2000" step="0.1"></label>
+            <output id="check-result"></output>
+            <label>Different photo of this product <input type="file" id="check-photo" accept="image/jpeg,image/png,image/webp"></label>
+            <p id="check-match" role="status"></p>
+          </fieldset>
+          <p id="check-summary" aria-live="polite"></p>
+        </details>
         <h3>Product videos</h3>
         <label>Video queue <select id="video-filter" onchange="loadVideoQueue()"><option value="PENDING">Pending</option><option value="APPROVED">Published</option></select></label>
         <p id="video-message" role="status"></p>

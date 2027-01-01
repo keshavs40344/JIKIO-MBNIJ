@@ -6277,3 +6277,10 @@ body.nav-drawer-open {
   .package-progress li {border-top:none;border-left:3px solid #897e73;padding:4px 10px;display:flex;justify-content:space-between}
   .package-progress time {margin:0}
 }
+
+#buyer-checks {min-width:0;overflow-wrap:anywhere;margin-block:18px}
+#buyer-checks summary {cursor:pointer;font-weight:600;padding-block:12px}
+#buyer-checks label,#buyer-checks output,#buyer-checks p {display:block;margin-block:10px}
+#buyer-checks select,#buyer-checks input {width:100%;max-width:100%;min-height:44px;padding:8px;color:#39202a;background:#fffaf4;border:1px solid #aa9586;border-radius:4px}
+#buyer-checks fieldset {min-width:0;margin:14px 0;padding:12px;border:1px solid #aa9586}
+#buyer-checks a {text-decoration:underline}
