@@ -351,7 +351,8 @@ describe("JIKIO sales channels", () => {
     const initial = own.variants[0].availableStock;
     const reprice = vi.spyOn(repo, "repriceCart");
     const create = vi.spyOn(repo, "createCustomerOrder");
-    const malformed = [null, {}, [null], [{ variantId: "", quantity: 1 }],
+    const malformed = [null, {}, [null],
+      [{ variantId: ` ${id}`, quantity: 1 }], [{ variantId: `${id} `, quantity: 1 }], [{ variantId: "", quantity: 1 }],
       [{ variantId: " ", quantity: 1 }], [{ variantId: "x".repeat(129), quantity: 1 }],
       [{ variantId: id, quantity: "1" }], [{ variantId: id, quantity: 0 }],
       [{ variantId: id, quantity: -1 }], [{ variantId: id, quantity: 1.5 }],
