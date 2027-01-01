@@ -68,6 +68,14 @@ Apply migration `20270101000200_exchange` before starting the new database-backe
 - **Exchange** — For simulated orders, open Admin → Returns, approve an exchange, record inspection, then record confirmed dispatch using a same-product SKU at the original unit price and a tracking reference. Delivery confirmation closes the replacement. A failed inspection requires a reason. Dispatch deducts stock once. No automatic restocking, courier call, refund or ledger credit occurs. Outside simulation, manual processing requires explicit configuration of `IKIO_MANUAL_EXCHANGES=enabled`.
 - **Account removal** — Leave `IKIO_EMPTY_ACCOUNT_ERASURE` unset until retention rules are approved. With the value `enabled`, move a request to Under review, then separately allow confirmation. After a 30-day withdrawal window measured from submission, the signed-in buyer re-enters their password and confirms permanent removal. Accounts with orders, staff or seller links, MFA or protected history are excluded. For eligible accounts deletion removes the account and dependent sessions, profile, saved addresses, wishlist and inquiries. Security audit records, backups and device-local data have separate retention. Withdrawal or decline blocks confirmation.
 
+## Buyer acceptance on a published listing
+
+Open Admin → Reviews → Check the buyer experience. Load the marketplace catalogue, select a variant by SKU and compare each published dimension with independent seller measurements in centimetres. The size count records chart coverage only. Open the buyer view to verify the approved video's content and playback. A published ID alone cannot demonstrate playback.
+
+Choose the intended SKU before selecting a different photograph of the garment. The browser compares the photo against the same in-stock marketplace covers as the buyer search. Results measure product identity, not colour or size. Ties and unavailable targets stay separate from correct first results. Identical cover features and repeated test features are excluded. Reset before using a changed catalogue. No image, measurement or test result is sent to the server. The check cannot tell whether a modified image came from a catalogue photo, so use independently photographed items for acceptance.
+
+The browser regression re-encodes seeded covers with a brightness change to exercise the matcher and checks tied listings. These are synthetic tests. Record results on independent seller material separately before accepting the live experience.
+
 ## Open product acceptance
 
 Remaining work includes full merchandising and editorial coverage, garment recognition beyond visual similarity, seller entry of actual measurements and approved video assets, final account erasure and retention rules, approval of the promotion and exchange policies, physical pickup and dispatch, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.

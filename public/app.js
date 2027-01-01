@@ -1480,10 +1480,10 @@ function photoFeatures(ctx){
 // Shared photos with contradictory labels cannot identify a category.
 function photoLabel(matches,key){
   const covers=new Map();
-  for(const {item,distance} of matches){
-    const {images}=item.product,categoryId=item.product[key];
-    const previous=covers.get(images[0]);
-    if(!previous)covers.set(images[0],{categoryId,distance});
+  for(const {item,distance,cover} of matches){
+    const categoryId=item.product[key],image=cover??item.product.images[0];
+    const previous=covers.get(image);
+    if(!previous)covers.set(image,{categoryId,distance});
     else if(previous.categoryId!==categoryId)previous.categoryId=null;
   }
   const neighbours=[...covers.values()].sort((a,b)=>a.distance-b.distance).slice(0,5);
@@ -1508,9 +1508,17 @@ function suggestPhotoCategory(matches){
   return category.subcategories?.find(s=>s.id===type&&s.isActive!==false)||category;
 }
 
-async function findPhotoPieces(target,current,status,results){
+function photoOutcome(matches,expectedId){
+  if(!matches.length)return 'unavailable';
+  if(matches[0].distance===0)return 'duplicate';
+  if(!matches.some(x=>x.item.product.id===expectedId))return 'unavailable';
+  if(matches[1]?.distance===matches[0].distance)return 'ambiguous';
+  return matches[0].item.product.id===expectedId?'matched':'missed';
+}
+
+async function rankPhotoPieces(target,current,products){
   const groups=new Map();
-  for(const item of state.products){
+  for(const item of products){
     if(!Number.isFinite(listingPrice(item)))continue;
     const path=item.product.images?.[0];
     if(!/^\/(assets|images)\/[a-z0-9_/-]+\.(jpg|jpeg|png|webp)$/i.test(path))continue;
@@ -1535,16 +1543,25 @@ async function findPhotoPieces(target,current,status,results){
         bitmap=await createImageBitmap(blob,{resizeWidth:48,resizeHeight:48});
         ctx.clearRect(0,0,48,48);
         ctx.drawImage(bitmap,0,0);
-        const distance=photoFeatures(ctx).reduce((sum,v,i)=>sum+(v-target[i])**2,0);
-        for(const item of items)matches.push({item,distance});
+        const features=photoFeatures(ctx);
+        const distance=features.reduce((sum,v,i)=>sum+(v-target[i])**2,0);
+        // Deduplicate identical covers even when the same image has multiple URLs.
+        const cover=features.join(',');
+        for(const item of items)matches.push({item,distance,cover});
       }catch{/* Skip an unreadable catalogue cover. */}
       finally{bitmap?.close();}
     }
   }
   await Promise.all([worker(),worker(),worker()]);
+  return matches.sort((a,b)=>a.distance-b.distance||a.item.product.slug.localeCompare(b.item.product.slug));
+}
+
+async function findPhotoPieces(target,current,status,results){
+  const matches=await rankPhotoPieces(target,current,state.products);
   if(!current())return;
-  status.textContent=matches.length?'Closest covers by edges, colour and texture. Backgrounds affect results.':'No comparable photos available. Try centre colour.';
-  matches.sort((a,b)=>a.distance-b.distance||a.item.product.slug.localeCompare(b.item.product.slug));
+  status.textContent=!matches.length?'No comparable photos available. Try centre colour.':
+    matches[1]?.distance===matches[0].distance?'Several pieces share the closest match. Check each listing before choosing.':
+    'Closest covers by edges, colour and texture. Backgrounds affect results.';
   const category=suggestPhotoCategory(matches);
   if(category)status.textContent='Possible category: '+category.name+'. '+status.textContent;
   for(const {item} of matches.slice(0,6)){
