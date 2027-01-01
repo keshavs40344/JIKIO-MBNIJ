@@ -172,6 +172,19 @@ async function loadPieceQuestions(slug,offset=0) {
   try {
     const result=await inquiryFetch(url+(url.includes('?')?'&':'?')+'offset='+offset);
     if(!current())return;
+    if(result.sampleReel){
+      const product=state.activePdpProduct;
+      const show=()=>{
+        if(current()&&product?.images?.length&&typeof mountSampleReel==='function')
+          mountSampleReel(media,product.images.map(productImage),[product.title,product.fabricMaterial||'Fabric detail',product.occasion||'Occasion edit']);
+      };
+      if(typeof mountSampleReel==='function')show();
+      else{
+        const script=document.createElement('script');
+        script.src='/demo-showcase.js';script.onload=show;
+        document.head.append(script);
+      }
+    }
     if(/^[A-Za-z0-9_-]{11}$/.test(result.videoId||'')){
       inquiryButton(media,'Play product video on YouTube',()=>{
         const frame=document.createElement('iframe');

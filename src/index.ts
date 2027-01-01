@@ -5,6 +5,10 @@ const port = Number(process.env.PORT || 3000);
 
 async function start() {
   const { repo, backend, demo } = createMarketplaceRepository();
+  if(demo&&backend==="memory"&&process.env.IKIO_EXPANDED_DEMO==="true"){
+    const {populateBuyerDemo}=await import("./storefront/buyer-demo.js");
+    await populateBuyerDemo(repo);
+  }
   const app = createApp({ repo, allowSimulatedCheckout: demo });
   if ("initialize" in repo) await repo.initialize();
 
