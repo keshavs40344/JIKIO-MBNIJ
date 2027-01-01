@@ -18,7 +18,7 @@ export class SessionManager {
     }
 
     if (expectedUserId !== undefined && session.userId !== expectedUserId) {
-      return { valid: false, reason: "Session identity mismatch." };
+      return { valid: false, reason: "Session not found." };
     }
 
     if (session.revokedAt) {

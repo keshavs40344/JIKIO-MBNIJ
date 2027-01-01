@@ -2,7 +2,7 @@ name: Marketplace security and regression
 on:
   pull_request:
   push:
-    branches: [main, feat/impl-04a-security-hardening]
+    branches: [main, feat/impl-04a-security-hardening, integration/feature-preservation]
 permissions:
   contents: read
 concurrency:
@@ -11,6 +11,9 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integration/security-marketplace
     timeout-minutes: 25
     services:
       postgres:
@@ -34,6 +37,10 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: integration/security-marketplace/package-lock.json
+      - name: Audit root dependencies
+        working-directory: .
+        run: npm audit --audit-level=high
       - run: npm ci
       - run: npx puppeteer browsers install chrome
       - run: npx prisma validate

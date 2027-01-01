@@ -533,6 +533,9 @@ describe("Seller Pricing, Tax Configuration & Shipping Management Integration Su
       .set("Authorization", `Bearer ${sellerAToken}`);
 
     expect(previewRes.status).toBe(200);
+    for (const query of ["sellingPrice=Infinity","sellingPrice=-1","sellingPrice=100&gstRate=0.99","sellingPrice=100&costPrice=-1","sellingPrice=100&shippingMethod=INVALID","sellingPrice=100&sellerDeliveryCharge=-1"]) {
+      await request(app).get("/api/v1/seller/pricing-preview?"+query).set("Authorization", "Bearer "+sellerAToken).expect(400);
+    }
     const data = previewRes.body.data;
     expect(data.sellingPrice).toBe(25000);
     expect(data.costPrice).toBe(12000);
@@ -663,18 +666,27 @@ describe("Seller Pricing, Tax Configuration & Shipping Management Integration Su
     const order = orderRes.body.data;
     expect(order.subOrders.length).toBe(2);
 
+    for (const part of orderRes.body.data.subOrders) {
+      expect(part).not.toHaveProperty("commissionAmount");
+      expect(part).not.toHaveProperty("netSellerAmount");
+      expect(part).not.toHaveProperty("commissionRate");
+    }
+    const stored = await repo.findCustomerOrderById(orderRes.body.data.id);
+    expect(stored?.subOrders).toHaveLength(2);
+    const internalA = stored?.subOrders.find(s => s.sellerId === sellerAProfileId);
+    const internalB = stored?.subOrders.find(s => s.sellerId === sellerBProfileId);
     const subOrderA = order.subOrders.find((s: any) => s.sellerId === sellerAProfileId);
     expect(subOrderA).toBeDefined();
     expect(subOrderA.subtotal).toBe(10000);
-    expect(subOrderA.commissionAmount).toBe(1200); // 12% of 10000
-    expect(subOrderA.netSellerAmount).toBe(8950); // 10000 - 1200 + 150 shipping reimbursement
+    expect(internalA?.commissionAmount).toBe(1200); // 12% of 10000
+    expect(internalA?.netSellerAmount).toBe(8950); // 10000 - 1200 + 150 shipping reimbursement
     expect(subOrderA.shippingFee).toBe(150);
 
     const subOrderB = order.subOrders.find((s: any) => s.sellerId === sellerBProfileId);
     expect(subOrderB).toBeDefined();
     expect(subOrderB.subtotal).toBe(15000);
-    expect(subOrderB.commissionAmount).toBe(1800); // 12% of 15000
-    expect(subOrderB.netSellerAmount).toBe(13400); // 15000 - 1800 + 200 shipping reimbursement
+    expect(internalB?.commissionAmount).toBe(1800); // 12% of 15000
+    expect(internalB?.netSellerAmount).toBe(13400); // 15000 - 1800 + 200 shipping reimbursement
     expect(subOrderB.shippingFee).toBe(200);
   });
 });

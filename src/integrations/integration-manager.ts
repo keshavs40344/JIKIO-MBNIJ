@@ -1,7 +1,6 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { resolveIntegrationsMasterKey } from "../config/security-config.js";
 
 export interface IntegrationLogEntry {
   id: string;
@@ -60,8 +59,10 @@ export interface IntegrationMetadata {
 
 export class IntegrationManager {
   private static instance: IntegrationManager | null = null;
+  private static readonly ephemeralKey = crypto.randomBytes(32);
   private readonly storageFilePath: string;
   private readonly masterKey: Buffer;
+  private readonly persistToDisk: boolean;
 
   // Stored state
   private activePaymentProviderId: string = "paytm";
@@ -70,13 +71,21 @@ export class IntegrationManager {
   private auditHistory: IntegrationAuditRecord[] = [];
   private integrationLogs: IntegrationLogEntry[] = [];
 
-  constructor(customStoragePath?: string, customMasterKey?: string) {
+  constructor(customStoragePath?: string) {
     this.storageFilePath =
       customStoragePath ||
       path.resolve(process.cwd(), "storage", "private", "integrations-config.enc.json");
 
-    const rawSecret = resolveIntegrationsMasterKey(process.env, customMasterKey);
-    this.masterKey = crypto.scryptSync(rawSecret, "icm-madhubani-integrations-salt", 32);
+    const configuredKey = process.env.INTEGRATIONS_MASTER_KEY;
+    if (process.env.NODE_ENV === "production" && (
+      !configuredKey || Buffer.byteLength(configuredKey) < 32 || /placeholder|replace-with/i.test(configuredKey)
+    )) {
+      throw new Error("Configure an INTEGRATIONS_MASTER_KEY of at least 32 bytes for production.");
+    }
+    this.persistToDisk = Boolean(configuredKey || (customStoragePath && process.env.NODE_ENV === "test"));
+    this.masterKey = configuredKey
+      ? crypto.scryptSync(configuredKey, "icm-madhubani-integrations-salt", 32)
+      : IntegrationManager.ephemeralKey;
 
     this.initDefaultConfigs();
     this.loadFromDisk();
@@ -87,10 +96,6 @@ export class IntegrationManager {
       IntegrationManager.instance = new IntegrationManager();
     }
     return IntegrationManager.instance;
-  }
-
-  public static resetInstance(): void {
-    IntegrationManager.instance = null;
   }
 
   private initDefaultConfigs(): void {
@@ -180,6 +185,7 @@ export class IntegrationManager {
   }
 
   public saveToDisk(): void {
+    if (!this.persistToDisk) return;
     try {
       const dir = path.dirname(this.storageFilePath);
       if (!fs.existsSync(dir)) {
@@ -206,6 +212,7 @@ export class IntegrationManager {
   }
 
   public loadFromDisk(): void {
+    if (!this.persistToDisk) return;
     try {
       if (!fs.existsSync(this.storageFilePath)) {
         this.saveToDisk();

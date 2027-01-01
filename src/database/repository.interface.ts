@@ -1,3 +1,6 @@
+import type { CustomerProfileDetails, CustomerProfilePatch } from "../types/customer-profile.js";
+import type { ProductReviewRepository } from "../types/product-review.js";
+import type { OrderReturnRepository } from "../types/order-return.js";
 import {
   SellerDocumentRecord,
   SellerProfileRecord,
@@ -33,6 +36,7 @@ export interface MarketplacePolicyConfig {
 }
 
 export interface OrderCreationOptions {
+  storefrontSellerId?: string;
   idempotencyKey?: string;
   paymentMethod?: string;
 }
@@ -48,6 +52,7 @@ export interface DemoUserSeedResult {
  * Persistence contract implemented by both in-memory FoundationRepository (unit tests / local
  * dev without PostgreSQL) and PrismaMarketplaceRepository (production PostgreSQL persistence).
  */
+export type StaffInvite = { id: string; sellerId: string; memberId: string; accepted: boolean };
 export interface IMarketplaceRepository extends ISessionRepository, IAuditRepository {
   readonly policyConfig: MarketplacePolicyConfig;
 
@@ -61,8 +66,13 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   // Users & Auth
   createUser(user: UserRecord): Promise<UserRecord>;
   findUserById(id: string): Promise<UserRecord | null>;
+  inviteStaff(row: StaffInvite): Promise<boolean>;
+  staffFor(filter: {sellerId: string} | {memberId: string}): Promise<StaffInvite[]>;
+  acceptStaff(id: string, memberId: string): Promise<boolean>;
+  removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
-  updateCustomerProfile(userId: string, updates: { phone?: string | null }): Promise<UserRecord>;
+  getCustomerProfileDetails(userId:string): Promise<CustomerProfileDetails>;
+  updateCustomerProfile(userId:string, updates:CustomerProfilePatch): Promise<CustomerProfileDetails>;
   updateUserRole(userId: string, role: UserRole): Promise<void>;
   updateUserMfaConfig(
     userId: string,
@@ -77,6 +87,8 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
 
   // Seller Profiles & Documents
   createSellerProfile(profile: SellerProfileRecord): Promise<SellerProfileRecord>;
+  updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void>;
+  findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null>;
   findSellerProfileById(id: string): Promise<SellerProfileRecord | null>;
   findSellerProfileByUserId(userId: string): Promise<SellerProfileRecord | null>;
   listAllSellers(): Promise<SellerProfileRecord[]>;
@@ -138,6 +150,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   findVariantsByProductId(productId: string): Promise<ProductVariantRecord[]>;
   findVariantById(variantId: string): Promise<ProductVariantRecord | null>;
   listApprovedProducts(filter?: {
+    storefrontSellerId?: string;
     categoryId?: string;
     subcategoryId?: string;
     audience?: string;
@@ -161,7 +174,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   updateProductActiveStatus(productId: string, isActive: boolean): Promise<void>;
 
   // Cart, Orders, Payments & Fulfilment
-  repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart>;
+  repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart>;
   createCustomerOrder(
     customerId: string,
     customerEmail: string,
@@ -181,9 +194,11 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   findOrderByOrderNumber(orderNumber: string): Promise<CustomerOrderRecord | null>;
   listPaymentTransactions(orderId?: string): Promise<PaymentTransactionRecord[]>;
   findCustomerOrderById(orderId: string): Promise<CustomerOrderRecord | null>;
-  listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]>;
+  listCustomerOrders(customerId:string, paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]>;
   findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null>;
-  listSellerSubOrders(sellerId: string): Promise<FulfilmentSubOrderRecord[]>;
+  listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & {
+    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null;
+  })[]>;
   updateSubOrderStatus(
     subOrderId: string,
     status: FulfilmentStatus,
@@ -212,3 +227,17 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   upsertCustomerCart?(customerId: string, items: { variantId: string; quantity: number }[]): Promise<{ variantId: string; quantity: number }[]>;
   clearCustomerCart?(customerId: string): Promise<void>;
 }
+
+export type MarketplaceRepository = Pick<IMarketplaceRepository, Exclude<keyof IMarketplaceRepository,
+  "seedDemoUsers" | "findVariantsByProductId" | "updateUserMfaConfig"
+>> & ProductReviewRepository & OrderReturnRepository & {
+  listTrendingProductIds?(since: Date, providers: string[]): Promise<string[]>;
+  listRecentOrderSummaries(): OrderSummary[] | Promise<OrderSummary[]>;
+};
+
+export type OrderSummary = {
+  storeSellerId: string | null;
+  orderNumber: string;
+  totalAmount: number;
+  packages: { seller: string; status: FulfilmentStatus }[];
+};

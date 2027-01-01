@@ -1,0 +1,33 @@
+#view-home { background:#fbf9f4; color:#28251f }
+.lookbook,.market-selection { max-width:1440px; margin:auto }
+.lookbook { display:grid; grid-template-columns:40% 60%; background:#34251f; color:#fff8ed }
+.look-copy { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; padding:clamp(24px,5vw,88px) }
+.look-copy small { font:600 .73rem/1.4 system-ui; letter-spacing:.12em; text-transform:uppercase; color:#e5bfa5 }
+.lookbook h1 { color:inherit; font:normal clamp(46px,6vw,96px)/.98 Georgia,serif; letter-spacing:-.055em; margin:22px 0 12px }
+.look-copy p { font:400 1rem/1.55 system-ui; color:#efded1 }
+#look-link { display:inline-block; margin:20px 0; background:#fff8ed; color:#30251e; padding:13px 22px; font:600 .87rem/1.3 system-ui }
+#look-photo { display:block; width:100%;height:clamp(340px,37vw,550px);object-fit:cover }
+.look-controls { display:flex; gap:16px; flex-wrap:wrap }
+.look-controls button { color:#ddc8b9;background:none;border:0;border-bottom:2px solid transparent;padding:10px 0;cursor:pointer;font:500 .85rem system-ui }
+.look-controls [aria-pressed=true] {color:white;border-color:#e6bea4}
+.market-selection { padding:clamp(28px,4vw,64px) clamp(16px,5vw,72px) }
+#catalog-density {font:inherit;padding:8px;background:#fff;border:1px solid #cabfaf;color:#332c25}
+#homepage-category-tabs-strip {overflow-x:auto;max-width:100%;flex-wrap:nowrap;justify-content:flex-start}
+#homepage-category-tabs-strip button {flex:none}
+#homepage-new-arrivals-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,2vw,28px)}
+#homepage-new-arrivals-grid[data-density=large] {grid-template-columns:repeat(3,minmax(0,1fr))}
+#view-home .product-card {min-width:0;border-radius:0;box-shadow:none}
+.portal-view .table-responsive {overflow-x:auto}
+.portal-view .portal-nav-tabs {display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:700px){
+.lookbook {grid-template-columns:1fr}
+#look-photo {grid-row:1;height:clamp(200px,56vw,330px)}
+.look-copy {padding:22px 20px}
+.lookbook h1 {margin:8px 0;font-size:42px}
+#look-link {margin:12px 0 4px}
+#homepage-new-arrivals-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+#homepage-new-arrivals-grid[data-density=large] {grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){
+*,*::before,*::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

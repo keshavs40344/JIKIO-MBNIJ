@@ -1,0 +1,18 @@
+{
+  "recon":["Map routes, all category IDs and shopper states","public/index.html","architect"],
+  "architect":["Separate Express, protected portal bundles and static preview","src/server/page-views.ts","design"],
+  "design":["Check campaign, product and bag at five widths with motion alternatives","site/edition.css","build"],
+  "build":["Implement both surfaces wherever applicable and preserve keyboard paths","public/app.js","backend"],
+  "backend":["Verify server prices, seller isolation, stock reservations and persistence","src/server/app.ts","security"],
+  "security":["Test allow and deny cases with synthetic users and no live payments","scripts/check-storefront.mjs","privacy"],
+  "privacy":["Inspect demo traffic, data clearing and private response caching","site/edition.js","performance"],
+  "performance":["Check media loading and compare lab results separately from field data","src/server/public-shell.ts","automation"],
+  "automation":["Run deterministic bag, price and recommendation regressions","scripts/check-storefront.mjs","test"],
+  "test":["Verify filters, saved items, bag, keyboard and responsive layout in Chromium","scripts/verify-ikio-preview.mjs","diff"],
+  "diff":["Compare baseline categories and paired screenshots against the approved design","replica/checks.json","entrepreneur"],
+  "entrepreneur":["Review sourced shopper feedback and rank problems without invented ratings","PROJECT_STATUS.md","brand"],
+  "brand":["Check IKIO spelling, contrast and original media","replica/tokens.json","android"],
+  "android":["Verify relative manifest, icons and device behavior. Record any missing device test","site/manifest.webmanifest","launch"],
+  "launch":["Review customer claims and keep demo limitations visible","site/index.html","deploy"],
+  "deploy":["Verify exact published files, deployment status and recovery commit","replica/README.md","report"]
+}

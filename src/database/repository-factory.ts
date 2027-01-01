@@ -1,43 +1,36 @@
+import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
+import { resolveDatabaseUrl, isPlaceholderDatabaseUrl } from "../config/security-config.js";
 import { FoundationRepository } from "./repository.js";
-import { IMarketplaceRepository, MarketplacePolicyConfig } from "./repository.interface.js";
-import { PrismaMarketplaceRepository, PrismaRepositoryOptions } from "./prisma-repository.js";
-import { resolveDatabaseUrl } from "../config/security-config.js";
+import { PrismaMarketplaceRepository } from "./prisma-repository.js";
 
-export type PersistenceBackend = "postgres" | "memory";
+const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-export interface RepositoryFactoryResult {
-  backend: PersistenceBackend;
-  repository: IMarketplaceRepository;
+export function marketplaceDatabaseUrl(env = process.env, migrate = false): string | undefined {
+  const raw = (migrate ? env.DIRECT_URL : undefined) || env.DATABASE_URL;
+  if (!raw?.trim()) {
+    resolveDatabaseUrl(env);
+    return undefined;
+  }
+  if (isPlaceholderDatabaseUrl(raw)) throw new Error("Configure a valid JIKIO database connection.");
+  const url = new URL(raw);
+  url.searchParams.set("schema", "jikio_app");
+  if (!localHosts.has(url.hostname)) {
+    url.searchParams.set("sslmode", "require");
+    url.searchParams.set("sslaccept", "strict");
+    if (env.DATABASE_CA_FILE) url.searchParams.set("sslcert", env.DATABASE_CA_FILE);
+    if (!url.searchParams.has("connect_timeout")) url.searchParams.set("connect_timeout", "10");
+  }
+  return resolveDatabaseUrl({ ...env, DATABASE_URL: url.toString() }) ?? undefined;
 }
 
-/**
- * Resolves the persistence backend from environment configuration.
- * - Production: enforces valid non-placeholder DATABASE_URL (throws SecurityConfigurationError otherwise)
- *   and always selects PostgreSQL + PrismaMarketplaceRepository.
- * - Development / Test: selects PrismaMarketplaceRepository when DATABASE_URL is configured;
- *   falls back to in-memory FoundationRepository only when DATABASE_URL is unset and not in production.
- */
-export function createMarketplaceRepository(
-  env: NodeJS.ProcessEnv = process.env,
-  options?: {
-    policyConfig?: Partial<MarketplacePolicyConfig>;
-    prisma?: PrismaRepositoryOptions["prisma"];
+export function createMarketplaceRepository(env = process.env) {
+  const runtime = resolveMarketplaceMode(env);
+  const demo = runtime.mode === "demo";
+  const url = marketplaceDatabaseUrl(env);
+  if (!url) {
+    const repo = new FoundationRepository(undefined, { seedDemoCatalog: demo });
+    if (demo) repo.seedDemoUsers();
+    return { repo, backend: "memory" as const, demo };
   }
-): RepositoryFactoryResult {
-  const databaseUrl = resolveDatabaseUrl(env);
-  if (databaseUrl || options?.prisma) {
-    return {
-      backend: "postgres",
-      repository: new PrismaMarketplaceRepository({
-        prisma: options?.prisma,
-        policyConfig: options?.policyConfig,
-        env,
-      }),
-    };
-  }
-
-  return {
-    backend: "memory",
-    repository: new FoundationRepository(options?.policyConfig),
-  };
+  return { repo: new PrismaMarketplaceRepository({ env, url }), backend: "postgres" as const, demo };
 }

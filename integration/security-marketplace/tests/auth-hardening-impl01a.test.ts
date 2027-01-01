@@ -36,6 +36,39 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
     });
   });
 
+  it("rejects malformed administrative credentials without server errors", async () => {
+    for (const payload of [
+      { email: { invalid: true }, password: "test" },
+      { email: "admin@example.com", password: 123 },
+      { email: "", password: "" },
+    ]) {
+      const response = await request(app).post("/api/v1/auth/admin/login").send(payload);
+      expect(response.status).toBe(401);
+    }
+  });
+
+  it("rejects malformed customer registration and login inputs", async () => {
+    const register = "/api/v1/auth/customer/register";
+    const login = "/api/v1/auth/customer/login";
+    expect((await request(app).post(register).send({ email: "invalid", password: "TestPassword123!" })).status).toBe(400);
+    expect((await request(app).post(register).send({ email: "buyer@example.com", password: 12345678 })).status).toBe(400);
+    expect((await request(app).post(login).send({ email: {}, password: "TestPassword123!" })).status).toBe(401);
+    expect((await request(app).post(login).send({ email: "buyer@example.com", password: {} })).status).toBe(401);
+  });
+
+  it("normalizes customer email and stores a bcrypt hash rather than plaintext", async () => {
+    const password = "CustomerTestPassword123!";
+    const registered = await request(app).post("/api/v1/auth/customer/register").send({ email: "  Buyer@example.com  ", password });
+    expect(registered.status).toBe(201);
+    const user = await repo.findUserByEmail("buyer@example.com");
+    expect(user).toBeTruthy();
+    expect(user!.passwordHash).toMatch(/^\$2[aby]\$12\$/);
+    expect(user!.passwordHash).not.toBe(password);
+    expect(await PasswordService.verify(password, user!.passwordHash)).toBe(true);
+    const loggedIn = await request(app).post("/api/v1/auth/customer/login").send({ email: " BUYER@example.com ", password });
+    expect(loggedIn.status).toBe(200);
+  });
+
   // --------------------------------------------------------------------------
   // 1. FRONTEND STATIC SECURITY REGRESSION
   // --------------------------------------------------------------------------
@@ -123,6 +156,40 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
   // --------------------------------------------------------------------------
   // 3. SELLER LOGIN ENDPOINT ROLE SEPARATION
   // --------------------------------------------------------------------------
+  it("revokes seller sessions on suspension and blocks both login routes until reapproval", async () => {
+    const password = "SellerLifecycle123!";
+    const user = await repo.createUser({
+      id: "seller_lifecycle_user", email: "lifecycle@example.com",
+      passwordHash: await PasswordService.hash(password), role: UserRole.APPROVED_SELLER,
+      isActive: true, isMfaEnabled: false, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const seller = await repo.createSellerProfile({
+      id: "seller_lifecycle_profile", userId: user.id, storeName: "Lifecycle Test Store",
+      verificationStatus: VerificationStatus.APPROVED, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const credentials = { email: user.email, password };
+    const login = await request(app).post("/api/v1/auth/seller/login").send(credentials);
+    expect(login.status).toBe(200);
+    const token = login.body.data.accessToken;
+    await repo.updateSellerStatus(seller.id, VerificationStatus.SUSPENDED, "test-reviewer");
+    expect((await repo.findUserByEmail(user.email))?.role).toBe(UserRole.SELLER_APPLICANT);
+    expect((await sessionManager.validateSession(tokenService.verifyAccessToken(token).sessionId, user.id)).valid).toBe(false);
+    for (const portal of ["customer", "seller"]) {
+      const blocked = await request(app).post("/api/v1/auth/" + portal + "/login").send(credentials);
+      expect(blocked.status).toBe(403);
+      expect(blocked.body.error.code).toBe("SELLER_SUSPENDED");
+    }
+    await repo.updateSellerStatus(seller.id, VerificationStatus.APPROVED, "test-reviewer");
+    expect((await request(app).post("/api/v1/auth/seller/login").send(credentials)).status).toBe(200);
+    expect((await sessionManager.validateSession(tokenService.verifyAccessToken(token).sessionId, user.id)).valid).toBe(false);
+  });
+
+  it("rejects malformed seller login inputs", async () => {
+    const endpoint = "/api/v1/auth/seller/login";
+    expect((await request(app).post(endpoint).send({ email: {}, password: "TestPassword123!" })).status).toBe(401);
+    expect((await request(app).post(endpoint).send({ email: "seller@example.com", password: 12345678 })).status).toBe(401);
+  });
+
   it("POST /api/v1/auth/seller/login allows APPROVED_SELLER and rejects CUSTOMER and SUPER_ADMIN", async () => {
     const pwd = "ValidRolePassword123!";
     const pwdHash = await PasswordService.hash(pwd);
@@ -184,7 +251,7 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
 
     const sellerSuccess = await request(app)
       .post("/api/v1/auth/seller/login")
-      .send({ email: sellerUser.email, password: pwd });
+      .send({ email: "  " + sellerUser.email.toUpperCase() + "  ", password: pwd });
     expect(sellerSuccess.status).toBe(200);
     expect(sellerSuccess.body.data.accessToken).toBeDefined();
     expect(sellerSuccess.body.data.user.role).toBe(UserRole.APPROVED_SELLER);
@@ -321,6 +388,32 @@ describe("IMPL-01A Authentication Exposure Audit & Hardening", () => {
       .set("Authorization", `Bearer ${sellerToken}`);
     expect(sellerProducts.status).toBe(200);
     expect(sellerProducts.body.data.length).toBe(1);
+
+    // A different approved seller must not see or mutate this seller's inventory.
+    const otherSeller = await repo.createUser({
+      id: "sel_rbac_other", email: "other.rbac@example.com", passwordHash: pwdHash,
+      role: UserRole.APPROVED_SELLER, isActive: true, isMfaEnabled: false,
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    await repo.createSellerProfile({
+      id: "seller_rbac_other_prof", userId: otherSeller.id, storeName: "Other Store",
+      verificationStatus: VerificationStatus.APPROVED, createdAt: new Date(), updatedAt: new Date(),
+    });
+    const otherLogin = await request(app).post("/api/v1/auth/seller/login")
+      .send({ email: otherSeller.email, password: pwd });
+    expect(otherLogin.status).toBe(200);
+    const otherAuth = "Bearer " + otherLogin.body.data.accessToken;
+    const otherProducts = await request(app).get("/api/v1/seller/products").set("Authorization", otherAuth);
+    expect(otherProducts.status).toBe(200);
+    expect(otherProducts.body.data).toHaveLength(0);
+    const otherToggle = await request(app).patch(`/api/v1/seller/products/${createdProductId}/status`)
+      .set("Authorization", otherAuth).send({ isActive: false });
+    expect([403, 404]).toContain(otherToggle.status);
+    const otherStock = await request(app).patch(`/api/v1/seller/variants/${createdVariantId}/stock`)
+      .set("Authorization", otherAuth).send({ availableStock: 99 });
+    expect([403, 404]).toContain(otherStock.status);
+    expect((await repo.findVariantById(createdVariantId))?.availableStock).toBe(10);
+    expect((await repo.findProductById(createdProductId))?.isActive).toBe(true);
 
     const sellerAdminAttempt = await request(app)
       .get("/api/v1/admin/sellers")

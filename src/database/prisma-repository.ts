@@ -1,3 +1,16 @@
+import type { StaffInvite } from "./repository.interface.js";
+import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
+import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
+import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
+import { discoveryScanLimit, rankDeliveredSales, simulatedPaymentMethods } from "../storefront/trending.js";
+import { storeSlugFor } from "../storefront/channels.js";
+import {
+  reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
+} from "../types/product-review.js";
+import {
+  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  type ReturnSubmissionResult,
+} from "../types/order-return.js";
 import crypto from "crypto";
 import { PrismaClient, Prisma } from "@prisma/client";
 import {
@@ -45,6 +58,7 @@ import {
   OrderCreationOptions,
 } from "./repository.interface.js";
 import {
+  allocateShipping,
   assertFulfilmentTransition,
   buildDefaultCategoriesList,
   buildDemoUsersList,
@@ -72,13 +86,8 @@ function toOptNum(val: any): number | null {
   return toNum(val);
 }
 
-function slugifyStore(name: string, idSuffix: string): string {
-  const base = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48);
-  return `${base || "atelier"}-${idSuffix.slice(0, 6)}`;
+class OrderStateError extends Error {
+  readonly statusCode = 409;
 }
 
 const POLICY_CONFIG_DB_KEY = "marketplace_policy_config";
@@ -87,6 +96,7 @@ export interface PrismaRepositoryOptions {
   prisma?: PrismaClient | any;
   policyConfig?: Partial<MarketplacePolicyConfig>;
   env?: NodeJS.ProcessEnv;
+  url?: string;
 }
 
 /**
@@ -103,7 +113,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
 
   constructor(options?: PrismaRepositoryOptions) {
     this.env = options?.env ?? process.env;
-    this.prisma = options?.prisma ?? new PrismaClient();
+    this.prisma = options?.prisma ?? new PrismaClient({ datasourceUrl: options?.url });
     this.policyConfig = {
       gstRate: options?.policyConfig?.gstRate ?? (Number(this.env.GST_RATE) || 0.05),
       freeShippingThreshold:
@@ -303,6 +313,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       id: row.id,
       userId: row.userId,
       storeName: row.storeName,
+      storeSlug: row.storeSlug ?? null,
+      requestedStoreDomain: row.requestedStoreDomain ?? null,
       businessGstin: row.businessGstin ?? null,
       businessPan: row.businessPan ?? null,
       registeredAddress: row.registeredAddress ?? null,
@@ -395,6 +407,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       brandAuthorizationDocKey: row.brandAuthorizationDocKey ?? null,
       images: Array.isArray(row.images) ? [...row.images] : [],
       isActive: Boolean(row.isActive),
+      marketplaceListed: row.marketplaceListed !== false,
+      storeListed: row.storeListed !== false,
       styleTags: Array.isArray(row.styleTags) ? [...row.styleTags] : [],
       costPrice: toOptNum(row.costPrice),
       proposedHsn: row.proposedHsn ?? null,
@@ -481,6 +495,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       customerId: row.customerId,
       customerEmail: row.customerEmail,
       orderNumber: row.orderNumber,
+      storeSellerId: row.storeSellerId ?? null,
       totalAmount: toNum(row.totalAmount),
       taxAmount: toNum(row.taxAmount),
       shippingFee: toNum(row.shippingFee),
@@ -507,14 +522,19 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   }
 
   // ------------------- USER REPOSITORY -------------------
-  public async createUser(user: UserRecord): Promise<UserRecord> {
+  public async createUser(user: UserRecord, firstOwner = false): Promise<UserRecord> {
     const normalizedEmail = user.email.toLowerCase().trim();
     const isAdminRole =
       user.role === UserRole.SUPER_ADMIN ||
       user.role === UserRole.CATALOG_MODERATOR ||
       user.role === UserRole.FINANCE_OPERATOR;
 
-    const created = await this.runTransaction(async (tx: any) => {
+    const mfaSecret = user.mfaSecret ? MfaService.encryptSecret(user.mfaSecret, this.env) : null;
+    const pendingSecret = user.pendingMfaSecret ? MfaService.encryptSecret(user.pendingMfaSecret, this.env) : null;
+    const created = await this.runSerializableTransaction(async (tx: any) => {
+      if (firstOwner && await tx.user.count({ where: { role: UserRole.SUPER_ADMIN } })) {
+        throw new OrderStateError("An owner account already exists.");
+      }
       const createdUser = await tx.user.create({
         data: {
           id: user.id,
@@ -524,8 +544,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           role: user.role,
           isActive: user.isActive,
           isMfaEnabled: user.isMfaEnabled,
-          mfaSecretEncrypted: user.mfaSecret ?? null,
-          pendingMfaSecretEncrypted: user.pendingMfaSecret ?? null,
+          mfaSecretEncrypted: mfaSecret,
+          pendingMfaSecretEncrypted: pendingSecret,
           createdAt: user.createdAt ?? new Date(),
           updatedAt: user.updatedAt ?? new Date(),
         },
@@ -547,7 +567,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             id: crypto.randomUUID(),
             userId: createdUser.id,
             factorType: "TOTP",
-            secretEncrypted: user.mfaSecret,
+            secretEncrypted: mfaSecret,
             isVerified: Boolean(user.isMfaEnabled),
           },
         });
@@ -571,21 +591,21 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapUser(row) : null;
   }
 
-  public async updateCustomerProfile(
-    userId: string,
-    updates: { phone?: string | null }
-  ): Promise<UserRecord> {
-    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!existing) throw new Error("User not found.");
+  public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
+    const row=await this.prisma.user.findUnique({where:{id:userId},select:{phone:true,customerProfile:{select:{displayName:true,preferencesJson:true}}}});
+    if(!row)throw new Error("User not found.");
+    return {phone:row.phone??null,displayName:row.customerProfile?.displayName??null,preferences:safePreferences(row.customerProfile?.preferencesJson)};
+  }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
-        updatedAt: new Date(),
-      },
+  public async updateCustomerProfile(userId:string,updates:CustomerProfilePatch):Promise<CustomerProfileDetails>{
+    return this.runSerializableTransaction(async(tx:any)=>{
+      const user=await tx.user.update({where:{id:userId},data:{...(updates.phone!==undefined?{phone:updates.phone}:{}),updatedAt:new Date()},select:{phone:true}});
+      const previous=await tx.customerProfile.findUnique({where:{userId}});
+      const displayName=updates.displayName!==undefined?updates.displayName:previous?.displayName??null;
+      const preferences={...safePreferences(previous?.preferencesJson),...updates.preferences};
+      await tx.customerProfile.upsert({where:{userId},create:{userId,displayName,preferencesJson:preferences},update:{displayName,preferencesJson:preferences}});
+      return {phone:user.phone??null,displayName,preferences};
     });
-    return this.mapUser(updated);
   }
 
   public async updateUserRole(userId: string, role: UserRole): Promise<void> {
@@ -714,7 +734,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           id: profile.id,
           userId: profile.userId,
           storeName: profile.storeName,
-          storeSlug: slugifyStore(profile.storeName, profile.id),
+          storeSlug: profile.storeSlug ?? storeSlugFor(profile.storeName, profile.id),
           businessGstin: profile.businessGstin ?? null,
           businessPan: profile.businessPan ?? null,
           registeredAddress: profile.registeredAddress ?? null,
@@ -745,6 +765,15 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
 
     return this.mapSellerProfile(row);
+  }
+
+  public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {
+    await this.prisma.sellerProfile.update({ where: { id: sellerId }, data: { requestedStoreDomain: domain } });
+  }
+
+  public async findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null> {
+    const row = await this.prisma.sellerProfile.findUnique({ where: { storeSlug: slug } });
+    return row ? this.mapSellerProfile(row) : null;
   }
 
   public async findSellerProfileById(id: string): Promise<SellerProfileRecord | null> {
@@ -800,6 +829,15 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           where: { id: existing.userId, role: UserRole.SELLER_APPLICANT },
           data: { role: UserRole.APPROVED_SELLER, updatedAt: now },
         });
+      } else {
+        const demoted = await tx.user.updateMany({
+          where: { id: existing.userId, role: UserRole.APPROVED_SELLER },
+          data: { role: UserRole.SELLER_APPLICANT, updatedAt: now },
+        });
+        if (demoted.count > 0) await tx.session.updateMany({
+          where: { userId: existing.userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
       }
     });
   }
@@ -849,10 +887,17 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async listCategories(includeInactive = false): Promise<CategoryRecord[]> {
     const rows = await this.prisma.category.findMany({
       where: includeInactive ? undefined : { isActive: true },
-      include: { subcategories: true },
-      orderBy: { displayOrder: "asc" },
+      include: {
+        subcategories: true,
+        _count: { select: { products: { where: {
+          ...this.publishedProductFilter(),
+          marketplaceListed: true,
+          variants: { some: { inventory: { availableStock: { gt: 0 } } } },
+        } } } },
+      },
+      orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
     });
-    return rows.map((r: any) => this.mapCategory(r));
+    return rows.map((r: any) => ({ ...this.mapCategory(r), productCount: r._count.products }));
   }
 
   public async getCategoryProductCounts(): Promise<Record<string, number>> {
@@ -864,9 +909,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
 
     const products = await this.prisma.product.findMany({
       where: {
-        moderationStatus: ProductModerationStatus.APPROVED,
-        isActive: true,
-        isDeleted: false,
+        ...this.publishedProductFilter(),
       },
       include: {
         variants: {
@@ -1023,6 +1066,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           images: product.images ?? [],
           styleTags: product.styleTags ?? [],
           isActive: product.isActive,
+          marketplaceListed: product.marketplaceListed !== false,
+          storeListed: product.storeListed !== false,
           costPrice: product.costPrice ?? null,
           proposedHsn: product.proposedHsn ?? null,
           proposedGstRate: product.proposedGstRate ?? null,
@@ -1296,6 +1341,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           ...(updates.images !== undefined ? { images: updates.images } : {}),
           ...(updates.styleTags !== undefined ? { styleTags: updates.styleTags } : {}),
           ...(updates.isActive !== undefined ? { isActive: updates.isActive } : {}),
+          ...(updates.marketplaceListed !== undefined ? { marketplaceListed: updates.marketplaceListed } : {}),
+          ...(updates.storeListed !== undefined ? { storeListed: updates.storeListed } : {}),
           ...(updates.costPrice !== undefined ? { costPrice: updates.costPrice } : {}),
           ...(updates.proposedHsn !== undefined ? { proposedHsn: updates.proposedHsn } : {}),
           ...(updates.proposedGstRate !== undefined ? { proposedGstRate: updates.proposedGstRate } : {}),
@@ -1479,11 +1526,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async findProductBySlug(
     slug: string
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] } | null> {
-    const row = await this.prisma.product.findUnique({
-      where: { slug },
+    const row = await this.prisma.product.findFirst({
+      where: { slug, ...this.publishedProductFilter() },
       include: {
         taxConfigs: { where: { isCurrent: true } },
-        variants: { include: { inventory: true } },
+        variants: { where: { isActive: true }, include: { inventory: true } },
       },
     });
     if (!row) return null;
@@ -1509,7 +1556,18 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapVariant(row) : null;
   }
 
+  private publishedProductFilter() {
+    return {
+      moderationStatus: ProductModerationStatus.APPROVED,
+      isActive: true,
+      isDeleted: false,
+      category: { isActive: true },
+      seller: { verificationStatus: VerificationStatus.APPROVED },
+    };
+  }
+
   public async listApprovedProducts(filter?: {
+    storefrontSellerId?: string;
     categoryId?: string;
     subcategoryId?: string;
     audience?: string;
@@ -1521,25 +1579,26 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     sortBy?: "price_asc" | "price_desc" | "newest";
     sellerId?: string;
   }): Promise<{ product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[]> {
+    if (filter?.storefrontSellerId && filter.sellerId && filter.storefrontSellerId !== filter.sellerId) return [];
     const rows = await this.prisma.product.findMany({
       where: {
-        moderationStatus: ProductModerationStatus.APPROVED,
-        isActive: true,
-        isDeleted: false,
-        category: { isActive: true },
+        ...this.publishedProductFilter(),
+        ...(filter?.storefrontSellerId ? { sellerId: filter.storefrontSellerId, storeListed: true } : { marketplaceListed: true }),
         ...(filter?.sellerId ? { sellerId: filter.sellerId } : {}),
+        variants: { some: { isActive: true, inventory: { availableStock: { gt: 0 } }, ...(filter?.minPrice !== undefined || filter?.maxPrice !== undefined ? {price:{gte:filter?.minPrice,lte:filter?.maxPrice}} : {}) } },
       },
       include: {
         category: { include: { subcategories: true } },
         seller: true,
         taxConfigs: { where: { isCurrent: true } },
-        variants: { include: { inventory: true } },
+        variants: { where: { isActive: true }, include: { inventory: true } },
       },
       orderBy: { createdAt: "desc" },
     });
 
     const list: { product: ProductRecord; variants: ProductVariantRecord[]; sellerStoreName: string }[] = [];
 
+    const terms = filter?.searchQuery ? queryWords(filter.searchQuery) : undefined;
     for (const row of rows) {
       const prod = this.mapProduct(row);
       const variants = (row.variants || []).map((v: any) => this.mapVariant(v));
@@ -1570,40 +1629,18 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       if (filter?.occasion && prod.occasion.toLowerCase() !== filter.occasion.toLowerCase()) continue;
       if (filter?.fabric && prod.fabricMaterial.toLowerCase() !== filter.fabric.toLowerCase()) continue;
 
-      if (filter?.searchQuery) {
-        const q = filter.searchQuery.toLowerCase();
-        const hit =
-          prod.title.toLowerCase().includes(q) ||
-          prod.description.toLowerCase().includes(q) ||
-          prod.fabricMaterial.toLowerCase().includes(q);
-        if (!hit) continue;
-      }
-
-      if (filter?.minPrice !== undefined || filter?.maxPrice !== undefined) {
-        const hasRangeMatch = variants.some((v: ProductVariantRecord) => {
-          if (filter.minPrice !== undefined && v.price < filter.minPrice) return false;
-          if (filter.maxPrice !== undefined && v.price > filter.maxPrice) return false;
-          return true;
-        });
-        if (!hasRangeMatch) continue;
-      }
+      if (!availableVariants(variants,filter).length) continue;
+      const sellerStoreName = row.seller?.storeName || "Unknown seller";
+      if (terms && !matchesCatalogue(terms,candidateFor(prod,sellerStoreName))) continue;
 
       list.push({
         product: prod,
         variants,
-        sellerStoreName: row.seller?.storeName || "ICM Verified Artisan Guild",
+        sellerStoreName,
       });
     }
 
-    if (filter?.sortBy === "price_asc") {
-      list.sort((a, b) => Math.min(...a.variants.map((v) => v.price)) - Math.min(...b.variants.map((v) => v.price)));
-    } else if (filter?.sortBy === "price_desc") {
-      list.sort((a, b) => Math.max(...b.variants.map((v) => v.price)) - Math.max(...a.variants.map((v) => v.price)));
-    } else {
-      list.sort((a, b) => b.product.createdAt.getTime() - a.product.createdAt.getTime());
-    }
-
-    return list;
+    return sortCatalogue(list,filter);
   }
 
   public async listSellerProducts(
@@ -1720,7 +1757,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   // ------------------- CART REPRICING -------------------
   private async buildVariantLookupMap(
     db: any,
-    rawItems: { variantId: string; quantity: number }[]
+    rawItems: { variantId: string; quantity: number }[],
+    storefrontSellerId?: string
   ): Promise<{ lookup: Map<string, VariantResolutionLookup>; invIdByVariant: Map<string, string> }> {
     const lookup = new Map<string, VariantResolutionLookup>();
     const invIdByVariant = new Map<string, string>();
@@ -1734,7 +1772,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     if (variantIds.length === 0) return { lookup, invIdByVariant };
 
     const variantRows = await db.productVariant.findMany({
-      where: { id: { in: variantIds } },
+      where: { id: { in: variantIds }, product: { ...this.publishedProductFilter(), ...(storefrontSellerId ? { sellerId: storefrontSellerId, storeListed: true } : { marketplaceListed: true }) } },
       include: {
         inventory: true,
         product: {
@@ -1762,8 +1800,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return { lookup, invIdByVariant };
   }
 
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[]): Promise<RepricedCart> {
-    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems);
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart> {
+    const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems, storefrontSellerId);
     return computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
   }
 
@@ -1814,14 +1852,14 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           if (replayInTx) return replayInTx;
         }
 
-        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems);
+        const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems, options?.storefrontSellerId);
         const repriced = computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
         if (!repriced.isValidForCheckout) {
           throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
         }
 
         const parentOrderId = crypto.randomUUID();
-        const orderNumber = `VA-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
+        const orderNumber = `VA-${parentOrderId.replaceAll("-", "").slice(0, 16).toUpperCase()}`;
 
         // 1. Atomic conditional inventory reservation/decrement (prevents oversell)
         const reservationsToCreate: any[] = [];
@@ -1919,6 +1957,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           }
         }
 
+        const shippingBySeller = allocateShipping(repriced.items, this.policyConfig);
         const subOrderSpecs: any[] = [];
         let subOrderIndex = 1;
         for (const [sellerId, items] of sellerGroups.entries()) {
@@ -1926,16 +1965,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           const subOrderNumber = `${orderNumber}-S${subOrderIndex++}`;
           const subtotal = items.reduce((sum, it) => sum + it.lineTotal, 0);
           const subOrderTax = items.reduce((sum, it) => sum + (it.itemTaxAmount || 0), 0);
-          const isSellerManaged = items.some((it) => it.shippingMethod === ShippingMethod.SELLER_MANAGED);
-          const subOrderShipping = isSellerManaged
-            ? Math.max(...items.map((it) => it.sellerDeliveryCharge || 0))
-            : repriced.shippingFee > 0
-              ? Math.round(repriced.shippingFee / sellerGroups.size)
-              : 0;
-
+          const shipping = shippingBySeller.get(sellerId)!;
+          const subOrderShipping = (shipping.managedPaise + shipping.platformPaise) / 100;
           const commissionRate = this.policyConfig.standardCommissionRate;
           const commissionAmount = Math.round(subtotal * commissionRate);
-          const shippingReimbursement = isSellerManaged ? subOrderShipping : 0;
+          const shippingReimbursement = shipping.managedPaise / 100;
           const netSellerAmount = subtotal - commissionAmount + shippingReimbursement;
           const sellerStoreName = items[0]?.sellerStoreName || "Atelier Merchant";
           const balBefore = balBeforeBySeller.get(sellerId) ?? 0;
@@ -1972,6 +2006,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
               paymentStatus: initialPaymentStatus,
               shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
               idempotencyKey: options?.idempotencyKey ?? null,
+              storeSellerId: options?.storefrontSellerId ?? null,
               subOrders: {
                 create: subOrderSpecs.map((s) => ({
                   id: s.subOrderId,
@@ -2070,6 +2105,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             paymentStatus: initialPaymentStatus,
             shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
             idempotencyKey: options?.idempotencyKey ?? null,
+              storeSellerId: options?.storefrontSellerId ?? null,
           },
         });
 
@@ -2192,6 +2228,10 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       if (order.paymentStatus === OrderPaymentStatus.PAID) {
         return { order, isDuplicate: true };
       }
+      if (order.paymentStatus !== OrderPaymentStatus.PENDING) {
+        throw new OrderStateError("Only a pending order can be confirmed.");
+      }
+
 
       await tx.customerOrder.update({
         where: { id: order.id },
@@ -2299,9 +2339,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       if (!order) {
         throw new Error(`Order not found for reference: ${orderIdOrNumber}`);
       }
-      // Treat failure as a terminal state to avoid duplicate inventory release,
-      // status history and payment records on webhook retries.
-      if (order.paymentStatus === OrderPaymentStatus.PAID || order.paymentStatus === OrderPaymentStatus.FAILED) {
+      if (order.paymentStatus !== OrderPaymentStatus.PENDING) {
         return order;
       }
 
@@ -2498,11 +2536,12 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapOrder(row) : null;
   }
 
-  public async listCustomerOrders(customerId: string): Promise<CustomerOrderRecord[]> {
+  public async listCustomerOrders(customerId:string,paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]> {
     const rows = await this.prisma.customerOrder.findMany({
       where: { customerId },
       include: { subOrders: { include: { items: true } } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{createdAt:"desc"},{id:"asc"}],
+      ...(paging?{skip:paging.offset,take:paging.limit}:{}),
     });
     return rows.map((r: any) => this.mapOrder(r));
   }
@@ -2515,13 +2554,189 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapSubOrder(row) : null;
   }
 
-  public async listSellerSubOrders(sellerId: string): Promise<FulfilmentSubOrderRecord[]> {
+  public async getPublishedReviews(productId: string) {
+    return (this.prisma as PrismaClient).$transaction(async (tx) => {
+      const where = { productId, status: "APPROVED" as const };
+      const groups = await tx.productReview.groupBy({ by: ["rating"], where, _count: { _all: true } });
+      const counts = [0, 0, 0, 0, 0];
+      for (const group of groups) counts[group.rating - 1] = group._count._all;
+      const reviews = await tx.productReview.findMany({
+        where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: reviewPageSize,
+        select: { rating: true, title: true, body: true, createdAt: true, isDemo: true },
+      });
+      return { counts, reviews };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  public async findCustomerReview(productId: string, customerId: string): Promise<ReviewStatus | null> {
+    const record = await this.prisma.productReview.findUnique({
+      where: { customerId_productId: { customerId, productId } }, select: { status: true },
+    });
+    return record?.status ?? null;
+  }
+
+  public async findReviewPurchase(productId: string, customerId: string): Promise<ReviewPurchase | null> {
+    const item = await this.prisma.orderItem.findFirst({
+      where: { variant: { productId }, subOrder: {
+        status: FulfilmentStatus.DELIVERED, parentOrder: { customerId, paymentStatus: OrderPaymentStatus.PAID },
+      } },
+      select: { id: true, subOrder: { select: { parentOrder: { select: { paymentMethod: true } } } } },
+    });
+    if (!item) return null;
+    // DIRECT and PAYTM are the legacy simulation codes in this repository.
+    const isDemo = ["DEMO", "DIRECT", "PAYTM"].includes(item.subOrder.parentOrder.paymentMethod);
+    return { orderItemId: item.id, isDemo };
+  }
+
+  public async createProductReview(productId: string, customerId: string, purchase: ReviewPurchase, review: ReviewText) {
+    try {
+      const row = await this.prisma.productReview.create({
+        data: { ...review, productId, customerId, ...purchase }, select: { id: true },
+      });
+      return row.id as string;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null;
+      throw error;
+    }
+  }
+
+  public async listReviewsForModeration(status: ReviewStatus, offset: number) {
+    const reviews = await (this.prisma as PrismaClient).productReview.findMany({
+      where: { status }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: reviewPageSize + 1,
+      select: { id: true, rating: true, title: true, body: true, isDemo: true, createdAt: true, product: { select: { title: true } } },
+    });
+    return reviews.map(({ product, ...review }) => ({ ...review, productTitle: product.title }));
+  }
+
+  public async moderateProductReview(id: string, decision: ReviewDecision) {
+    const statuses = decision === "REJECTED" ? ["PENDING", "APPROVED"] : ["PENDING"];
+    const updated = await this.prisma.productReview.updateMany({
+      where: { id, status: { in: statuses } }, data: { status: decision },
+    });
+    return updated.count === 1;
+  }
+
+  public async listRequestedReturnQuantities(orderId: string) {
+    const totals = await (this.prisma as PrismaClient).returnItem.groupBy({
+      by: ["orderItemId"], where: { returnRequest: { orderId, status: { not: "REJECTED" } } },
+      _sum: { quantity: true },
+    });
+    return Object.fromEntries(totals.map(row => [row.orderItemId, row._sum.quantity ?? 0]));
+  }
+
+  public async requestOrderReturn(customerId: string, orderId: string, input: ReturnSubmission): Promise<ReturnSubmissionResult> {
+    return this.runSerializableTransaction(async (tx: Prisma.TransactionClient) => {
+      const item = await tx.orderItem.findFirst({
+        where: { id: input.orderItemId, subOrder: { parentOrderId: orderId, parentOrder: { customerId } } },
+        select: { id: true, quantity: true, subOrderId: true, subOrder: {
+          select: { status: true, parentOrder: { select: { paymentStatus: true } } },
+        } },
+      });
+      if (!item) return "NOT_FOUND";
+      if (item.subOrder.status !== FulfilmentStatus.DELIVERED || item.subOrder.parentOrder.paymentStatus !== OrderPaymentStatus.PAID) {
+        return "NOT_DELIVERED";
+      }
+      const used = await tx.returnItem.aggregate({
+        where: { orderItemId: item.id, returnRequest: { status: { not: "REJECTED" } } }, _sum: { quantity: true },
+      });
+      if (input.quantity > item.quantity - (used._sum.quantity ?? 0)) return "QUANTITY_UNAVAILABLE";
+
+      await tx.returnRequest.create({ data: {
+        customerId, orderId, subOrderId: item.subOrderId, reason: input.reason,
+        items: { create: { orderItemId: item.id, quantity: input.quantity, conditionNotes: input.notes || null } },
+      } });
+      return "CREATED";
+    });
+  }
+
+  public async listOrderReturns(filter: ReturnFilter, offset: number): Promise<OrderReturn[]> {
+    const requests = await (this.prisma as PrismaClient).returnRequest.findMany({
+      where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: returnPageSize + 1,
+      select: {
+        id: true, orderId: true, status: true, reason: true, resolutionNotes: true, createdAt: true, updatedAt: true,
+        order: { select: { orderNumber: true, paymentMethod: true } }, subOrder: { select: { sellerStoreName: true } },
+        items: { select: { orderItemId: true, quantity: true, conditionNotes: true, orderItem: {
+          select: { productName: true, size: true },
+        } } },
+      },
+    });
+    return requests.map(({ order, subOrder, items, resolutionNotes, ...request }) => ({
+      ...request, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
+      isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(order.paymentMethod), response: resolutionNotes,
+      items: items.map(({ conditionNotes, orderItem, ...item }) => ({ ...item, ...orderItem, notes: conditionNotes })),
+    }));
+  }
+
+  public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {
+    return (this.prisma as PrismaClient).$transaction(async tx => {
+      const result = await tx.returnRequest.updateMany({
+        where: { id, status: "REQUESTED" }, data: { status: input.decision, resolutionNotes: input.response || null },
+      });
+      if (result.count !== 1) return false;
+      await this.recordEvent(audit, tx);
+      return true;
+    });
+  }
+
+  public async listTrendingProductIds(since: Date, providers: string[]): Promise<string[]> {
+    if (!providers.length) return [];
+    const candidates = await (this.prisma as PrismaClient).orderItem.findMany({
+      where: {
+        variant: { product: {
+          ...this.publishedProductFilter(), marketplaceListed: true,
+          variants: { some: { inventory: { availableStock: { gt: 0 } } } },
+        } },
+        subOrder: {
+          status: "DELIVERED", deliveredAt: { gte: since },
+          refunds: { none: { status: { in: ["REQUESTED", "APPROVED", "PROCESSED"] } } },
+          parentOrder: {
+            storeSellerId: null, paymentStatus: "PAID",
+            paymentMethod: { notIn: simulatedPaymentMethods, mode: "insensitive" },
+            payments: { some: {
+              paymentProvider: { in: providers, mode: "insensitive" }, status: "PAID", isReconciled: true,
+            } },
+          },
+        },
+        returnItems: { none: { returnRequest: { status: { not: "REJECTED" } } } },
+      },
+      select: {
+        quantity: true,
+        variant: { select: { productId: true } },
+        subOrder: { select: { parentOrder: { select: { customerId: true } } } },
+      },
+      orderBy: { id: "asc" },
+      take: discoveryScanLimit + 1,
+    });
+    return rankDeliveredSales(candidates.map(row => ({
+      productId: row.variant.productId, buyerId: row.subOrder.parentOrder.customerId, quantity: row.quantity,
+    })));
+  }
+
+  public async listRecentOrderSummaries() {
+    const orders = await this.prisma.customerOrder.findMany({
+      take: 100,
+      orderBy: { createdAt: "desc" },
+      select: { orderNumber: true, storeSellerId: true, totalAmount: true, subOrders: { select: { sellerStoreName: true, status: true } } },
+    });
+    return orders.map((order: any) => ({
+      orderNumber: order.orderNumber,
+      storeSellerId: order.storeSellerId ?? null,
+      totalAmount: toNum(order.totalAmount),
+      packages: order.subOrders.map((sub: any) => ({ seller: sub.sellerStoreName, status: sub.status as FulfilmentStatus })),
+    }));
+  }
+
+  public async listSellerSubOrders(sellerId: string) {
     const rows = await this.prisma.fulfilmentSubOrder.findMany({
       where: { sellerId },
-      include: { items: true },
+      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true } } },
       orderBy: { createdAt: "desc" },
     });
-    return rows.map((r: any) => this.mapSubOrder(r));
+    return rows.map((row: any) => ({
+      ...this.mapSubOrder(row), paymentStatus: row.parentOrder.paymentStatus as OrderPaymentStatus,
+      parentOrderNumber: row.parentOrder.orderNumber,
+      storeSellerId: row.parentOrder.storeSellerId ?? null,
+    }));
   }
 
   public async updateSubOrderStatus(
@@ -2530,15 +2745,29 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     carrierName?: string,
     trackingNumber?: string
   ): Promise<void> {
-    const sub = await this.prisma.fulfilmentSubOrder.findUnique({ where: { id: subOrderId } });
-    if (!sub) throw new Error("Sub-order not found.");
+    await this.runSerializableTransaction(async (tx: any) => {
+      const sub = await tx.fulfilmentSubOrder.findUnique({
+        where: { id: subOrderId },
+        include: { parentOrder: { select: { paymentStatus: true } } },
+      });
+      if (!sub) throw new Error("Sub-order not found.");
+      if (sub.parentOrder.paymentStatus !== OrderPaymentStatus.PAID) {
+        throw new OrderStateError("Fulfillment requires a confirmed payment.");
+      }
+      if (sub.status === status) return;
+      try {
+        assertFulfilmentTransition(sub.status as FulfilmentStatus, status);
+      } catch (error) {
+        if (error instanceof Error) throw new OrderStateError(error.message);
+        throw error;
+      }
+      if ([FulfilmentStatus.CANCELLED, FulfilmentStatus.RETURN_REQUESTED, FulfilmentStatus.RETURNED].includes(status)) {
+        throw new OrderStateError("Use the appropriate cancellation or returns workflow.");
+      }
+      const now = new Date();
+      const safeCarrier = carrierName ?? sub.carrierName;
+      const safeTracking = trackingNumber ?? sub.trackingNumber;
 
-    assertFulfilmentTransition(sub.status as FulfilmentStatus, status);
-    const now = new Date();
-    const safeCarrier = carrierName ? String(carrierName).slice(0, 80) : sub.carrierName;
-    const safeTracking = trackingNumber ? String(trackingNumber).slice(0, 80) : sub.trackingNumber;
-
-    await this.runTransaction(async (tx: any) => {
       await tx.fulfilmentSubOrder.update({
         where: { id: subOrderId },
         data: {
@@ -2561,7 +2790,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         },
       });
 
-      if ((status === FulfilmentStatus.DISPATCHED || status === FulfilmentStatus.DELIVERED) && safeTracking) {
+      if ((status === FulfilmentStatus.DISPATCHED || status === FulfilmentStatus.DELIVERED) && safeTracking && safeCarrier) {
         await tx.shipment.upsert({
           where: { subOrderId },
           update: {
@@ -2574,7 +2803,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           create: {
             id: crypto.randomUUID(),
             subOrderId,
-            carrierName: safeCarrier || "India Post / Courier",
+            carrierName: safeCarrier,
             trackingNumber: safeTracking,
             status,
             dispatchedAt: sub.dispatchedAt || now,
@@ -2589,16 +2818,14 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const updated = await this.runSerializableTransaction(async (tx: any) => {
       const sub = await tx.fulfilmentSubOrder.findUnique({
         where: { id: subOrderId },
-        include: { items: true },
+        include: { items: true, parentOrder: { select: { paymentStatus: true } } },
       });
       if (!sub) throw new Error("Sub-order not found.");
-      if (sub.status === FulfilmentStatus.CANCELLED) {
-        throw new Error("Sub-order is already cancelled.");
+      if (![FulfilmentStatus.PLACED, FulfilmentStatus.PROCESSING].includes(sub.status)) {
+        throw new OrderStateError("Only orders awaiting dispatch can be cancelled.");
       }
-      if (sub.status === FulfilmentStatus.DELIVERED) {
-        throw new Error(
-          "Delivered sub-orders cannot be directly cancelled. Returns process must be initiated."
-        );
+      if (sub.parentOrder.paymentStatus !== OrderPaymentStatus.PAID) {
+        throw new OrderStateError("Only paid orders can use seller cancellation.");
       }
 
       const prevStatus = sub.status;
@@ -2620,12 +2847,10 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       for (const item of sub.items || []) {
         const inv = await tx.inventory.findUnique({ where: { variantId: item.variantId } });
         if (inv) {
-          const decReserved = inv.reservedStock >= item.quantity ? item.quantity : 0;
           const nextInv = await tx.inventory.update({
             where: { id: inv.id },
             data: {
               availableStock: { increment: item.quantity },
-              reservedStock: { decrement: decReserved },
               version: { increment: 1 },
             },
           });
@@ -2684,11 +2909,9 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     adminUserId: string,
     bankReference: string
   ): Promise<SettlementLedgerRecord> {
-    if (!Number.isFinite(amount) || amount <= 0) throw new Error("Payout amount must be a positive number.");
+    if (amount <= 0) throw new Error("Payout amount must be a positive number.");
 
     const created = await this.runSerializableTransaction(async (tx: any) => {
-        const duplicate = await tx.sellerSettlement.findFirst({ where: { bankReference } });
-        if (duplicate) throw new Error("Duplicate bank payout reference.");
         const sellerLedger = await tx.settlementLedger.findMany({ where: { sellerId } });
         const currentBalance = computeLedgerBalance(
           sellerLedger.map((e: any) => ({ entryType: e.entryType as LedgerEntryType, amount: toNum(e.amount) }))
@@ -2708,7 +2931,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             entryType: LedgerEntryType.PAYOUT_DISBURSEMENT,
             amount,
             balanceAfter: currentBalance - amount,
-            referenceNote: `Manual bank payout reference: ${bankReference}. Authorized by admin: ${adminUserId}`,
+            referenceNote: `Verified bank payout disburse ref: ${bankReference}. Authorized by admin: ${adminUserId}`,
             status: LedgerStatus.SETTLED,
           },
         });
@@ -2822,8 +3045,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   }
 
   // ------------------- AUDIT LOGS -------------------
-  public async recordEvent(event: SecurityAuditEventRecord): Promise<void> {
-    await this.prisma.securityAuditEvent.create({
+  public async recordEvent(event: SecurityAuditEventRecord, db: Pick<PrismaClient, "securityAuditEvent"> = this.prisma): Promise<void> {
+    await db.securityAuditEvent.create({
       data: {
         id: event.id,
         actorId: event.actorId ?? null,
@@ -2869,5 +3092,21 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       detailsSanitized: (r.detailsSanitized as Record<string, unknown>) ?? {},
       createdAt: new Date(r.createdAt),
     }));
+  }
+
+  async inviteStaff(row: StaffInvite) {
+    const result = await this.prisma.sellerStaff.createMany({data:[{...row, accepted:false}],skipDuplicates:true});
+    return result.count === 1;
+  }
+  async staffFor(where:{sellerId:string} | {memberId:string}): Promise<StaffInvite[]> {
+    return this.prisma.sellerStaff.findMany({where});
+  }
+  async acceptStaff(id:string,memberId:string) {
+    const result = await this.prisma.sellerStaff.updateMany({where:{id,memberId,accepted:false},data:{accepted:true}});
+    return result.count === 1;
+  }
+  async removeStaff(id:string,filter:{sellerId:string} | {memberId:string}) {
+    const result = await this.prisma.sellerStaff.deleteMany({where:{id,...filter}});
+    return result.count === 1;
   }
 }

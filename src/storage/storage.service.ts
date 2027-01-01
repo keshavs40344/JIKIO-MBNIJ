@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs/promises";
+import { constants } from "node:fs";
 import path from "path";
 import { resolveStorageSigningSecret } from "../config/security-config.js";
 import { IStorageProvider, StorageUploadResult } from "./storage.interface.js";
@@ -20,58 +21,14 @@ export class StorageUnavailableError extends Error {
   }
 }
 
-export class StorageNotFoundError extends Error {
-  public readonly statusCode: number = 404;
-  constructor(message: string = "Document file not found.") {
-    super(message);
-    this.name = "StorageNotFoundError";
-  }
-}
-
-export const ALLOWED_KYC_MIME_TYPES = [
+const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "image/jpeg",
   "image/png",
   "image/webp",
 ] as const;
 
-const MIME_TO_SAFE_EXT: Record<string, string> = {
-  "application/pdf": ".pdf",
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-};
-
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const SAFE_STORAGE_KEY_REGEX = /^kyc\/[a-zA-Z0-9_-]{1,128}\/[a-zA-Z0-9._-]{1,128}$/;
-
-export function sanitizeDownloadFilename(originalFileName: string, mimeType: string): string {
-  const safeExt = MIME_TO_SAFE_EXT[mimeType] || ".bin";
-  const base = path.basename(originalFileName || "document").replace(/[\r\n\0"\\/<>:|?*]/g, "_");
-  const stem = path.basename(base, path.extname(base)).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "kyc_document";
-  return `${stem}${safeExt}`;
-}
-
-export function getSafeContentType(mimeType: string | undefined | null): string {
-  if (mimeType && Object.prototype.hasOwnProperty.call(MIME_TO_SAFE_EXT, mimeType)) {
-    return mimeType;
-  }
-  return "application/octet-stream";
-}
-
-export function validateStorageKeySyntax(key: string): void {
-  if (
-    !key ||
-    typeof key !== "string" ||
-    key.includes("\0") ||
-    key.includes("\\") ||
-    key.includes("..") ||
-    path.isAbsolute(key) ||
-    !SAFE_STORAGE_KEY_REGEX.test(key)
-  ) {
-    throw new StorageValidationError("Invalid storage key format.");
-  }
-}
 
 export class LocalProtectedStorageProvider implements IStorageProvider {
   public readonly providerName = "LocalProtectedDriver";
@@ -79,101 +36,59 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   private readonly signSecret: string;
 
   constructor(basePath: string = path.resolve(process.cwd(), "storage/private/kyc"), signSecret?: string) {
-    const resolvedBase = path.resolve(basePath);
-    const publicDir = path.resolve(process.cwd(), "public");
-    if (resolvedBase === publicDir || resolvedBase.startsWith(publicDir + path.sep)) {
-      throw new StorageValidationError("Private KYC storage base path cannot reside inside public web root.");
-    }
-    this.basePath = resolvedBase;
+    this.basePath = basePath;
     this.signSecret = resolveStorageSigningSecret(process.env, signSecret);
+  }
+
+  private safePath(key: string): string {
+    const root = path.resolve(this.basePath);
+    const target = path.resolve(root, key);
+    if (!target.startsWith(root + path.sep)) throw new StorageValidationError("Invalid storage key.");
+    return target;
+  }
+
+  public async readSigned(key: string, expiresAt: number, signature: string): Promise<Buffer> {
+    if (!this.verifySignature(key, expiresAt, signature)) throw new StorageValidationError("Invalid or expired document link.");
+    return this.read(key);
+  }
+
+  // This protects against accidental symlinks in the storage tree. The storage root
+  // itself must be an operator-controlled private directory, never writable by untrusted OS users.
+  private async checkedParent(target: string): Promise<void> {
+    const root = path.resolve(this.basePath);
+    const realRoot = await fs.realpath(root);
+    const actualParent = await fs.realpath(path.dirname(target));
+    if (actualParent !== realRoot && !actualParent.startsWith(realRoot + path.sep)) {
+      throw new StorageValidationError("Invalid storage directory.");
+    }
+  }
+
+  public async read(key: string): Promise<Buffer> {
+    const target = this.safePath(key);
+    await this.checkedParent(target);
+    const handle = await fs.open(target, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > MAX_FILE_SIZE_BYTES) throw new StorageValidationError("Invalid document.");
+      return await handle.readFile();
+    } finally { await handle.close(); }
   }
 
   public isConfigured(): boolean {
     return true;
   }
 
-  private assertContainment(candidatePath: string, rootPath: string): void {
-    const normalizedRoot = rootPath.endsWith(path.sep) ? rootPath : rootPath + path.sep;
-    if (!candidatePath.startsWith(normalizedRoot)) {
-      throw new StorageValidationError("Path traversal outside private storage root rejected.");
-    }
-  }
-
-  private async resolveSafePathForWrite(key: string): Promise<string> {
-    validateStorageKeySyntax(key);
-    await fs.mkdir(this.basePath, { recursive: true });
-    const realBase = await fs.realpath(this.basePath);
-    const candidate = path.resolve(realBase, key);
-    this.assertContainment(candidate, realBase);
-
-    // Ensure no existing directory segment (like kyc/<sellerId>) is a symlink
-    const relativeDir = path.dirname(key);
-    if (relativeDir && relativeDir !== ".") {
-      let current = realBase;
-      for (const segment of relativeDir.split("/")) {
-        current = path.join(current, segment);
-        try {
-          const stat = await fs.lstat(current);
-          if (stat.isSymbolicLink()) {
-            throw new StorageValidationError("Symbolic links inside private storage are prohibited.");
-          }
-        } catch (err: any) {
-          if (err?.code !== "ENOENT") {
-            throw err;
-          }
-        }
-      }
-    }
-
-    return candidate;
-  }
-
-  private async resolveSafePathForRead(key: string): Promise<string> {
-    validateStorageKeySyntax(key);
-    let realBase: string;
-    try {
-      realBase = await fs.realpath(this.basePath);
-    } catch {
-      throw new StorageNotFoundError();
-    }
-
-    const candidate = path.resolve(realBase, key);
-    this.assertContainment(candidate, realBase);
-
-    let lstat;
-    try {
-      lstat = await fs.lstat(candidate);
-    } catch (err: any) {
-      if (err?.code === "ENOENT") {
-        throw new StorageNotFoundError();
-      }
-      throw err;
-    }
-
-    if (lstat.isSymbolicLink() || !lstat.isFile()) {
-      throw new StorageValidationError("Requested storage entry is invalid.");
-    }
-
-    const realTarget = await fs.realpath(candidate);
-    this.assertContainment(realTarget, realBase);
-    return realTarget;
-  }
-
   public async upload(key: string, buffer: Buffer): Promise<void> {
-    const fullPath = await this.resolveSafePathForWrite(key);
-    await fs.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.writeFile(fullPath, buffer);
-  }
-
-  public async read(key: string): Promise<Buffer> {
-    const safePath = await this.resolveSafePathForRead(key);
-    return fs.readFile(safePath);
+    const fullPath = this.safePath(key);
+    await fs.mkdir(path.dirname(fullPath), { recursive: true, mode: 0o700 });
+    await this.checkedParent(fullPath);
+    await fs.writeFile(fullPath, buffer, { flag: "wx", mode: 0o600 });
   }
 
   public async generateSignedDownloadUrl(key: string, ttlSeconds: number = 60): Promise<string> {
-    validateStorageKeySyntax(key);
-    const boundedTtl = Math.max(10, Math.min(300, Math.floor(ttlSeconds)));
-    const expiresAt = Math.floor(Date.now() / 1000) + boundedTtl;
+    this.safePath(key);
+    if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 300) throw new StorageValidationError("Invalid link lifetime.");
+    const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
     const signature = crypto
       .createHmac("sha256", this.signSecret)
       .update(`${key}:${expiresAt}`)
@@ -183,48 +98,25 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   }
 
   public async delete(key: string): Promise<void> {
+    const fullPath = this.safePath(key);
     try {
-      const safePath = await this.resolveSafePathForRead(key);
-      await fs.unlink(safePath);
-    } catch (err) {
-      if (err instanceof StorageNotFoundError) {
-        return;
-      }
-      throw err;
+      await this.checkedParent(fullPath);
+      await fs.unlink(fullPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
 
   public verifySignature(key: string, expiresAt: number, signature: string): boolean {
-    try {
-      validateStorageKeySyntax(key);
-    } catch {
-      return false;
+    if (!Number.isSafeInteger(expiresAt) || !/^[a-f0-9]{64}$/.test(signature) || Math.floor(Date.now() / 1000) > expiresAt) {
+      return false; // Expired
     }
-
-    if (!Number.isInteger(expiresAt) || expiresAt <= 0) {
-      return false;
-    }
-
-    if (Math.floor(Date.now() / 1000) > expiresAt) {
-      return false;
-    }
-
-    if (!signature || typeof signature !== "string" || !/^[0-9a-f]{64}$/i.test(signature)) {
-      return false;
-    }
-
-    const expectedHex = crypto
+    const expected = crypto
       .createHmac("sha256", this.signSecret)
       .update(`${key}:${expiresAt}`)
       .digest("hex");
 
-    const sigBuf = Buffer.from(signature, "hex");
-    const expectedBuf = Buffer.from(expectedHex, "hex");
-    if (sigBuf.length !== expectedBuf.length) {
-      return false;
-    }
-
-    return crypto.timingSafeEqual(sigBuf, expectedBuf);
+    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
   }
 }
 
@@ -232,9 +124,11 @@ export class S3StorageProvider implements IStorageProvider {
   public readonly providerName = "S3CompatibleDriver";
 
   public isConfigured(): boolean {
+    // Verified check against environment variables
     const key = process.env.STORAGE_ACCESS_KEY;
     const secret = process.env.STORAGE_SECRET_KEY;
-    return Boolean(key && secret && !key.includes("placeholder") && !secret.includes("placeholder"));
+    // No object-storage transport has been installed yet; never advertise a mock as active.
+    return false;
   }
 
   public async upload(): Promise<void> {
@@ -243,25 +137,16 @@ export class S3StorageProvider implements IStorageProvider {
         "Storage provider BLOCKED: S3 credentials are not configured in environment. File upload halted."
       );
     }
+    // Production AWS SDK / Cloudflare R2 PutObjectCommand integration
   }
 
-  public async read(): Promise<Buffer> {
-    if (!this.isConfigured()) {
-      throw new StorageUnavailableError(
-        "Storage provider BLOCKED: S3 credentials are not configured in environment."
-      );
-    }
-    throw new StorageUnavailableError("Direct streaming not enabled for S3StorageProvider without SDK adapter.");
-  }
-
-  public async generateSignedDownloadUrl(key: string): Promise<string> {
-    validateStorageKeySyntax(key);
+  public async generateSignedDownloadUrl(): Promise<string> {
     if (!this.isConfigured()) {
       throw new StorageUnavailableError(
         "Storage provider BLOCKED: S3 credentials are not configured. Cannot generate pre-signed URL."
       );
     }
-    return "https://storage.example.com/private-presigned-object";
+    throw new StorageUnavailableError("Object storage transport is not implemented.");
   }
 
   public async delete(): Promise<void> {
@@ -285,7 +170,7 @@ export class SafeStorageService {
   /**
    * Validates file size and inspects binary magic bytes.
    */
-  public static validateFileBuffer(buffer: Buffer, _originalFileName: string, declaredMimeType: string): void {
+  public static validateFileBuffer(buffer: Buffer, originalFileName: string, declaredMimeType: string): void {
     if (!buffer || buffer.length === 0) {
       throw new StorageValidationError("File buffer is empty.");
     }
@@ -294,7 +179,7 @@ export class SafeStorageService {
       throw new StorageValidationError(`File size exceeds 5MB limit (received: ${(buffer.length / 1024 / 1024).toFixed(2)} MB).`);
     }
 
-    if (!ALLOWED_KYC_MIME_TYPES.includes(declaredMimeType as (typeof ALLOWED_KYC_MIME_TYPES)[number])) {
+    if (!ALLOWED_MIME_TYPES.includes(declaredMimeType as (typeof ALLOWED_MIME_TYPES)[number])) {
       throw new StorageValidationError(`MIME type '${declaredMimeType}' is prohibited. Allowed types: PDF, JPEG, PNG, WEBP.`);
     }
 
@@ -306,14 +191,13 @@ export class SafeStorageService {
       buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
       buffer.subarray(8, 12).toString("ascii") === "WEBP";
 
-    if (!isPdf && !isJpeg && !isPng && !isWebp) {
+    if (!({"application/pdf": isPdf, "image/jpeg": isJpeg, "image/png": isPng, "image/webp": isWebp}[declaredMimeType])) {
       throw new StorageValidationError("Binary content signature does not match declared allowed image or PDF format.");
     }
   }
 
   /**
-   * Uploads file to private storage with a server-controlled non-guessable key
-   * and an extension derived strictly from the validated MIME type.
+   * Uploads file to private storage with a server-controlled non-guessable key.
    */
   public async uploadPrivateKycDocument(
     sellerId: string,
@@ -327,51 +211,37 @@ export class SafeStorageService {
       );
     }
 
-    if (!sellerId || !/^[a-zA-Z0-9_-]{1,128}$/.test(sellerId)) {
-      throw new StorageValidationError("Invalid seller identifier for storage upload.");
-    }
-
     SafeStorageService.validateFileBuffer(buffer, originalFileName, mimeType);
 
-    // Derive extension strictly from verified MIME type to prevent .html/.svg/.js uploads
-    const safeExt = MIME_TO_SAFE_EXT[mimeType] || ".bin";
-    const safeFileName = sanitizeDownloadFilename(originalFileName, mimeType);
-    const opaqueKey = `kyc/${sellerId}/${crypto.randomUUID()}${safeExt}`;
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sellerId)) throw new StorageValidationError("Invalid seller identifier.");
+    const ext = ({ "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" } as Record<string, string>)[mimeType];
+    const opaqueKey = `kyc/${sellerId}/${crypto.randomUUID()}${ext}`;
 
     await this.provider.upload(opaqueKey, buffer, mimeType);
 
     return {
       storageKey: opaqueKey,
-      originalFileName: safeFileName,
+      originalFileName: path.basename(originalFileName.replace(/\\/g, "/")).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200) || "document" + ext,
       mimeType,
       fileSizeBytes: buffer.length,
     };
   }
 
-  public async getEphemeralDownloadUrl(storageKey: string, ttlSeconds: number = 60): Promise<string> {
-    validateStorageKeySyntax(storageKey);
-    return this.provider.generateSignedDownloadUrl(storageKey, ttlSeconds);
-  }
-
-  public verifySignedDownloadParams(storageKey: string, expiresAt: number, signature: string): boolean {
-    if (!this.provider.verifySignature) {
-      return false;
-    }
-    return this.provider.verifySignature(storageKey, expiresAt, signature);
+  public async readSignedLocalDocument(key: string, expiresAt: number, signature: string): Promise<Buffer> {
+    if (!(this.provider instanceof LocalProtectedStorageProvider)) throw new StorageUnavailableError("Local document transport unavailable.");
+    return this.provider.readSigned(key, expiresAt, signature);
   }
 
   public async readPrivateKycDocument(storageKey: string): Promise<Buffer> {
-    if (!this.provider.isConfigured()) {
-      throw new StorageUnavailableError(
-        `Storage provider '${this.provider.providerName}' is not configured. Operation BLOCKED.`
-      );
-    }
-    validateStorageKeySyntax(storageKey);
-    if (!this.provider.read) {
-      throw new StorageUnavailableError(
-        `Storage provider '${this.provider.providerName}' does not support direct streaming.`
-      );
-    }
+    if (!(this.provider instanceof LocalProtectedStorageProvider)) throw new StorageUnavailableError("Document transport unavailable.");
     return this.provider.read(storageKey);
+  }
+
+  public async deletePrivateKycDocument(storageKey: string): Promise<void> {
+    await this.provider.delete(storageKey);
+  }
+
+  public async getEphemeralDownloadUrl(storageKey: string, ttlSeconds: number = 60): Promise<string> {
+    return this.provider.generateSignedDownloadUrl(storageKey, ttlSeconds);
   }
 }

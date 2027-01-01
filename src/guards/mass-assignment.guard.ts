@@ -1,3 +1,4 @@
+import { validStoreHandle } from "../storefront/channels.js";
 import { z } from "zod";
 
 export class ValidationError extends Error {
@@ -29,13 +30,13 @@ const FORBIDDEN_PRIVILEGED_FIELDS = [
  */
 export const CustomerProfileUpdateSchema = z
   .object({
-    displayName: z.string().min(1).max(100).optional(),
-    phone: z.string().regex(/^\+?[1-9]\d{9,14}$/, "Invalid phone format").optional(),
+    displayName: z.string().trim().min(1).max(100).nullable().optional(),
+    phone: z.string().trim().regex(/^\+?[1-9]\d{9,14}$/, "Invalid phone format").nullable().optional(),
     preferences: z
       .object({
         receiveTransactionalSms: z.boolean().optional(),
         receiveEmailAlerts: z.boolean().optional(),
-      })
+      }).strict()
       .optional(),
   })
   .strict(); // Rejects any unlisted keys
@@ -46,6 +47,7 @@ export const CustomerProfileUpdateSchema = z
 export const SellerOnboardingSchema = z
   .object({
     storeName: z.string().min(2).max(100),
+    storeSlug: z.string().trim().toLowerCase().min(3).max(42).refine(validStoreHandle, "Invalid or reserved shop address").optional(),
     businessGstin: z.string().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, "Invalid GSTIN format").optional(),
     businessPan: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Invalid PAN format").optional(),
     registeredAddress: z.string().min(5).max(300),
