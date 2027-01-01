@@ -1,3 +1,4 @@
+import { shippingOffer } from "../storefront/shipping-offer.js";
 import { transitZones } from "../storefront/transit.js";
 import { chartInput } from "../storefront/size-chart.js";
 import { customerOrder } from "./customer-order.js";
@@ -582,6 +583,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const inquiryReview = z.discriminatedUnion("status",[
     z.strictObject({status:z.literal("PUBLISHED"), publicQuestion:publicText,answer:publicText}),
     z.strictObject({status:z.literal("DECLINED")}),
+    z.strictObject({status:z.literal("CLEAR_ERASURE")}),
     z.strictObject({status:z.literal("REVIEWING")}),
   ]);
   app.get("/api/v1/products/:slug/questions", async(req,res)=>{
@@ -612,6 +614,23 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     res.status(row?201:409).json({success:!!row});
   });
 
+  const deletionAllowed=process.env.IKIO_EMPTY_ACCOUNT_ERASURE==="enabled";
+  app.post("/api/v1/customer/inquiries/:id/erase",authenticate,authAttemptGuard("customer"),async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const input=z.strictObject({confirm:z.literal("DELETE"),password:z.string().min(1).max(72)
+      .refine(value=>Buffer.byteLength(value)<=72)}).safeParse(req.body);
+    if(!deletionAllowed||!input.success){res.status(400).json({success:false});return;}
+    const buyer=req.user!.userId,id=String(req.params.id);
+    const user=await repo.findUserById(buyer);
+    if(!user?.isActive||user.isMfaEnabled||!await PasswordService.verify(input.data.password,user.passwordHash)){
+      res.status(403).json({success:false});return;
+    }
+    const audit=AuditLogger.createSecurityEvent({actorId:null,actorRole:UserRole.CUSTOMER,
+      action:"EMPTY_ACCOUNT_ERASED",targetType:"BuyerInquiry",targetId:id,clientIp:req.ip,details:{}});
+    const ok=await repo.eraseEmptyAccount(buyer,id,user.passwordHash,audit);
+    res.status(ok?200:409).json({success:ok});
+  });
+
   app.post("/api/v1/customer/deletion-request", authenticate, async(req,res)=>{
     RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
     if(!z.strictObject({confirm:z.literal(true)}).safeParse(req.body).success){
@@ -628,7 +647,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if(!page.success){res.status(400).json({success:false});return;}
     const rows=await repo.inquiries.list({buyerId:req.user!.userId},page.data);
     res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
-      data:rows.slice(0,20).map(({id,title,message,status,answer})=>({id,title,message,status,answer:status==="PUBLISHED"?answer:null}))});
+      data:rows.slice(0,20).map(({id,title,message,status,answer,clearedAt})=>({id,title,message,status,...(deletionAllowed&&clearedAt&&status==="REVIEWING"?{canErase:true}:{}),answer:status==="PUBLISHED"?answer:null}))});
   });
 
   app.delete("/api/v1/customer/inquiries/:id", authenticate, async(req,res)=>{
@@ -643,8 +662,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if(!page.success){res.status(400).json({success:false});return;}
     const rows=await repo.inquiries.list({status:page.data.status},page.data.offset);
     res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
-      data:rows.slice(0,20).map(({id,title,message,status,productId,buyerId,publicQuestion,answer})=>
-        ({id,title,message,status,productId,publicQuestion,answer,...(!productId?{buyerId}:{})}))});
+      data:rows.slice(0,20).map(({id,title,message,status,productId,buyerId,publicQuestion,answer,clearedAt})=>
+        ({id,title,message,status,productId,publicQuestion,answer,...(!productId?{buyerId,...(deletionAllowed?{erasureCleared:!!clearedAt}:{})}:{})}))});
   });
 
   app.patch("/api/v1/admin/inquiries/:id", authenticate, async(req,res)=>{
@@ -652,7 +671,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     const input=inquiryReview.safeParse(req.body);
     if(!input.success){res.status(400).json({success:false});return;}
     const id=String(req.params.id);
-    const ok=await repo.inquiries.decide(id,req.user!.userId,input.data);
+    const ok=input.data.status==="CLEAR_ERASURE"?
+      deletionAllowed&&await repo.inquiries.clearForRemoval(id,req.user!.userId):
+      await repo.inquiries.decide(id,req.user!.userId,input.data);
     if(ok)await auditLogger.logSecurityEvent({actorId:req.user!.userId,actorRole:req.user!.role,
       targetType:"BuyerInquiry",targetId:id,action:"INQUIRY_REVIEWED",clientIp:req.ip,details:{status:input.data.status}});
     res.status(ok?200:409).json({success:ok});
@@ -737,7 +758,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // This offer is restricted to the isolated memory checkout. No production promotion is implied.
   const demoCoupon = allowSimulatedCheckout && repo instanceof FoundationRepository ? "IKIODEMO" : null;
-  const couponValid = (value:unknown) => value === undefined || (demoCoupon !== null && value === demoCoupon);
+  const activeOffer=shippingOffer();
+  const couponValid=(value:unknown,offer?:string)=>value===undefined||value===offer||!!demoCoupon&&value===demoCoupon;
 
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -748,13 +770,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      if(!couponValid(req.body.coupon)){
+      const offer=activeOffer();
+      if(!couponValid(req.body.coupon,offer)){
         res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
         return;
       }
-      const repriced = req.body.coupon && repo instanceof FoundationRepository ?
-        repo.demoQuote(parsed.data,scope?.id) : await repo.repriceCart(parsed.data, scope?.id);
-      res.status(200).json({ success: true, data: {...repriced,...(demoCoupon?{demoCoupon}:{})} });
+      const repriced=req.body.coupon ? await repo.repriceCart(parsed.data,scope?.id,true) : await repo.repriceCart(parsed.data,scope?.id);
+      res.status(200).json({ success: true, data: {...repriced,shippingOffer:offer,...(demoCoupon?{demoCoupon}:{})} });
     } catch (err) {
       next(err);
     }
@@ -1083,11 +1105,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      if(!couponValid(req.body.coupon)||(req.body.coupon && isPaytm)){
-        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
-        return;
-      }
-      const demoShippingCoupon=!!req.body.coupon;
+      const demoShippingCoupon=!!demoCoupon&&req.body.coupon===demoCoupon;
+      const offerCode=demoShippingCoupon?undefined:req.body.coupon;
       const key = req.get("Idempotency-Key");
       if (key !== undefined && (isPaytm || !z.string().uuid().safeParse(key).success)) {
         res.status(400).json({success:false,error:{message:"Use a UUID retry key for demo orders only."}});
@@ -1096,13 +1115,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const idempotencyKey = key ? "demo:" + key.toLowerCase() : undefined;
       const buyer = req.user!.userId;
       const previous = idempotencyKey && await repo.findOrderByIdempotencyKey?.(idempotencyKey, buyer);
+      if(!previous&&(!couponValid(req.body.coupon,activeOffer())||(demoShippingCoupon&&isPaytm))){
+        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
+        return;
+      }
       const order = previous || await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
         parsedItems.data,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey, demoShippingCoupon }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey, demoShippingCoupon, shippingOffer:offerCode }
       );
 
       if (idempotencyKey) {
@@ -1111,7 +1134,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           for (const line of items) totals.set(line.variantId,(totals.get(line.variantId) ?? 0)+line.quantity);
           return JSON.stringify([...totals].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
         };
-        if (!!order.demoShippingCoupon !== demoShippingCoupon || order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
+        if (order.shippingOffer!==offerCode || !!order.demoShippingCoupon !== demoShippingCoupon || order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
           || Object.entries(address.data).some(([k,v]) => order.shippingAddress[k as keyof typeof address.data] !== v)
           || lines(order.subOrders.flatMap(part => part.items)) !== lines(parsedItems.data)) {
           res.status(409).json({success:false,error:{message:"This checkout key was already used with different order details."}});
@@ -1241,7 +1264,35 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     const { status, offset } = filter.data;
     const rows = await repo.listOrderReturns({ status: status === "ALL" ? undefined : status }, offset);
-    res.json({ success: true, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+    res.json({ success: true, exchangeEnabled:manualExchanges||allowSimulatedCheckout, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+  });
+
+  const exchangeStep=z.discriminatedUnion("stage",[
+    z.strictObject({stage:z.literal("INSPECTED")}),
+    z.strictObject({stage:z.literal("FAILED"),response:z.string().trim().min(1).max(600)}),
+    z.strictObject({stage:z.literal("DISPATCHED"),sku:z.string().trim().min(1).max(120),
+      tracking:z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/)}),
+    z.strictObject({stage:z.literal("DELIVERED")}),
+  ]);
+  const manualExchanges=process.env.IKIO_MANUAL_EXCHANGES==="enabled";
+  app.patch("/api/v1/admin/returns/:id/exchange",authenticate,async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    if(!manualExchanges&&!allowSimulatedCheckout){
+      res.status(403).json({success:false,error:{message:"Manual exchanges are disabled."}});return;
+    }
+    const input=exchangeStep.safeParse(req.body);
+    if(!input.success){
+      res.status(400).json({success:false,error:{message:"Check the exchange details."}});return;
+    }
+    const id=String(req.params.id);
+    const audit=AuditLogger.createSecurityEvent({
+      actorId:req.user!.userId,actorRole:req.user!.role,action:"EXCHANGE_UPDATED",
+      targetType:"ReturnRequest",targetId:id,clientIp:req.ip,details:{stage:input.data.stage},
+    });
+    if(!await repo.advanceExchange(id,input.data,audit,!manualExchanges)){
+      res.status(409).json({success:false,error:{message:"Refresh the request. Check eligibility, matching price, SKU and stock."}});return;
+    }
+    res.json({success:true});
   });
 
   app.patch("/api/v1/admin/returns/:id", authenticate, async (req, res) => {

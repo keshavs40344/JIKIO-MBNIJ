@@ -938,6 +938,12 @@ async function loadInquiryQueue(offset=0){
         inquiryButton(card,'Publish edited Q&A',()=>decide({status:'PUBLISHED',publicQuestion:fields[0].value,answer:fields[1].value}));
       }else if(filter==='OPEN'){
         inquiryButton(card,'Mark under review',()=>decide({status:'REVIEWING'}));
+      }else if(filter==='REVIEWING'&&row.erasureCleared===false){
+        inquiryButton(card,'Allow buyer to confirm deletion',()=>{
+          if(confirm('Confirm review is complete? Only eligible accounts without orders can be deleted by the buyer.'))return decide({status:'CLEAR_ERASURE'});
+        });
+      }else if(filter==='REVIEWING'&&row.erasureCleared){
+        note.textContent+=' Awaiting buyer confirmation.';
       }else if(filter==='PUBLISHED'){
         const published=document.createElement('p');
         published.textContent=row.publicQuestion+' — '+row.answer;card.append(published);

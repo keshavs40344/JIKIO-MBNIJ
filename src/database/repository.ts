@@ -12,6 +12,7 @@ import {
   reviewPageSize, type PublishedReview, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
 import {
+  priorStage, type ExchangeStep,
   returnPageSize, type OrderReturn, type SellerOrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
   type ReturnSubmissionResult,
 } from "../types/order-return.js";
@@ -563,6 +564,23 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private readonly addressesByBuyer = new Map<string,OrderAddress>();
   private readonly productsByBuyer = new Map<string,string[]>();
   readonly sizeCharts = new SizeCharts();
+  async eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord){
+    const user=this.users.get(buyer);
+    if(!user?.isActive||user.role!==UserRole.CUSTOMER||user.isMfaEnabled||user.passwordHash!==passwordHash||
+      [...this.orders.values()].some(o=>o.customerId===buyer)||
+      [...this.productReviews.values()].some(r=>r.customerId===buyer)||
+      [...this.sellerProfiles.values()].some(s=>s.userId===buyer)||
+      [...this.staff.values()].some(s=>s.memberId===buyer)||
+      !this.inquiries.removeClearedBuyer(buyer,id))return false;
+    for(const [key,session] of this.sessions)if(session.userId===buyer)this.sessions.delete(key);
+    this.customerProfiles.delete(buyer);
+    this.addressesByBuyer.delete(buyer);
+    this.productsByBuyer.delete(buyer);
+    this.users.delete(buyer);
+    this.auditEvents.push({...audit});
+    return true;
+  }
+
   readonly inquiries = new BuyerInquiries();
   public async deliveryAddress(userId:string) {
     const address = this.addressesByBuyer.get(userId);
@@ -1260,7 +1278,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   }
 
   // ------------------- CART REPRICING ENGINE -------------------
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart> {
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string, waiveDelivery=false): Promise<RepricedCart> {
+    if(waiveDelivery)return this.deliveryQuote(rawItems,storefrontSellerId);
     return this.priceCart(rawItems, storefrontSellerId);
   }
 
@@ -1270,7 +1289,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       this.categories.get(product.categoryId)?.isActive !== false;
   }
 
-  demoQuote(rawItems:{variantId:string;quantity:number}[],storefrontSellerId?:string) {
+  private deliveryQuote(rawItems:{variantId:string;quantity:number}[],storefrontSellerId?:string) {
     const normal=this.priceCart(rawItems,storefrontSellerId);
     const discounted=this.priceCart(rawItems,storefrontSellerId,true);
     return {...discounted,shippingSaved:Math.round((normal.shippingFee-discounted.shippingFee)*100)/100};
@@ -1430,7 +1449,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const replay = replayKey && this.checkoutKeys.get(replayKey);
     if (replay) return replay;
     // Reprice against the inventory and approved catalogue.
-    const waived=options?.demoShippingCoupon===true && options.paymentMethod==="DEMO";
+    const waived=!!options?.shippingOffer || (options?.demoShippingCoupon===true && options.paymentMethod==="DEMO");
     const repriced = this.priceCart(rawItems, options?.storefrontSellerId,waived);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
@@ -1521,7 +1540,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
 
     const customerOrder: CustomerOrderRecord = {
-      ...(waived?{demoShippingCoupon:true}:{}),
+      ...(options?.shippingOffer?{shippingOffer:options.shippingOffer}:waived?{demoShippingCoupon:true}:{}),
       id: parentOrderId,
       storeSellerId: options?.storefrontSellerId ?? null,
       customerId,
@@ -1798,6 +1817,34 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
         reason: row.reason, isDemo: row.isDemo, createdAt: row.createdAt, updatedAt: row.updatedAt,
         items: row.items.map(({ productName, size, quantity }) => ({ productName, size, quantity })),
       }));
+  }
+
+  public async advanceExchange(id:string,step:ExchangeStep,audit:SecurityAuditEventRecord,demoOnly:boolean){
+    const row=this.orderReturns.get(id);
+    if(!row || row.reason!=="EXCHANGE" || row.status!=="APPROVED" ||
+       (row.exchangeStage??null)!==priorStage(step) || row.items.length!==1)return false;
+    const order=this.orders.get(row.orderId);
+    if(!order || order.customerId!==row.customerId || order.paymentStatus!=="PAID" ||
+      (demoOnly && this.orderPaymentMethods.get(row.orderId)!=="DEMO"))return false;
+    const line=row.items[0];
+    const part=order.subOrders.find(s=>s.subOrderNumber===row.subOrderNumber && s.sellerId===row.sellerId);
+    const item=part?.items.find(i=>i.id===line.orderItemId);
+    if(!item || part?.status!=="DELIVERED" || line.quantity<1 || line.quantity>item.quantity)return false;
+    if(step.stage==="DISPATCHED"){
+      const original=this.variants.get(item.variantId);
+      const product=original && this.products.get(original.productId);
+      if(!product || product.sellerId!==row.sellerId || !this.isProductPublished(product))return false;
+      const target=[...this.variants.values()].find(v=>v.productId===product.id && v.sku===step.sku);
+      if(!target || target.price!==item.unitPrice || target.availableStock<line.quantity)return false;
+      target.availableStock-=line.quantity;
+      row.replacementSku=step.sku;
+      row.exchangeTracking=step.tracking;
+    }
+    if(step.stage==="FAILED")row.response=step.response;
+    row.exchangeStage=step.stage;
+    row.updatedAt=new Date();
+    this.auditEvents.push({...audit});
+    return true;
   }
 
   public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {

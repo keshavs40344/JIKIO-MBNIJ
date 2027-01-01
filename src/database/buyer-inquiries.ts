@@ -21,7 +21,7 @@ export class BuyerInquiries {
       }
     }
     if([...this.rows.values()].some(row=>row.openKey===openKey)) return null;
-    const row = {...data,createdAt:new Date(),updatedAt:new Date(),publicQuestion:null,answer:null,reviewedBy:null};
+    const row = {...data,clearedAt:null,createdAt:new Date(),updatedAt:new Date(),publicQuestion:null,answer:null,reviewedBy:null};
     this.rows.set(row.id,row);
     return row;
   }
@@ -30,6 +30,23 @@ export class BuyerInquiries {
     if(this.client) return this.client().buyerInquiry.findMany({where,skip,take:21,orderBy:[{createdAt:"desc"},{id:"asc"}]});
     return [...this.rows.values()].filter(row=>Object.entries(where).every(([k,v])=>row[k as keyof Filter]===v))
       .sort((a,b)=>b.createdAt.getTime()-a.createdAt.getTime()||a.id.localeCompare(b.id)).slice(skip,skip+21);
+  }
+
+  async clearForRemoval(id:string,actor:string){
+    const data={clearedAt:new Date(),reviewedBy:actor};
+    if(this.client)return (await this.client().buyerInquiry.updateMany({
+      where:{id,status:"REVIEWING",productId:null,clearedAt:null},data})).count===1;
+    const row=this.rows.get(id);
+    if(!row||row.productId||row.status!=="REVIEWING"||row.clearedAt)return false;
+    Object.assign(row,data);
+    return true;
+  }
+
+  removeClearedBuyer(buyer:string,id:string){
+    const row=this.rows.get(id);
+    if(!row||row.buyerId!==buyer||row.productId||row.status!=="REVIEWING"||!row.clearedAt)return false;
+    for(const [key,item] of this.rows)if(item.buyerId===buyer)this.rows.delete(key);
+    return true;
   }
 
   async decide(id:string,actor:string,decision:Review|{status:"WITHDRAWN"}) {

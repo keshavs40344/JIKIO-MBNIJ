@@ -112,3 +112,47 @@ it("waives only simulated platform delivery and reconciles the order split on re
   await order("IKIODEMO").expect(200);
   await order().expect(409);
 });
+
+it("enforces the public delivery offer window and binds retries to the saved code",async()=>{
+  const {shippingOffer}=await import("../src/storefront/shipping-offer.js");
+  const from=Date.now()-60000,until=Date.now()+600000;
+  const config=JSON.stringify({code:"SHIPTEST",from:new Date(from).toISOString(),until:new Date(until).toISOString()});
+  const offer=shippingOffer(config);
+  expect(offer(from-1)).toBeUndefined();
+  expect(offer(from)).toBe("SHIPTEST");
+  expect(offer(until)).toBeUndefined();
+  vi.stubEnv("IKIO_PUBLIC_SHIPPING_OFFER_JSON",config);
+  const {api,a,repo}=await setup();
+  repo.updatePolicyConfig({freeShippingThreshold:50000,standardShippingFee:250});
+  const items=[{variantId:(await repo.findProductBySlug("katan-silk-handloom-sari"))!.variants[0].id,quantity:1}];
+  const price="/api/v1/cart/reprice";
+  const quote=(await api.post(price).send({items,coupon:"SHIPTEST"}).expect(200)).body.data;
+  expect(quote.shippingSaved).toBe(250);
+  const order=(coupon:string)=>api.post("/api/v1/checkout/create-order").set("Authorization",a)
+    .set("Idempotency-Key","a7fe0123-8e90-41eb-aefe-475ac1d20331")
+    .send({items,coupon,paymentMethod:"DEMO",shippingAddress:{recipientName:"Test Buyer",phone:"1111111111",
+      street:"Sample Road",postalCode:"110001",city:"Delhi",state:"Delhi",country:"India"}});
+  await order("FAKE").expect(400);
+  expect((await order("SHIPTEST").expect(201)).body.data).toMatchObject({shippingOffer:"SHIPTEST",totalAmount:quote.totalAmount});
+  await order("SHIPTEST").expect(200);
+  await order("IKIODEMO").expect(409);
+});
+
+it("requires owner clearance, buyer consent and a fresh password for empty account removal",async()=>{
+  vi.stubEnv("IKIO_EMPTY_ACCOUNT_ERASURE","enabled");
+  const {api,owner}=await setup();
+  const email="empty@example.test",password="Example!123456";
+  await api.post("/api/v1/auth/customer/register").send({email,password}).expect(201);
+  const auth="Bearer "+(await api.post("/api/v1/auth/customer/login").send({email,password}).expect(200)).body.data.accessToken;
+  await api.post("/api/v1/customer/deletion-request").set("Authorization",auth).send({confirm:true}).expect(201);
+  const id=(await api.get(mine).set("Authorization",auth)).body.data[0].id;
+  const approve=(status:string)=>api.patch(queue+"/"+id).set("Authorization",owner).send({status});
+  const erase=(value:string)=>api.post(mine+"/"+id+"/erase").set("Authorization",auth).send({confirm:"DELETE",password:value});
+  await approve("CLEAR_ERASURE").expect(409);
+  await approve("REVIEWING").expect(200);
+  await erase(password).expect(409);
+  await approve("CLEAR_ERASURE").expect(200);
+  await erase("incorrect").expect(403);
+  await erase(password).expect(200);
+  await api.get(mine).set("Authorization",auth).expect(401);
+});

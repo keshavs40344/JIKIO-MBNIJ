@@ -37,6 +37,7 @@ export interface MarketplacePolicyConfig {
 }
 
 export interface OrderCreationOptions {
+  shippingOffer?: string;
   demoShippingCoupon?: boolean;
   storefrontSellerId?: string;
   idempotencyKey?: string;
@@ -74,6 +75,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
   readonly sizeCharts: import("../storefront/size-chart.js").SizeCharts;
+  eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord):Promise<boolean>;
   readonly inquiries: import("./buyer-inquiries.js").BuyerInquiries;
   deliveryAddress(userId:string): Promise<OrderAddress | null>;
   saveDeliveryAddress(userId:string, address:OrderAddress | null): Promise<void>;
@@ -189,7 +191,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   updateProductActiveStatus(productId: string, isActive: boolean): Promise<void>;
 
   // Cart, Orders, Payments & Fulfilment
-  repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart>;
+  repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string, waiveDelivery?:boolean): Promise<RepricedCart>;
   createCustomerOrder(
     customerId: string,
     customerEmail: string,

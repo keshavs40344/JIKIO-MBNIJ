@@ -204,6 +204,33 @@ async function loadBuyerRequests(offset=0) {
       const line=document.createElement('p');
       line.textContent=[row.title,row.status,row.message,row.answer].filter(Boolean).join(' · ');
       box.append(line);
+      if(row.canErase){
+        const details=document.createElement('details'),title=document.createElement('summary');
+        title.textContent='Permanently delete this account';
+        const note=document.createElement('p'),field=document.createElement('input');
+        note.textContent='Deletes your profile, saved addresses, wishlist, questions and sessions. Accounts with orders or staff links require separate review. Security logs and browser data may remain.';
+        field.type='password';field.autocomplete='current-password';field.placeholder='Current password';
+        field.setAttribute('aria-label','Current password');
+        details.append(title,note,field);
+        box.append(details);
+        inquiryButton(details,'Delete permanently',async()=>{
+          if(!current()||!field.value||!confirm('Permanently delete your account? This cannot be undone.'))return;
+          const password=field.value;
+          field.value='';
+          try{
+            const response=await fetch('/api/v1/customer/inquiries/'+encodeURIComponent(row.id)+'/erase',{
+              method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+              body:JSON.stringify({password,confirm:'DELETE'})});
+            if(response.ok&&state.customerToken===token){
+              saveCustomerSession(null);
+              state.customerToken=null;
+              window.location.replace('/');
+              return;
+            }
+            if(current())line.textContent=response.status===409?'Account retained. Review your request and order history.':'Account retained. Check your password and eligibility.';
+          }catch{if(current())line.textContent='Deletion unconfirmed. Check your account before retrying.';}
+        });
+      }
       if(['OPEN','REVIEWING'].includes(row.status))inquiryButton(box,'Withdraw',async()=>{
         if(!current()||!confirm('Withdraw this request?'))return;
         try {

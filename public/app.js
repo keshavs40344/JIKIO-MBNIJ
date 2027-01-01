@@ -1462,6 +1462,30 @@ function photoFeatures(ctx){
   return features;
 }
 
+// Distance-weighted nearest neighbours over distinct, labelled catalogue covers.
+// Shared photos with contradictory labels cannot identify a category.
+function suggestPhotoCategory(matches){
+  const covers=new Map();
+  for(const {item,distance} of matches){
+    const {images,categoryId}=item.product;
+    const previous=covers.get(images[0]);
+    if(!previous)covers.set(images[0],{categoryId,distance});
+    else if(previous.categoryId!==categoryId)previous.categoryId=null;
+  }
+  const neighbours=[...covers.values()].sort((a,b)=>a.distance-b.distance).slice(0,5);
+  if(!neighbours[0]?.categoryId)return null;
+  const weights=new Map();
+  let total=0;
+  for(const {categoryId,distance} of neighbours){
+    const weight=1/(1+distance);
+    total+=weight;
+    if(categoryId)weights.set(categoryId,(weights.get(categoryId)||0)+weight);
+  }
+  const [id,score]=[...weights].sort((a,b)=>b[1]-a[1])[0];
+  if(score<=total*0.6 || (neighbours.length<3 && neighbours[0].distance>0))return null;
+  return state.categories.find(c=>c.id===id&&c.isActive!==false)||null;
+}
+
 async function findPhotoPieces(target,current,status,results){
   const groups=new Map();
   for(const item of state.products){
@@ -1499,6 +1523,8 @@ async function findPhotoPieces(target,current,status,results){
   if(!current())return;
   status.textContent=matches.length?'Closest cover photos by colour layout and texture. Backgrounds affect results.':'No comparable photos available. Try centre colour.';
   matches.sort((a,b)=>a.distance-b.distance||a.item.product.slug.localeCompare(b.item.product.slug));
+  const category=suggestPhotoCategory(matches);
+  if(category)status.textContent='Possible category: '+category.name+'. '+status.textContent;
   for(const {item} of matches.slice(0,6)){
     const link=document.createElement('a');
     link.href=scopedURL('/product/'+encodeURIComponent(item.product.slug));
@@ -2962,17 +2988,18 @@ async function renderCartPage() {
     return;
   }
 
-  if(offer&&repriceData.demoCoupon){
+  const offerCode=repriceData.shippingOffer||repriceData.demoCoupon;
+  if(offer&&offerCode){
     offer.hidden=false;
     const toggle=document.getElementById('toggle-demo-offer');
-    toggle.textContent=selectedCoupon?'Remove '+selectedCoupon:'Apply '+repriceData.demoCoupon;
+    toggle.textContent=selectedCoupon?'Remove '+selectedCoupon:'Apply '+offerCode;
     toggle.onclick=()=>{
-      selectedCoupon=selectedCoupon?undefined:repriceData.demoCoupon;
+      selectedCoupon=selectedCoupon?undefined:offerCode;
       renderCartPage();
     };
     document.getElementById('demo-offer-status').textContent=selectedCoupon?
-      'Demo platform delivery saving: '+formatPrice(repriceData.shippingSaved||0):
-      'Demo offer waives platform delivery fees only. Seller charges still apply.';
+      'Platform delivery saving: '+formatPrice(repriceData.shippingSaved||0):
+      'Offer waives platform delivery fees only. Seller charges still apply.';
   }
   // A hidden, delisted or unavailable item can remain in a previously saved bag.
   const checkout = document.querySelector('#view-cart a[href="/checkout"]');
@@ -3044,14 +3071,21 @@ async function repriceCartOnBackend() {
   if (state.cart.length === 0) return null;
   try {
     const scope = activeStore, snapshot = JSON.stringify(state.cart);
+    const quotedCode=selectedCoupon;
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items: state.cart, storefront: activeStore || undefined, coupon:selectedCoupon }),
     });
     const json = await res.json();
+    if(scope!==activeStore||quotedCode!==selectedCoupon||snapshot!==JSON.stringify(state.cart))return null;
+    if(res.status===400&&quotedCode){
+      selectedCoupon=undefined;
+      showToast('Offer unavailable. Review the updated total before checkout.');
+      return repriceCartOnBackend();
+    }
     if (json.success) {
-      if (scope === activeStore && snapshot === JSON.stringify(state.cart)) state.repricedCart = json.data;
+      state.repricedCart = json.data;
       return json.data;
     }
   } catch (err) {

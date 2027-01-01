@@ -34,7 +34,7 @@ Paytm has a simulation path. Razorpay and Cashfree identifiers alone do not esta
 
 ## Discovery follow-up
 
-Homepage price bands use the lowest in-stock variant and non-overlapping thresholds of ₹5,000, ₹15,000 and ₹30,000. Recent suggestions use the current tab’s viewed products, category, material and occasion. Photo search runs on the device. Centre colour compares the middle of a photo with available swatches. Whole photo ranks available products by colour and contrast across a 6 × 6 grid. It compares up to 60 distinct same-origin covers under /assets/ and /images/ from the current catalogue. Backgrounds and repeated covers can produce unrelated matches. It cannot identify a garment.
+Homepage price bands use the lowest in-stock variant and non-overlapping thresholds of ₹5,000, ₹15,000 and ₹30,000. Recent suggestions use the current tab’s viewed products, category, material and occasion. Photo search runs on the device. Centre colour compares the middle of a photo with available swatches. Whole photo ranks available products by colour and contrast across a 6 × 6 grid. It compares up to 60 distinct same-origin covers under /assets/ and /images/ from the current catalogue. Backgrounds and repeated covers can produce unrelated matches. A distance-weighted nearest-neighbour vote uses up to five distinct covers to suggest a category. Ambiguous leading covers suppress the suggestion. No general garment recognition accuracy has been established.
 
 ## Seller measurements and delivery windows
 
@@ -48,9 +48,9 @@ Apply the additive buyer inquiry migration before using these features on Postgr
 
 - Ask a question on a listed product. One question may be pending per customer and piece. The original message stays private. Under Admin → Reviews, edit a public question and answer before publishing. Declining a published answer removes it from the public list. Keep contact information out of public answers.
 - Configure approved product videos in IKIO_PRODUCT_VIDEOS_JSON as a JSON object mapping exact product slugs to 11-character YouTube IDs. No player loads until the shopper clicks. Missing configuration leaves video hidden.
-- Account → Questions and deletion requests supports submission and withdrawal. Owners can mark requests under review or decline. This workflow does not erase data or claim to resolve retention obligations.
+- Account → Questions and deletion requests supports submission and withdrawal. Owners can mark requests under review or decline. Review alone leaves the account intact. See the optional deletion workflow below.
 - Enable account wishlist sync on each signed-in page session. Each change saves one item. Account items refresh when the window regains focus or Wishlist opens. Reload ends sync. The existing manual backup replaces account items only after confirmation.
-- Select Exchange request on a returnable delivered item and describe the requested size or colour. Existing return quantity and ownership rules apply. Approval does not reserve or ship a replacement.
+- Select Exchange request on a returnable delivered item and describe the requested size or colour. Existing return quantity and ownership rules apply. After approval, inspection and dispatch are separate steps.
 
 ## Style journal and demo offer
 
@@ -58,6 +58,14 @@ The Express homepage assembles styling stories from available marketplace pieces
 
 In memory simulation, apply IKIODEMO in the bag to waive platform shipping. Seller-managed charges remain payable. Orders are repriced and split by seller. The offer ends when switching stores or reloading. Database-backed and real payment attempts cannot use it.
 
+## Optional operations on the Express application
+
+Apply migration `20270101000200_exchange` before starting the new database-backed build. For rollback, stop the new features and restore the preceding application while retaining the additive columns and their history. No deployment or hosted migration is part of this change.
+
+- **Delivery offer** — Set `IKIO_PUBLIC_SHIPPING_OFFER_JSON` only for an approved public campaign. A test example is `{"code":"SHIPTEST","from":"2027-01-01T00:00:00Z","until":"2027-01-05T00:00:00Z"}`. UTC start is inclusive and end exclusive. The offer covers platform delivery for every eligible cart during the window. No user limits or budget caps apply. The server rechecks new orders and persists the code. Seller delivery fees stay intact. Payment activation remains separate.
+- **Exchange** — For simulated orders, open Admin → Returns, approve an exchange, record inspection, then record confirmed dispatch using a same-product SKU at the original unit price and a tracking reference. Delivery confirmation closes the replacement. A failed inspection requires a reason. Dispatch deducts stock once. No automatic restocking, courier call, refund or ledger credit occurs. Outside simulation, manual processing requires explicit configuration of `IKIO_MANUAL_EXCHANGES=enabled`.
+- **Account removal** — Leave `IKIO_EMPTY_ACCOUNT_ERASURE` unset until retention rules are approved. With the value `enabled`, move a request to Under review, then separately allow confirmation. The signed-in buyer re-enters their password and confirms permanent removal. Accounts with orders, staff or seller links, MFA or protected history are excluded. For eligible accounts deletion removes the account and dependent sessions, profile, saved addresses, wishlist and inquiries. Security audit records, backups and device-local data have separate retention. Withdrawal or decline blocks confirmation.
+
 ## Open product acceptance
 
-Remaining work includes full merchandising and editorial coverage, garment recognition beyond visual similarity, seller entry of actual measurements and approved video assets, final account erasure and retention rules, production promotion rules, replacement fulfilment, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
+Remaining work includes full merchandising and editorial coverage, garment recognition beyond visual similarity, seller entry of actual measurements and approved video assets, final account erasure and retention rules, approval of the promotion and exchange policies, physical pickup and dispatch, integrated carrier estimates, live payments, COD, reconciliation and real refunds. No production approval or domain change is included.
