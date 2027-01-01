@@ -17,6 +17,7 @@ function writeList(key, value) {
 function switchStore(slug) {
   if (activeStore !== slug) {
     activeStore = slug;
+    selectedCoupon=undefined;
     state.cart = readList(shopCartKey());
     state.repricedCart = null;
     updateCartBadge();
@@ -176,12 +177,6 @@ function initHeaderScroll() {
   onScroll();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initApp);
-} else {
-  initApp();
-}
-
 // Setup Link Interceptor for SPA navigation
 function setupLinkInterceptor() {
   document.addEventListener('click', (e) => {
@@ -301,6 +296,10 @@ async function handleRoute(pathname, search) {
   const portal = getRoutePortal(pathname);
   const id = routeView(pathname, portal, matchShop);
   // Stop playback immediately, even while a lazy route is loading or denied.
+  document.getElementById('piece-video')?.replaceChildren();
+  document.getElementById('colour-results')?.replaceChildren();
+  const colourStatus=document.getElementById('colour-status');
+  if(colourStatus)colourStatus.textContent='';
   if (id !== 'view-home') {
     stopCampaignCarousel();
     stopEditorialVideo();
@@ -519,9 +518,21 @@ async function handleRoute(pathname, search) {
   // 9. Wishlist: /wishlist
   if (pathname === '/wishlist') {
     activateView('view-wishlist');
+    if(syncActive)await refreshSyncedWishlist();
+    if(epoch!==routeEpoch)return;
     document.title = 'Your Saved Wishlist — ICM Madhubani';
-    await loadAllProducts();
-    renderWishlistPage();
+    const status = document.getElementById('saved-status');
+    document.getElementById('wishlist-products-grid').replaceChildren();
+    document.getElementById('saved-report').replaceChildren();
+    document.getElementById('saved-filter').replaceChildren();
+    document.getElementById('saved-filter').disabled = true;
+    document.getElementById('wishlist-empty-state').style.display = 'none';
+    document.getElementById('wishlist-page-count').textContent = '—';
+    status.textContent = 'Loading saved pieces…';
+    const loaded = await loadAllProducts();
+    if (epoch !== routeEpoch) return;
+    status.textContent = loaded ? '' : 'Could not load saved pieces. Reload to retry.';
+    if (loaded) renderWishlistPage();
     return;
   }
 
@@ -604,7 +615,7 @@ function activateView(viewId) {
 // --------------------------------------------------------------------------
 // SESSION & AUTH SETUP
 // --------------------------------------------------------------------------
-const sellerPortalPages = new Set(['onboarding', 'verification', 'catalogue', 'inventory', 'orders', 'dispatch', 'settlements', 'login']);
+const sellerPortalPages = new Set(['onboarding', 'verification', 'catalogue', 'inventory', 'orders', 'dispatch', 'returns', 'settlements', 'login']);
 
 function getRoutePortal(pathname) {
   if (pathname === '/account' || pathname.startsWith('/account/')) return 'customer';
@@ -615,6 +626,9 @@ function getRoutePortal(pathname) {
 
 const customerSessionKey = 'icm_patron_token';
 function saveCustomerSession(token) {
+  syncEpoch++;
+  if(syncActive)syncMode(false);
+  pendingDemoOrder = undefined;
   try {
     if (token) sessionStorage.setItem(customerSessionKey, token);
     else sessionStorage.removeItem(customerSessionKey);
@@ -721,6 +735,7 @@ async function submitPortalSignIn(event) {
 async function signOutPortal(portal) {
   const token = state[`${portal}Token`];
   state[`${portal}Token`] = null;
+  if (portal === 'seller' && typeof resetSellerPageBuilder === 'function') resetSellerPageBuilder();
   if (portal === 'customer') {
     saveCustomerSession(null);
     state.customerEmail = '';
@@ -1309,6 +1324,238 @@ async function loadHomeHighlights() {
   }
 }
 
+function priceBand(price) {
+  if (!Number.isFinite(price)) return '';
+  if (price < 5000) return 'under_5000';
+  if (price < 15000) return '5000_15000';
+  if (price < 30000) return '15000_30000';
+  return 'above_30000';
+}
+
+function styleStories(rows) {
+  const available=rows.filter(row=>row.product.marketplaceListed!==false && Number.isFinite(listingPrice(row)));
+  const themes=[
+    ['cat_ethnic','cat_footwear','The drape and the shoe','Try the shoes before setting the hem. Keep the pleats just clear of the floor when you walk.'],
+    ['cat_women','cat_accessories','A lighter layer','Let a stole fall over one shoulder to keep the neckline visible. Pick up a small detail from the print in your accessories.'],
+    ['cat_wedding','cat_footwear','After the ceremony','Pair an occasion piece with flats for the evening. Check the length again if you change heel height.'],
+    ['cat_men','cat_accessories','A finishing touch','Keep the lines of a tailored jacket visible. Try a single accent at the collar or wrist.']
+  ];
+  return themes.flatMap(([a,b,title,copy])=>{
+    const lead=available.find(row=>row.product.categoryId===a);
+    const accent=available.find(row=>row.product.categoryId===b);
+    return lead&&accent?[{lead,accent,title,copy}]:[];
+  });
+}
+function renderStyleJournal(rows) {
+  const journal=document.getElementById('style-journal');
+  if(!journal)return;
+  const stories=activeStore?[]:styleStories(rows);
+  journal.hidden=!stories.length;
+  journal.replaceChildren();
+  if(!stories.length)return;
+  const article=document.createElement('article');
+  const nav=document.createElement('div');
+  nav.setAttribute('role','group');
+  nav.setAttribute('aria-label','Choose a styling story');
+  journal.append(nav,article);
+  function piece(row){
+    const anchor=document.createElement('a');
+    anchor.href='/product/'+encodeURIComponent(row.product.slug);
+    const picture=document.createElement('img');
+    picture.src=productImage(row.product.images?.[0]);
+    picture.alt='';picture.loading='lazy';picture.decoding='async';
+    const text=document.createElement('span');
+    text.textContent=row.product.title+' · From '+formatPrice(listingPrice(row));
+    anchor.append(picture,text);
+    return anchor;
+  }
+  function show(index){
+    const {lead,accent,title,copy}=stories[index];
+    [...nav.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+    const intro=document.createElement('div');
+    const eyebrow=document.createElement('small');
+    eyebrow.textContent='IKIO  /  STYLE JOURNAL     '+(index+1)+' OF '+stories.length;
+    const heading=document.createElement('h2');
+    heading.textContent=title;
+    const body=document.createElement('p');
+    body.textContent=copy;
+    const price=document.createElement('strong');
+    price.textContent='Two pieces from '+formatPrice(listingPrice(lead)+listingPrice(accent));
+    const note=document.createElement('p');
+    note.textContent='Sold separately. Select sizes and colours on each product page.';
+    intro.append(eyebrow,heading,body,price,note);
+    article.replaceChildren(intro,piece(lead),piece(accent));
+  }
+  stories.forEach((story,index)=>{
+    const button=document.createElement('button');
+    button.type='button';button.textContent=story.title;
+    button.onclick=()=>show(index);
+    nav.append(button);
+  });
+  article.setAttribute('aria-live','polite');
+  show(0);
+}
+
+function renderPriceEdits(rows) {
+  const nav = document.getElementById('price-edits');
+  if (!nav) return;
+  nav.replaceChildren();
+  const counts = new Map();
+  for (const row of rows) {
+    const band = priceBand(listingPrice(row));
+    counts.set(band,(counts.get(band)||0)+1);
+  }
+  for (const [key,label] of [['under_5000','Below ₹5,000'],['5000_15000','₹5,000 to under ₹15,000'],
+      ['15000_30000','₹15,000 to under ₹30,000'],['above_30000','₹30,000 and up']]) {
+    if (!counts.get(key)) continue;
+    const link = document.createElement('a');
+    link.href = scopedURL('/shop?price='+key);
+    link.textContent = label+' ('+counts.get(key)+')';
+    nav.append(link);
+  }
+  nav.hidden = !nav.childElementCount;
+}
+
+function suggestFromViews(rows, viewed) {
+  const seen = new Set(viewed.map(x=>x.product.id));
+  const affinity = p => viewed.slice(0,6).reduce((score,{product:q},index) => score +
+    (6-index) * (Number(p.categoryId===q.categoryId)*3 +
+    Number(!!p.fabricMaterial && p.fabricMaterial===q.fabricMaterial)*2 +
+    Number(!!p.occasion && p.occasion===q.occasion)),0);
+  return rows.filter(x => !seen.has(x.product.id) && Number.isFinite(listingPrice(x)))
+    .map(row=>({row,score:affinity(row.product)})).filter(x=>x.score>0)
+    .sort((a,b)=>b.score-a.score).slice(0,4).map(x=>x.row);
+}
+
+function colourMatches(rows, rgb) {
+  return rows.map(row=>{
+    let nearest;
+    for (const variant of row.variants) {
+      if (!(variant.availableStock>0) || !/^#[0-9a-f]{6}$/i.test(variant.colorHex)) continue;
+      const channels=variant.colorHex.slice(1).match(/../g).map(c=>parseInt(c,16));
+      const distance=channels.reduce((sum,n,i)=>sum+(rgb[i]-n)**2,0);
+      if (!nearest || distance<nearest.distance) nearest={row,variant,distance};
+    }
+    return nearest;
+  }).filter(Boolean).sort((a,b)=>a.distance-b.distance).slice(0,6);
+}
+
+let colourAttempt=0;
+// Compare the layout of colour and local contrast in 36 regions.
+function photoFeatures(ctx){
+  const data=ctx.getImageData(0,0,48,48).data;
+  const features=new Float32Array(36*4);
+  let visible=false;
+  for(let y=0;y<48;y++)for(let x=0;x<48;x++){
+    const i=4*(y*48+x), k=4*(6*Math.floor(y/8)+Math.floor(x/8));
+    const alpha=data[i+3]/255;
+    if(alpha>0.5)visible=true;
+    for(let c=0;c<3;c++){
+      const v=data[i+c];
+      features[k+c]+=(v*alpha+255*(1-alpha))/64;
+      const dx=x?Math.abs(v-data[i+c-4]):0;
+      const dy=y?Math.abs(v-data[i+c-192]):0;
+      features[k+3]+=(dx+dy)*alpha/192;
+    }
+  }
+  if(!visible)throw Error('Empty photo');
+  return features;
+}
+
+async function findPhotoPieces(target,current,status,results){
+  const groups=new Map();
+  for(const item of state.products){
+    if(!Number.isFinite(listingPrice(item)))continue;
+    const path=item.product.images?.[0];
+    if(!/^\/(assets|images)\/[a-z0-9_/-]+\.(jpg|jpeg|png|webp)$/i.test(path))continue;
+    if(!groups.has(path)&&groups.size>=60)continue;
+    if(!groups.has(path))groups.set(path,[]);
+    groups.get(path).push(item);
+  }
+  const queue=groups.entries(), matches=[];
+  const signal=AbortSignal.timeout(12000);
+  async function worker(){
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=48;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    for(const [path,items] of queue){
+      if(!current()||signal.aborted)return;
+      let bitmap;
+      try{
+        const res=await fetch(path,{signal,credentials:'omit',redirect:'error',mode:'same-origin'});
+        if(!res.ok)continue;
+        const blob=await res.blob();
+        if(blob.size>6000000)continue;
+        bitmap=await createImageBitmap(blob,{resizeWidth:48,resizeHeight:48});
+        ctx.clearRect(0,0,48,48);
+        ctx.drawImage(bitmap,0,0);
+        const distance=photoFeatures(ctx).reduce((sum,v,i)=>sum+(v-target[i])**2,0);
+        for(const item of items)matches.push({item,distance});
+      }catch{/* Skip an unreadable catalogue cover. */}
+      finally{bitmap?.close();}
+    }
+  }
+  await Promise.all([worker(),worker(),worker()]);
+  if(!current())return;
+  status.textContent=matches.length?'Closest cover photos by colour layout and texture. Backgrounds affect results.':'No comparable photos available. Try centre colour.';
+  matches.sort((a,b)=>a.distance-b.distance||a.item.product.slug.localeCompare(b.item.product.slug));
+  for(const {item} of matches.slice(0,6)){
+    const link=document.createElement('a');
+    link.href=scopedURL('/product/'+encodeURIComponent(item.product.slug));
+    link.textContent=item.product.title+' · from '+formatPrice(listingPrice(item));
+    results.append(link);
+  }
+}
+
+async function matchPhoto(input) {
+  const attempt=++colourAttempt, epoch=routeEpoch;
+  const file=input.files[0], status=document.getElementById('colour-status');
+  const results=document.getElementById('colour-results');
+  results.replaceChildren();
+  input.value='';
+  if (!file) {status.textContent='';return;}
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>6000000) {
+    status.textContent='Select a JPEG, PNG or WebP up to 6 MB.';return;
+  }
+  const whole=document.getElementById('photo-method').value==='whole';
+  status.textContent='Checking colours…';
+  let bitmap;
+  try {
+    bitmap=await createImageBitmap(file,{resizeWidth:48,resizeHeight:48});
+    if (attempt!==colourAttempt || epoch!==routeEpoch) return;
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=48;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(bitmap,0,0);
+    if(whole){
+      status.textContent='Comparing catalogue covers…';
+      await findPhotoPieces(photoFeatures(ctx),()=>attempt===colourAttempt&&epoch===routeEpoch,status,results);
+      return;
+    }
+    const pixels=ctx.getImageData(12,12,24,24).data;
+    const rgb=[0,0,0];
+    let samples=0;
+    for(let i=0;i<pixels.length;i+=4) {
+      if(pixels[i+3]<128)continue;
+      samples++;
+      for(let n=0;n<3;n++)rgb[n]+=pixels[i+n];
+    }
+    if(!samples)throw new Error();
+    const matches=colourMatches(state.products,rgb.map(n=>n/samples));
+    status.textContent=matches.length?'Closest available colours. Open a piece to choose the matching variant.':'No available colours in this catalogue.';
+    for(const {row,variant} of matches) {
+      const link=document.createElement('a');
+      link.href=scopedURL('/product/'+encodeURIComponent(row.product.slug));
+      const dot=document.createElement('span');
+      dot.style.backgroundColor=variant.colorHex;
+      link.append(dot,row.product.title+' · '+(variant.colorName||variant.colorHex)+' · '+formatPrice(variant.price));
+      results.append(link);
+    }
+  } catch {
+    if(attempt===colourAttempt && epoch===routeEpoch)status.textContent='Could not read this image. Try a different photo.';
+  } finally {bitmap?.close();}
+}
+
 function listingPrice(item) {
   return item.variants.reduce((lowest, v) =>
     v.availableStock > 0 && Number.isFinite(v.price) ? Math.min(lowest, v.price) : lowest, Infinity);
@@ -1406,6 +1653,8 @@ async function renderHomepageNewArrivals() {
   try {
     const arrivals = state.products || [];
     const totalCount = arrivals.length;
+    renderPriceEdits(arrivals);
+    renderStyleJournal(arrivals);
 
     // Update browse all catalog links dynamically
     const desktopLink = document.getElementById('browse-full-catalog-link');
@@ -1682,17 +1931,7 @@ async function renderCatalogPage() {
     let products = json.data;
 
     // Client-side Price Range Filter
-    if (state.activePrice) {
-      products = products.filter((item) => {
-        const vPrice = listingPrice(item);
-        if (!Number.isFinite(vPrice)) return false;
-        if (state.activePrice === 'under_5000') return vPrice < 5000;
-        if (state.activePrice === '5000_15000') return vPrice >= 5000 && vPrice <= 15000;
-        if (state.activePrice === '15000_30000') return vPrice >= 15000 && vPrice <= 30000;
-        if (state.activePrice === 'above_30000') return vPrice > 30000;
-        return true;
-      });
-    }
+    if (state.activePrice) products = products.filter(item => priceBand(listingPrice(item)) === state.activePrice);
 
     if (countBadge) countBadge.textContent = `Showing ${products.length} Creation${products.length === 1 ? '' : 's'}`;
 
@@ -1757,8 +1996,8 @@ function renderActiveFilterChips() {
     chips.push({ key: 'fabric', label: `Fabric: ${state.activeFabric}` });
   }
   if (state.activePrice) {
-    const priceLabels = { under_5000: 'Under ₹5,000', '5000_15000': '₹5,000–₹15,000', '15000_30000': '₹15,000–₹30,000', above_30000: 'Above ₹30,000' };
-    chips.push({ key: 'price', label: `Price: ${Object.hasOwn(priceLabels, state.activePrice) ? priceLabels[state.activePrice] : state.activePrice}` });
+    const option = document.getElementById('filter-price')?.selectedOptions[0];
+    chips.push({key:'price',label:'Price: '+(option?.textContent || 'Unknown')});
   }
   if (state.activeSort) {
     const sortSelect = document.getElementById('filter-sort');
@@ -1929,6 +2168,39 @@ function renderProductCardHtml(item, store = activeStore) {
 // --------------------------------------------------------------------------
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
+const sizeDimensions={chest:'Chest',waist:'Waist',hip:'Hip',length:'Length',width:'Width',foot:'Foot length'};
+function displaySizeChart(rows){
+  const panel=document.getElementById('pdp-fit-chart');
+  if(!panel)return;
+  panel.replaceChildren();panel.hidden=!rows?.length;
+  if(panel.hidden)return;
+  const tools=document.createElement('div'),unit=document.createElement('button');
+  const wrap=document.createElement('div');
+  wrap.className='fit-scroll';wrap.tabIndex=0;
+  tools.append('Seller measurements · ',unit);
+  unit.type='button';unit.className='btn btn-sm btn-outline-dark';
+  panel.append(tools,wrap);
+  const columns=Object.keys(sizeDimensions).filter(key=>rows.some(row=>row[key]!=null));
+  let inches=false;
+  function render(){
+    const table=document.createElement('table');
+    table.className='data-table';
+    const head=table.createTHead().insertRow();
+    unit.textContent=inches?'Show cm':'Show inches';
+    for(const label of ['Size',...columns.map(k=>sizeDimensions[k]+(inches?' (in)':' (cm)'))]){
+      const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);
+    }
+    const body=table.createTBody();
+    for(const row of rows){
+      const tr=body.insertRow(),th=document.createElement('th');
+      th.scope='row';th.textContent=row.size;tr.append(th);
+      for(const key of columns)tr.insertCell().textContent=row[key]==null?'—':inches?String(Math.round(row[key]/2.54*100)/100):String(row[key]);
+    }
+    wrap.replaceChildren(table);
+  }
+  unit.onclick=()=>{inches=!inches;render();};
+  render();
+}
 let pdpRequest;
 async function renderProductDetailPage(slug) {
   pdpRequest?.abort();
@@ -1937,6 +2209,8 @@ async function renderProductDetailPage(slug) {
   const current = () => !controller.signal.aborted && epoch === routeEpoch && store === activeStore;
   state.activePdpProduct = null; state.activePdpVariants = []; state.selectedVariant = null;
   resetProductReviews();
+  document.getElementById('piece-questions').hidden=true;
+  document.getElementById('piece-question').reset();
   const mainContent = document.getElementById('pdp-main-content');
   const notFoundState = document.getElementById('pdp-not-found');
   const relatedSection = document.getElementById('pdp-related-section');
@@ -2028,6 +2302,29 @@ async function renderProductDetailPage(slug) {
     // Accordions
     document.getElementById('pdp-spec-fabric').textContent = [prod.fabricMaterial && 'Material: '+prod.fabricMaterial,prod.brandClaim && 'Brand: '+prod.brandClaim].filter(Boolean).join(' · ') || 'Not specified';
     document.getElementById('pdp-spec-fit').textContent = [prod.fit && 'Fit: '+prod.fit,prod.occasion && 'Occasion: '+prod.occasion].filter(Boolean).join(' · ') || 'Not specified';
+    const transitForm=document.getElementById('pdp-transit');
+    const pin=transitForm.querySelector('input'),note=transitForm.querySelector('p');
+    pin.value=note.textContent='';
+    transitForm.hidden=!Object.keys(item.transit||{}).length||!variants.some(v=>v.availableStock>0);
+    pin.oninput=()=>{note.textContent='';};
+    transitForm.onsubmit=event=>{
+      event.preventDefault();
+      const range=item.transit?.[pin.value];
+      if(!range){note.textContent='No estimate available for this PIN code.';return;}
+      const lead=prod.dispatchLeadDays;
+      const includeLead=Number.isInteger(lead)&&lead>=0&&lead<=30;
+      const [min,max]=range.map(n=>n+(includeLead?lead:0));
+      note.textContent='Estimated '+(min===max?min:min+'–'+max)+' calendar days '+
+        (includeLead?'including dispatch.':'after dispatch.')+' Timing may vary.';
+    };
+    displaySizeChart(item.sizeChart);
+    const sizeList=document.getElementById('pdp-size-list');
+    sizeList.replaceChildren();
+    for (const v of variants) {
+      const li=document.createElement('li');
+      li.textContent=[v.sizeName,v.colorName,v.availableStock>0 ? formatPrice(v.price) : 'Sold out'].filter(Boolean).join(' · ');
+      sizeList.append(li);
+    }
     document.getElementById('pdp-spec-care').textContent = prod.careInstructions || 'Not specified';
     document.getElementById('pdp-shipping-info').textContent = Number.isFinite(prod.dispatchLeadDays) ? 'Seller-listed dispatch estimate: '+prod.dispatchLeadDays+' day(s). Delivery charges and availability depend on the order.' : 'Delivery charges and availability depend on the order.';
 
@@ -2040,6 +2337,7 @@ async function renderProductDetailPage(slug) {
     // Render Related Products
     renderPdpRelatedProducts(prod.categoryId, prod.id, prod.sellerId);
     loadProductReviews(slug);
+    loadPieceQuestions(slug);
   } catch (err) {
     if(!current())return;
     if (mainContent) mainContent.style.display = 'none';
@@ -2366,6 +2664,30 @@ async function renderSearchPage(query, offset = 0) {
   const count=document.getElementById('search-results-count');
   const message=document.getElementById('search-status');
   const pager=document.getElementById('search-pages');
+  const historyBox=document.getElementById('recent-searches');
+  if (historyBox) {
+    historyBox.replaceChildren();
+    const key = 'ikio_queries:' + store;
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(key) || '[]');
+      const past = Array.isArray(raw) ? raw.filter(q => typeof q === 'string' && q.length <= 200) : [];
+      if (recentHistoryEnabled()) {
+        const values = [...new Set([query.trim(),...past].filter(q => q && q.length <= 200))].slice(0,6);
+        sessionStorage.setItem(key, JSON.stringify(values));
+        for (const term of values) {
+          const link = document.createElement('a');
+          link.href = scopedURL('/search?'+new URLSearchParams({q:term}),store);
+          link.textContent = term; historyBox.append(link);
+        }
+        if (values.length) {
+          const clear = document.createElement('button');
+          clear.textContent = 'Clear searches';
+          clear.onclick = () => { sessionStorage.removeItem(key); historyBox.replaceChildren(); };
+          historyBox.append(clear);
+        }
+      }
+    } catch { /* Search remains available without session storage. */ }
+  }
   const searchInput=document.getElementById('search-page-input');
   const title=document.getElementById('search-title');
   offset=Number.isSafeInteger(offset)&&offset>=0&&offset<=100000?offset:0;
@@ -2414,33 +2736,154 @@ function handleHeaderSearch(e) {
 // --------------------------------------------------------------------------
 // PAGE 7: WISHLIST PAGE (/wishlist)
 // --------------------------------------------------------------------------
+let savedFilter = '';
+let savedScope;
+let comparison = new Set();
+const savedLabels = new Map(readList('icm_saved_labels').filter(row =>
+  Array.isArray(row) && typeof row[0] === 'string' && state.wishlist.includes(row[0]) &&
+  typeof row[1] === 'string' && row[1].trim() && row[1].length <= 40));
 function renderWishlistPage() {
-  const container = document.getElementById('wishlist-products-grid');
-  const emptyState = document.getElementById('wishlist-empty-state');
-  const countBadge = document.getElementById('wishlist-page-count');
-
-  const savedProducts = state.products.filter((p) => state.wishlist.includes(p.product.id) && (activeStore ? p.product.storeListed!==false : p.product.marketplaceListed!==false));
-
-  if (countBadge) {
-    countBadge.textContent = `${savedProducts.length} Saved Creation${savedProducts.length === 1 ? '' : 's'}`;
+  const grid = document.getElementById('wishlist-products-grid');
+  if (!grid) return;
+  if (savedScope !== activeStore) {
+    savedFilter = '';
+    savedScope = activeStore;
+    comparison.clear();
   }
-
-  if (savedProducts.length === 0) {
-    if (container) container.innerHTML = '';
-    if (emptyState) emptyState.style.display = 'block';
-  } else {
-    if (emptyState) emptyState.style.display = 'none';
-    if (container) {
-      container.innerHTML = savedProducts.map((item) => renderProductCardHtml(item)).join('');
-    }
+  const saved = state.products.filter(({product:p}) => state.wishlist.includes(p.id)
+    && (activeStore ? p.storeListed !== false : p.marketplaceListed !== false));
+  const labels = syncActive ? [] : [...new Set(saved.map(x => savedLabels.get(x.product.id)).filter(Boolean))].sort();
+  if (!labels.includes(savedFilter)) savedFilter = '';
+  const visible = saved.filter(x => !savedFilter || savedLabels.get(x.product.id) === savedFilter);
+  document.getElementById('wishlist-empty-state').style.display = saved.length ? 'none' : 'block';
+  document.getElementById('wishlist-page-count').textContent = visible.length + ' of ' + saved.length + ' saved';
+  const select = document.getElementById('saved-filter');
+  select.replaceChildren(new Option('All saved pieces',''), ...labels.map(label => new Option(label,label)));
+  select.value = savedFilter;
+  select.disabled = !labels.length;
+  select.onchange = () => { savedFilter = select.value; renderWishlistPage(); };
+  grid.innerHTML = visible.map(row => '<div class="saved-tile">' + renderProductCardHtml(row) +
+    '<div class="saved-tools"><label>Collection<input maxlength="40" placeholder="e.g. Wedding" value="' +
+    escapeHtml(savedLabels.get(row.product.id)) + '"></label><button type="button">Apply</button>' +
+    '<label><input type="checkbox"> Compare</label></div></div>').join('');
+  const controls = [...grid.querySelectorAll('.saved-tools')];
+  comparison = new Set([...comparison].filter(id => visible.some(x => x.product.id === id)));
+  const report = document.getElementById('saved-report');
+  function refresh() {
+    const rows = visible.filter(x => comparison.has(x.product.id));
+    controls.forEach((el,i) => {
+      const box = el.querySelector('[type=checkbox]');
+      box.checked = comparison.has(visible[i].product.id);
+      box.disabled = !box.checked && rows.length >= 3;
+    });
+    report.textContent = rows.length ? rows.length + ' of 3 selected. Choose two or three pieces to compare.' : '';
+    if (rows.length < 2) return;
+    const fields = [
+      ['Piece', x => x.product.title], ['Seller', x => x.sellerStoreName],
+      ['From', x => Number.isFinite(listingPrice(x)) ? formatPrice(listingPrice(x)) : 'Sold out'],
+      ['Fabric', x => x.product.fabricMaterial], ['Occasion', x => x.product.occasion],
+      ...[['Sizes','sizeName'],['Colours','colorName']].map(([label,key]) =>
+        [label,x => [...new Set(x.variants.filter(v => v.availableStock > 0).map(v => v[key]).filter(Boolean))].join(', ')])
+    ];
+    report.innerHTML = '<table><caption>Compare saved pieces</caption>' + fields.map(([label,get],i) =>
+      '<tr><th scope="row">'+label+'</th>'+rows.map(row => {
+        const value = escapeHtml(get(row) || '—');
+        return i ? '<td>'+value+'</td>' : '<th scope="col">'+value+'</th>';
+      }).join('')+'</tr>').join('')+'</table>';
   }
+  controls.forEach((el,i) => {
+    const id = visible[i].product.id;
+    const input = el.querySelector('input');
+    const apply = el.querySelector('button');
+    if(syncActive){input.closest('label').hidden=true;apply.hidden=true;}
+    apply.onclick = () => {
+      const name = input.value.trim().slice(0,40);
+      if (syncActive) return;
+      if (name) savedLabels.set(id,name); else savedLabels.delete(id);
+      writeList('icm_saved_labels',[...savedLabels]);
+      renderWishlistPage();
+      select.focus();
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') apply.click(); };
+    el.querySelector('[type=checkbox]').onchange = e => {
+      if (e.target.checked && comparison.size < 3) comparison.add(id); else comparison.delete(id);
+      refresh();
+    };
+  });
+  refresh();
 }
 
+let syncActive=false, syncEpoch=0, syncBusy=false;
+function syncMode(active) {
+  syncEpoch++;
+  syncActive=active;
+  const checkbox=document.getElementById('wishlist-sync');
+  if(checkbox)checkbox.checked=active;
+  for(const btn of document.querySelectorAll('[data-local-wishlist]'))btn.disabled=active;
+  if(!active) state.wishlist=readList('icm_wishlist');
+  comparison.clear();
+  updateWishlistBadge();
+}
+async function refreshSyncedWishlist(enable=false) {
+  if ((!enable&&!syncActive)||!state.customerToken||syncBusy)return;
+  const version=++syncEpoch,token=state.customerToken;
+  const current=()=>version===syncEpoch&&token===state.customerToken;
+  try{
+    const res=await fetch('/api/v1/customer/wishlist',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    const result=await res.json();
+    if(!current())return;
+    if(!res.ok||!Array.isArray(result.data))throw Error();
+    state.wishlist=result.data;
+    if(enable)syncMode(true);
+    updateWishlistBadge();
+    if(state.currentPath==='/wishlist')renderWishlistPage();
+    if(state.activePdpProduct)updatePdpWishlistState();
+    document.querySelectorAll('.product-card[data-product-id] .card-wishlist-btn').forEach(btn=>{
+      const active=state.wishlist.includes(btn.closest('[data-product-id]').dataset.productId);
+      btn.classList.toggle('active',active);
+      btn.setAttribute('aria-pressed',String(active));
+      btn.setAttribute('aria-label',active?'Remove from Wishlist':'Save to Wishlist');
+      btn.setAttribute('title',active?'Saved in Wishlist':'Add to Wishlist');
+      btn.querySelector('svg')?.setAttribute('fill',active?'currentColor':'none');
+    });
+  }catch{
+    if(!current())return;
+    if(enable)syncMode(false);
+    showToast('Could not refresh account wishlist. Please retry.');
+  }
+}
+async function setWishlistSync(enabled) {
+  if(!enabled){syncMode(false);return;}
+  if(syncBusy){syncMode(false);showToast("Wait for the previous save.");return;}
+  await refreshSyncedWishlist(true);
+}
+window.addEventListener?.('focus',()=>refreshSyncedWishlist());
+async function editAccountWishlist(productId) {
+  if(syncBusy||!state.customerToken)return;
+  const token=state.customerToken,version=++syncEpoch;
+  syncBusy=true;
+  const saved=!state.wishlist.includes(productId);
+  try{
+    const res=await fetch(scopedURL('/api/v1/customer/wishlist'),{method:'PATCH',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({productId,saved})});
+    if(!res.ok)throw Error();
+    if(syncActive&&token===state.customerToken&&version===syncEpoch){
+      if(!saved)comparison.delete(productId);
+      showToast(saved?'Saved to your account':'Removed from your account');
+    }
+  }catch{if(token===state.customerToken)showToast('Change failed. Check availability and the 200-piece limit.');}
+  finally{syncBusy=false;}
+  await refreshSyncedWishlist();
+}
 function toggleWishlistItem(productId) {
+  if(syncActive)return editAccountWishlist(productId);
   const idx = state.wishlist.indexOf(productId);
   let isAdded = false;
   if (idx > -1) {
     state.wishlist.splice(idx, 1);
+    savedLabels.delete(productId);
+    comparison.delete(productId);
+    writeList('icm_saved_labels',[...savedLabels]);
     showToast('Removed item from your wishlist');
   } else {
     state.wishlist.push(productId);
@@ -2486,7 +2929,13 @@ function updateWishlistBadge() {
 // --------------------------------------------------------------------------
 // PAGE 8: SHOPPING BAG / CART (/cart)
 // --------------------------------------------------------------------------
+let selectedCoupon;
+let cartDisplayVersion=0;
 async function renderCartPage() {
+  const version=++cartDisplayVersion;
+  const offer=document.getElementById('demo-offer');
+  if(offer)offer.hidden=true;
+  if(!state.cart.length)selectedCoupon=undefined;
   const container = document.getElementById('cart-items-container');
   const emptyState = document.getElementById('cart-empty-state');
   const contentGrid = document.getElementById('cart-content-grid');
@@ -2508,7 +2957,7 @@ async function renderCartPage() {
   // Request Authoritative Repricing from Backend
   const repriceData = await repriceCartOnBackend();
 
-  if (epoch !== routeEpoch || JSON.stringify(state.cart) !== snapshot) return;
+  if (version!==cartDisplayVersion || epoch !== routeEpoch || JSON.stringify(state.cart) !== snapshot) return;
   if (!repriceData || !repriceData.items) {
     if (shippingNoteEl) shippingNoteEl.textContent = 'Delivery charge unavailable.';
     if (container) container.innerHTML = '<p role="alert">Could not verify your bag total.</p><button type="button" class="btn btn-outline-dark" onclick="renderCartPage()">Try again</button>';
@@ -2519,6 +2968,18 @@ async function renderCartPage() {
     return;
   }
 
+  if(offer&&repriceData.demoCoupon){
+    offer.hidden=false;
+    const toggle=document.getElementById('toggle-demo-offer');
+    toggle.textContent=selectedCoupon?'Remove '+selectedCoupon:'Apply '+repriceData.demoCoupon;
+    toggle.onclick=()=>{
+      selectedCoupon=selectedCoupon?undefined:repriceData.demoCoupon;
+      renderCartPage();
+    };
+    document.getElementById('demo-offer-status').textContent=selectedCoupon?
+      'Demo platform delivery saving: '+formatPrice(repriceData.shippingSaved||0):
+      'Demo offer waives platform delivery fees only. Seller charges still apply.';
+  }
   // A hidden, delisted or unavailable item can remain in a previously saved bag.
   const checkout = document.querySelector('#view-cart a[href="/checkout"]');
   if (checkout) checkout.hidden = !repriceData.isValidForCheckout;
@@ -2592,7 +3053,7 @@ async function repriceCartOnBackend() {
     const res = await fetch('/api/v1/cart/reprice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: state.cart, storefront: activeStore || undefined }),
+      body: JSON.stringify({ items: state.cart, storefront: activeStore || undefined, coupon:selectedCoupon }),
     });
     const json = await res.json();
     if (json.success) {
@@ -2704,6 +3165,7 @@ async function renderCheckoutPage() {
   else if (!reprice?.isValidForCheckout) mode.textContent = 'Review your bag before placing an order.';
   else mode.textContent = 'Demo checkout. Use a sample delivery address.';
   if (!reprice) return;
+  if (selectedCoupon && simulation && reprice.isValidForCheckout) mode.textContent+=' '+selectedCoupon+' saved '+formatPrice(reprice.shippingSaved||0)+' on platform delivery.';
   button.disabled = !simulation || !reprice.isValidForCheckout;
 
   const itemsList = document.getElementById('checkout-items-list');
@@ -2733,6 +3195,68 @@ async function renderCheckoutPage() {
   document.getElementById('chk-total-val').textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
 }
 
+async function savedAccountAction(action) {
+  const token = state.customerToken, epoch = routeEpoch;
+  if(syncActive&&['restore','backup','erase'].includes(action))return;
+  const checkout = ['load','save'].includes(action);
+  const status = document.getElementById(checkout ? 'saved-checkout-status' : 'saved-account-status');
+  const prompts = {
+    save:'Replace the address saved to this account? Use sample details in demo mode.',
+    forget:'Delete the saved address? Existing orders are unchanged.',
+    backup:'Replace your account backup with this browser’s wishlist?',
+    erase:'Delete the wishlist backup from your account?',
+    restore:'Add the backup to this browser? Saved pieces remain visible after sign-out.',
+    export:'Download personal details including order addresses to this device?'
+  };
+  if (!token) { status.textContent = 'Sign in with a customer account first.'; return; }
+  if (prompts[action] && !confirm(prompts[action])) return;
+  const fields = {recipientName:'name',phone:'phone',street:'address',city:'city',state:'state',postalCode:'pincode'};
+  const current = () => epoch === routeEpoch && state.customerToken === token;
+  const request = async (path,body) => {
+    const res = await fetch('/api/v1/customer/'+path,{method:body?'PUT':'GET',cache:'no-store',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const result = await res.json();
+    if (!current() || !res.ok || !result.success) throw new Error(result.error?.message || 'Unable to access your account.');
+    return result;
+  };
+  status.textContent = 'Working…';
+  try {
+    if (action==='save' || action==='forget') {
+      const address = {country:'India'};
+      for (const [field,id] of Object.entries(fields)) if (action==='save') address[field]=document.getElementById('chk-'+id).value.trim();
+      await request('saved',{address:action==='save'?address:null});
+    } else if (action==='backup' || action==='erase') {
+      await request('saved',{products:action==='backup'?state.wishlist:[]});
+    } else {
+      const saved = (await request('saved')).data;
+      if (action==='load') {
+        if (!saved.address) { status.textContent='No saved address.';return; }
+        for (const [field,id] of Object.entries(fields)) document.getElementById('chk-'+id).value=saved.address[field];
+      } else if (action==='restore') {
+        state.wishlist=[...new Set([...state.wishlist,...saved.products])];
+        writeList('icm_wishlist',state.wishlist);
+        updateWishlistBadge();
+      } else if (action==='export') {
+        const profile = (await request('profile')).data, orders=[];
+        let page;
+        do {
+          page=await request('orders?limit=50&offset='+orders.length);
+          orders.push(...page.data);
+        } while (page.hasMore && page.data.length);
+        if (!current()) return;
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([JSON.stringify({profile,saved,orders},null,2)],{type:'application/json'}));
+        link.download='ikio-account.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      }
+    }
+    if(current())status.textContent='Done.';
+  } catch (error) {
+    if(current())status.textContent=error.message;
+  }
+}
+
+let pendingDemoOrder;
 async function submitPatronOrder(e) {
   e.preventDefault();
   if (!state.customerToken) {
@@ -2753,6 +3277,7 @@ async function submitPatronOrder(e) {
     items: state.cart,
     storefront: activeStore || undefined,
     paymentMethod: 'DEMO',
+    coupon:selectedCoupon,
     shippingAddress: {
       recipientName: name,
       street: address,
@@ -2765,18 +3290,33 @@ async function submitPatronOrder(e) {
   };
 
   try {
+    const body = JSON.stringify(payload);
+    const token = state.customerToken, epoch = routeEpoch;
+    if (pendingDemoOrder?.body !== body || pendingDemoOrder.token !== token) {
+      pendingDemoOrder = {body, token, key:crypto.randomUUID()};
+    }
+    const attempt = pendingDemoOrder;
     const res = await fetch('/api/v1/checkout/create-order', {
       method: 'POST',
       headers: {
+        'Idempotency-Key': attempt.key,
         'Content-Type': 'application/json',
         Authorization: `Bearer ${state.customerToken}`,
       },
-      body: JSON.stringify(payload),
+      body,
     });
 
     const json = await res.json();
+    if (epoch !== routeEpoch || token !== state.customerToken || attempt !== pendingDemoOrder) return;
     if (json.success && json.data) {
+      pendingDemoOrder = undefined;
+      if (JSON.stringify(payload.items) !== JSON.stringify(state.cart) || JSON.stringify(payload) !== body) {
+        showToast('Order placed. Your updated bag was kept. Check order history.');
+        button.disabled = false;
+        return;
+      }
       // Clear cart
+      selectedCoupon=undefined;
       state.cart = [];
       writeList(shopCartKey(), []);
       updateCartBadge();
@@ -2827,6 +3367,8 @@ async function renderAccountOverview() {
     form.elements.phone.value=profile.phone||'';
     form.hidden=false;status.textContent='';
   }catch(err){if(current())status.textContent='Unable to load your profile. Reload to retry.';}
+  const sync=document.getElementById('wishlist-sync');
+  if(sync)sync.checked=syncActive;
   const toggle=document.getElementById('account-history-enabled');
   if(toggle)toggle.checked=recentHistoryEnabled();
 }
@@ -2869,11 +3411,17 @@ function recentHistoryEnabled(){
 function setRecentHistoryEnabled(enabled){
   try{
     if(enabled)sessionStorage.removeItem('ikio_recent_history_disabled');
-    else {sessionStorage.setItem('ikio_recent_history_disabled','1');clearRecentlyViewed();}
+    else {
+      sessionStorage.setItem('ikio_recent_history_disabled','1');
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith('ikio_queries:')) sessionStorage.removeItem(key);
+      document.getElementById('recent-searches')?.replaceChildren();
+      clearRecentlyViewed();
+    }
   }catch{showToast('Browser storage unavailable.');}
 }
 function clearDeviceWishlist(){
   if(!confirm('Remove all items from the wishlist stored in this browser?'))return;
+  savedLabels.clear();comparison.clear();writeList('icm_saved_labels',[]);
   state.wishlist=[];writeList('icm_wishlist',[]);updateWishlistBadge();
   document.querySelectorAll('.card-wishlist-btn,.btn-wishlist-pdp').forEach(btn=>{btn.classList.remove('active');btn.querySelector('svg')?.setAttribute('fill','none');btn.setAttribute('aria-label','Save to Wishlist');});
   showToast('Browser wishlist cleared.');
@@ -3531,6 +4079,14 @@ async function renderRecentlyViewed() {
       return;
     }
 
+    const picks = document.getElementById('history-picks');
+    if (picks) {
+      const suggestions = suggestFromViews(state.products,matchedProducts);
+      picks.replaceChildren();
+      picks.hidden = !suggestions.length;
+      if (suggestions.length) picks.innerHTML = '<h3>Based on your recent views</h3><div class="product-cards-grid product-grid">'+
+        suggestions.map(row=>renderProductCardHtml(row)).join('')+'</div>';
+    }
     grid.innerHTML = matchedProducts.map((p) => renderProductCardHtml(p)).join('');
     section.style.display = 'block';
     initScrollReveals();
@@ -3706,41 +4262,60 @@ function mountWorklist(body, label, groups = {}, channels = {}) {
   if (!anchor) return;
   const id = body.id + '-filters';
   const previous = document.getElementById(id);
-  const bar = document.createElement('div');
-  bar.className = 'ik-worklist';
-  bar.id = id;
-  const search = document.createElement('input');
-  search.type = 'search';
-  search.autocomplete = 'off';
-  search.placeholder = label;
-  search.setAttribute('aria-label', label);
-  search.setAttribute('aria-controls', body.id);
-  search.value = previous?.querySelector('input')?.value || '';
-  const select = document.createElement('select');
-  select.setAttribute('aria-label', 'Filter ' + label.toLowerCase());
-  select.setAttribute('aria-controls', body.id);
   const rows = Array.from(body.rows).filter(row => row.cells.length > 1);
-  select.add(new Option('All (' + rows.length + ')', ''));
-  for (const [key, name] of Object.entries(groups)) {
-    const count = rows.filter(row => row.dataset.priority === key).length;
-    select.add(new Option(name + ' (' + count + ')', key));
+  if (!rows.length) {
+    previous?.remove();
+    return;
   }
-  select.value = previous?.querySelector('select')?.value || '';
-  const channel = document.createElement('select');
-  channel.name = 'sales-channel';
-  channel.setAttribute('aria-label', 'Sales channel');
-  channel.setAttribute('aria-controls', body.id);
-  channel.add(new Option('All channels (' + rows.length + ')', ''));
-  for (const [key, name] of Object.entries(channels)) {
-    const total = rows.filter(row => row.dataset.channel === key).length;
-    channel.add(new Option(name + ' (' + total + ')', key));
+  // Keep the actual controls mounted so refresh preserves focus, caret and composition.
+  const bar = previous || document.createElement('div');
+  const search = bar.querySelector('input') || document.createElement('input');
+  const select = bar.querySelector('[name="priority"]') || document.createElement('select');
+  const channel = bar.querySelector('[name="sales-channel"]') || document.createElement('select');
+  const count = bar.querySelector('output') || document.createElement('output');
+  const clear = bar.querySelector('button') || document.createElement('button');
+  const hasChannels = Object.keys(channels).length > 0;
+  const hint = bar.querySelector('.ik-worklist-hint') || document.createElement('p');
+  if (!previous) {
+    bar.className = hasChannels ? 'ik-worklist ik-channel-tools' : 'ik-worklist';
+    bar.id = id;
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', label);
+    search.type = 'search';
+    search.autocomplete = 'off';
+    search.placeholder = label;
+    search.setAttribute('aria-label', label);
+    select.name = 'priority';
+    select.setAttribute('aria-label', 'Filter ' + label.toLowerCase());
+    channel.name = 'sales-channel';
+    channel.setAttribute('aria-label', 'Sales channel');
+    for (const control of [search, select, channel]) control.setAttribute('aria-controls', body.id);
+    count.setAttribute('aria-live', 'polite');
+    clear.type = 'button';
+    clear.textContent = 'Reset';
+    bar.append(search);
+    if (Object.keys(groups).length) bar.append(select);
+    if (hasChannels) bar.append(channel);
+    bar.append(count, clear);
+    if (hasChannels) {
+      hint.className = 'ik-worklist-hint';
+      hint.textContent = 'No matches. Try another channel or reset the filters.';
+      hint.hidden = true;
+      bar.append(hint);
+    }
+    anchor.before(bar);
   }
-  channel.value = previous?.querySelector('[name="sales-channel"]')?.value || '';
-  const count = document.createElement('output');
-  count.setAttribute('aria-live','polite');
-  const clear = document.createElement('button');
-  clear.type = 'button';
-  clear.textContent = 'Reset';
+  function updateOptions(control, field, all, choices) {
+    const value = control.value;
+    control.replaceChildren(new Option(all + ' (' + rows.length + ')', ''));
+    for (const [key, name] of Object.entries(choices)) {
+      const total = rows.filter(row => row.dataset[field] === key).length;
+      control.add(new Option(name + ' (' + total + ')', key));
+    }
+    control.value = value;
+  }
+  updateOptions(select, 'priority', 'All', groups);
+  updateOptions(channel, 'channel', 'All channels', channels);
   const index = rows.map(row => [row, row.textContent.toLowerCase().replace(/\s+/g,' ')]);
   const refresh = () => {
     const term = search.value.trim().toLowerCase();
@@ -3751,16 +4326,11 @@ function mountWorklist(body, label, groups = {}, channels = {}) {
         (!!channel.value && row.dataset.channel !== channel.value) || !text.includes(term);
       if (!row.hidden) shown++;
     }
+    hint.hidden = shown !== 0;
     count.textContent = shown + ' of ' + rows.length + ' shown';
   };
   clear.onclick = () => { search.value = ''; select.value = ''; channel.value = ''; refresh(); search.focus(); };
   channel.onchange = select.onchange = search.oninput = refresh;
-  bar.append(search);
-  if (Object.keys(groups).length) bar.append(select);
-  if (Object.keys(channels).length) bar.append(channel);
-  bar.append(count, clear);
-  previous?.remove();
-  if (rows.length) anchor.before(bar);
   refresh();
 }
 
@@ -3818,4 +4388,11 @@ async function staffPanel(portal,method='GET',suffix='',memberId) {
   } catch {
     if(current()) node.textContent='Request unsuccessful. Check the member ID and refresh the list.';
   }
+}
+
+// Deferred scripts may already see interactive. Initialize after all session keys and state.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
 }

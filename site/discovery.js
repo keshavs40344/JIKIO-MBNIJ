@@ -9,6 +9,8 @@
     ['silks','silk'],['रेशम','silk'],['लाल','red'],['kidswear','kids'],
     ['earrings','jhumka'],['झुमका','jhumka'],['potlis','potli'],
     ['jewelry','jewellery'],['jewellry','jewellery'],['juttis','mojari'],['jutti','mojari'],
+    ['sareee','saree'],['sarey','saree'],['lehnga','lehenga'],['lehega','lehenga'],['banarsi','banarasi'],
+    ['बनारसी','banarasi'],['सिल्क','silk'],['दुपट्टा','dupatta'],['सूती','cotton'],['कढ़ाई','embroidery'],
     ['saadi','saree'],['sare','saree'],['साड़ियां','saree'],['लहंगे','lehenga'],
     ['कुर्ते','kurta'],['त्योहार','festive'],['शादियों','wedding'],['दुल्हन','bridal'],
     ['नीला','blue'],['सुनहरा','gold'],['चंदेरी','chanderi'],['मधुबनी','madhubani'],

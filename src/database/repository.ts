@@ -1,15 +1,18 @@
+import { SizeCharts } from "../storefront/size-chart.js";
+import { BuyerInquiries } from "./buyer-inquiries.js";
+import { copyStorefrontDraft, type StorefrontDraftConfig, type StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
 import { availableVariants, sortCatalogue } from "../storefront/catalogue-stock.js";
-import { buildDefaultCategoriesList } from "./marketplace-helpers.js";
+import { buildDefaultCategoriesList, validateVariantFinancialInputs, resolveVariantEditTargets, validateAvailableStock } from "./marketplace-helpers.js";
 import { listedForChannel, storeSlugFor } from "../storefront/channels.js";
 import type { OrderCreationOptions } from "./repository.interface.js";
 import {
   reviewPageSize, type PublishedReview, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
 import {
-  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  returnPageSize, type OrderReturn, type SellerOrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
   type ReturnSubmissionResult,
 } from "../types/order-return.js";
 import {
@@ -73,6 +76,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private customerProfiles = new Map<string, {displayName:string|null;preferences:CustomerProfileDetails["preferences"]}>();
   private sessions: Map<string, SessionRecord> = new Map();
   private sellerProfiles: Map<string, SellerProfileRecord> = new Map();
+  private storefrontDrafts = new Map<string, StorefrontDraftRecord>();
   private sellerDocuments: Map<string, SellerDocumentRecord> = new Map();
   private auditEvents: SecurityAuditEventRecord[] = [];
 
@@ -80,12 +84,19 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
   private categories: Map<string, CategoryRecord> = new Map();
   private products: Map<string, ProductRecord> = new Map();
   private variants: Map<string, ProductVariantRecord> = new Map();
+  private readonly checkoutKeys = new Map<string, CustomerOrderRecord>();
+
+  public async findOrderByIdempotencyKey(key: string, customerId?: string) {
+    return customerId ? this.checkoutKeys.get(JSON.stringify([customerId, key])) ?? null : null;
+  }
+
   private orders: Map<string, CustomerOrderRecord> = new Map();
+  private orderPaymentMethods = new Map<string, string>();
   private subOrders: Map<string, FulfilmentSubOrderRecord> = new Map();
   private productReviews = new Map<string, PublishedReview & {
     id: string; productId: string; customerId: string; status: ReviewStatus;
   }>();
-  private orderReturns = new Map<string, OrderReturn & { customerId: string }>();
+  private orderReturns = new Map<string, OrderReturn & { customerId: string; sellerId: string; subOrderNumber: string }>();
   private paymentTransactions: Map<string, PaymentTransactionRecord> = new Map();
   private settlementLedgers: Map<string, SettlementLedgerRecord[]> = new Map(); // sellerId -> entries
 
@@ -549,6 +560,32 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return null;
   }
 
+  private readonly addressesByBuyer = new Map<string,OrderAddress>();
+  private readonly productsByBuyer = new Map<string,string[]>();
+  readonly sizeCharts = new SizeCharts();
+  readonly inquiries = new BuyerInquiries();
+  public async deliveryAddress(userId:string) {
+    const address = this.addressesByBuyer.get(userId);
+    return address ? {...address} : null;
+  }
+  public async saveDeliveryAddress(userId:string, address:OrderAddress | null) {
+    if(address) this.addressesByBuyer.set(userId,{...address});
+    else this.addressesByBuyer.delete(userId);
+  }
+  public async savedProducts(userId:string) {
+    return [...(this.productsByBuyer.get(userId) ?? [])];
+  }
+  public async changeSavedProduct(userId:string,productId:string,saved:boolean) {
+    const ids=new Set(this.productsByBuyer.get(userId));
+    if(saved)ids.add(productId);else ids.delete(productId);
+    if(ids.size>200)return false;
+    this.productsByBuyer.set(userId,[...ids]);
+    return true;
+  }
+  public async replaceSavedProducts(userId:string, ids:string[]) {
+    this.productsByBuyer.set(userId,[...ids]);
+  }
+
   public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
     const user=this.users.get(userId);
     if(!user)throw new Error("User not found.");
@@ -608,6 +645,21 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
     this.sellerProfiles.set(profile.id, saved);
     return saved;
+  }
+
+  public async getSellerStorefrontDraft(sellerId: string): Promise<StorefrontDraftRecord | null> {
+    const record = this.storefrontDrafts.get(sellerId);
+    return record ? copyStorefrontDraft(record) : null;
+  }
+
+  public async saveSellerStorefrontDraft(sellerId: string, expectedRevision: number, config: StorefrontDraftConfig): Promise<StorefrontDraftRecord | null> {
+    if (!this.sellerProfiles.has(sellerId)) return null;
+    const existing = this.storefrontDrafts.get(sellerId);
+    if ((existing?.revision ?? 0) !== expectedRevision) return null;
+    // No await between compare and write: concurrent requests cannot both win.
+    const record = copyStorefrontDraft({ ...config, revision: expectedRevision + 1, updatedAt: new Date().toISOString() });
+    this.storefrontDrafts.set(sellerId, record);
+    return copyStorefrontDraft(record);
   }
 
   public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {
@@ -779,23 +831,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     product: ProductRecord,
     variants: Omit<ProductVariantRecord, "id" | "productId">[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
-    // Validate variants pricing, cost, stock, and SKU
+    for (const v of variants) validateVariantFinancialInputs(v);
+    resolveVariantEditTargets(variants.map(v => ({ sku: v.sku })), []);
     for (const v of variants) {
-      if (typeof v.price !== "number" || isNaN(v.price) || v.price <= 0) {
-        throw new Error(`Invalid price for SKU '${v.sku}': Selling price must be a positive number.`);
-      }
-      if (typeof v.mrp === "number" && v.mrp < v.price) {
-        throw new Error(`MRP constraint violation for SKU '${v.sku}': MRP (${v.mrp}) cannot be lower than selling price (${v.price}).`);
-      }
-      if (typeof v.costPrice === "number" && v.costPrice <= 0) {
-        throw new Error(`Invalid cost price for SKU '${v.sku}': Cost price must be a positive number.`);
-      }
-      if (typeof v.availableStock !== "number" || v.availableStock < 0) {
-        throw new Error(`Invalid stock quantity for SKU '${v.sku}': Available stock cannot be negative.`);
-      }
       for (const existing of this.variants.values()) {
         if (existing.sku.toLowerCase() === v.sku.toLowerCase()) {
-          throw new Error(`SKU constraint violation: SKU '${v.sku}' is already in use.`);
+          throw new Error("SKU constraint violation: SKU is already in use.");
         }
       }
     }
@@ -839,9 +880,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
     for (const v of variants) {
       const variantRecord: ProductVariantRecord = {
+        ...v,
         id: crypto.randomUUID(),
         productId: product.id,
-        ...v,
       };
       this.variants.set(variantRecord.id, variantRecord);
       createdVariants.push(variantRecord);
@@ -850,10 +891,21 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return { product, variants: createdVariants };
   }
 
+  public async updateProductChannels(
+    productId: string, sellerId: string, marketplaceListed: boolean, requestedStore?: boolean
+  ): Promise<{ marketplaceListed: boolean; storeListed: boolean } | null> {
+    const product = this.products.get(productId);
+    if (!product || product.sellerId !== sellerId) return null;
+    const storeListed = requestedStore ?? (product.storeListed !== false);
+    if (!marketplaceListed && !storeListed) return null;
+    this.products.set(productId, { ...product, marketplaceListed, storeListed, updatedAt: new Date() });
+    return { marketplaceListed, storeListed };
+  }
+
   public async updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,
-    variantsUpdates?: { id?: string; sku: string; price: number; mrp?: number; costPrice?: number | null; availableStock: number; colorName?: string; colorHex?: string; sizeName?: string }[]
+    variantsUpdates?: { id?: string; sku: string; price: number; mrp?: number; costPrice?: number | null; availableStock: number; expectedAvailableStock?: number; colorName?: string; colorHex?: string; sizeName?: string }[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
     const existing = this.products.get(productId);
     if (!existing) {
@@ -909,48 +961,33 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       materialTaxAttributesChanged = true;
     }
 
-    // Check variant updates for price changes or variant additions
+    // Validate the entire batch and resolve only variants owned by this product
+    // before changing any row. New variants get server-generated identities.
     if (Array.isArray(variantsUpdates)) {
-      for (const vUp of variantsUpdates) {
-        if (typeof vUp.price !== "number" || isNaN(vUp.price) || vUp.price <= 0) {
-          throw new Error(`Invalid price for SKU '${vUp.sku}': Selling price must be a positive number.`);
-        }
-        if (typeof vUp.mrp === "number" && vUp.mrp < vUp.price) {
-          throw new Error(`MRP constraint violation for SKU '${vUp.sku}': MRP (${vUp.mrp}) cannot be lower than selling price (${vUp.price}).`);
-        }
-        if (typeof vUp.costPrice === "number" && vUp.costPrice <= 0) {
-          throw new Error(`Invalid cost price for SKU '${vUp.sku}': Cost price must be a positive number.`);
-        }
-        if (typeof vUp.availableStock !== "number" || vUp.availableStock < 0) {
-          throw new Error(`Invalid stock quantity for SKU '${vUp.sku}': Available stock cannot be negative.`);
-        }
-
-        let existingVar = vUp.id ? this.variants.get(vUp.id) : null;
-        if (!existingVar) {
-          for (const ev of this.variants.values()) {
-            if (ev.productId === productId && ev.sku.toLowerCase() === vUp.sku.toLowerCase()) {
-              existingVar = ev;
-              break;
-            }
+      for (const v of variantsUpdates) validateVariantFinancialInputs(v);
+      const targets = resolveVariantEditTargets(variantsUpdates, this.findVariantsByProductId(productId));
+      const staged = variantsUpdates.map((v, index): ProductVariantRecord => {
+        const previous = targets[index];
+        if (previous) {
+          if (v.expectedAvailableStock !== undefined && previous.availableStock !== v.expectedAvailableStock) {
+            throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
           }
+          validateVariantFinancialInputs({ ...v, mrp: v.mrp ?? previous.mrp });
+          if (v.price !== previous.price) materialTaxAttributesChanged = true;
+          return { ...previous, price: v.price, mrp: v.mrp ?? previous.mrp,
+            costPrice: v.costPrice !== undefined ? v.costPrice : previous.costPrice,
+            availableStock: v.availableStock, colorName: v.colorName || previous.colorName,
+            colorHex: v.colorHex || previous.colorHex, sizeName: v.sizeName || previous.sizeName };
         }
-
-        if (!existingVar) {
-          // New variant added to existing product requires tax review
-          materialTaxAttributesChanged = true;
-        } else {
-          if (typeof vUp.price === "number" && vUp.price !== existingVar.price) {
-            materialTaxAttributesChanged = true;
-          }
-          existingVar.price = vUp.price;
-          if (vUp.mrp !== undefined) existingVar.mrp = vUp.mrp;
-          if (vUp.costPrice !== undefined) existingVar.costPrice = vUp.costPrice;
-          if (vUp.availableStock !== undefined) existingVar.availableStock = vUp.availableStock;
-          if (vUp.colorName) existingVar.colorName = vUp.colorName;
-          if (vUp.colorHex) existingVar.colorHex = vUp.colorHex;
-          if (vUp.sizeName) existingVar.sizeName = vUp.sizeName;
+        if ([...this.variants.values()].some(row => row.sku.toLowerCase() === v.sku.toLowerCase())) {
+          throw new Error("SKU constraint violation: SKU is already in use.");
         }
-      }
+        materialTaxAttributesChanged = true;
+        return { id: crypto.randomUUID(), productId, sku: v.sku, price: v.price, mrp: v.mrp ?? v.price,
+          costPrice: v.costPrice ?? null, availableStock: v.availableStock, reservedStock: 0,
+          colorName: v.colorName || "Classic", colorHex: v.colorHex || "#000000", sizeName: v.sizeName || "Free Size" };
+      });
+      for (const variant of staged) this.variants.set(variant.id, variant);
     }
 
     let newTaxStatus = existing.taxVerificationStatus;
@@ -1205,9 +1242,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     prod.updatedAt = new Date();
   }
 
-  public async updateVariantStock(variantId: string, availableStock: number): Promise<void> {
+  public async updateVariantStock(variantId: string, availableStock: number, expectedAvailableStock?: number): Promise<void> {
+    validateAvailableStock(availableStock);
     const v = this.variants.get(variantId);
     if (!v) throw new Error("Variant not found.");
+    if (expectedAvailableStock !== undefined && v.availableStock !== expectedAvailableStock) {
+      throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+    }
     v.availableStock = availableStock;
   }
 
@@ -1229,7 +1270,13 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       this.categories.get(product.categoryId)?.isActive !== false;
   }
 
-  private priceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): RepricedCart {
+  demoQuote(rawItems:{variantId:string;quantity:number}[],storefrontSellerId?:string) {
+    const normal=this.priceCart(rawItems,storefrontSellerId);
+    const discounted=this.priceCart(rawItems,storefrontSellerId,true);
+    return {...discounted,shippingSaved:Math.round((normal.shippingFee-discounted.shippingFee)*100)/100};
+  }
+
+  private priceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string, waivePlatform=false): RepricedCart {
     const repricedItems: RepricedCartItem[] = [];
     const validationErrors: string[] = [];
     let subtotal = 0;
@@ -1329,7 +1376,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       });
     }
 
-    const shippingFee = [...this.allocateShipping(repricedItems).values()]
+    const shippingFee = [...this.allocateShipping(repricedItems,waivePlatform).values()]
       .reduce((sum, fee) => sum + fee.managedPaise + fee.platformPaise, 0) / 100;
     const totalAmount = subtotal + totalTaxAmount + shippingFee;
 
@@ -1345,7 +1392,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     };
   }
 
-  private allocateShipping(items: RepricedCartItem[]) {
+  private allocateShipping(items: RepricedCartItem[],waivePlatform=false) {
     const fees = new Map<string, { managedPaise: number; platformPaise: number }>();
     const platformSellers = new Set<string>();
     let platformSubtotal = 0;
@@ -1359,7 +1406,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       }
       fees.set(item.sellerId, seller);
     }
-    if (platformSellers.size && platformSubtotal < this.policyConfig.freeShippingThreshold) {
+    if (!waivePlatform && platformSellers.size && platformSubtotal < this.policyConfig.freeShippingThreshold) {
       const platformPaise = Math.round(this.policyConfig.standardShippingFee * 100);
       const base = Math.floor(platformPaise / platformSellers.size);
       let remainder = platformPaise % platformSellers.size;
@@ -1379,8 +1426,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     initialPaymentStatus: OrderPaymentStatus = OrderPaymentStatus.PAID,
     options?: OrderCreationOptions
   ): Promise<CustomerOrderRecord> {
+    const replayKey = options?.idempotencyKey && JSON.stringify([customerId, options.idempotencyKey]);
+    const replay = replayKey && this.checkoutKeys.get(replayKey);
+    if (replay) return replay;
     // Reprice against the inventory and approved catalogue.
-    const repriced = this.priceCart(rawItems, options?.storefrontSellerId);
+    const waived=options?.demoShippingCoupon===true && options.paymentMethod==="DEMO";
+    const repriced = this.priceCart(rawItems, options?.storefrontSellerId,waived);
     if (!repriced.isValidForCheckout) {
       throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
     }
@@ -1396,7 +1447,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
       sellerGroups.set(item.sellerId, list);
     }
 
-    const shippingBySeller = this.allocateShipping(repriced.items);
+    const shippingBySeller = this.allocateShipping(repriced.items,waived);
     const subOrdersList: FulfilmentSubOrderRecord[] = [];
     const ledgerEntries: SettlementLedgerRecord[] = [];
     let subOrderIndex = 1;
@@ -1470,6 +1521,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
 
     const customerOrder: CustomerOrderRecord = {
+      ...(waived?{demoShippingCoupon:true}:{}),
       id: parentOrderId,
       storeSellerId: options?.storefrontSellerId ?? null,
       customerId,
@@ -1497,6 +1549,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     for (const subOrder of subOrdersList) this.subOrders.set(subOrder.id, subOrder);
     for (const entry of ledgerEntries) this.appendLedgerEntry(entry);
     this.orders.set(parentOrderId, customerOrder);
+    if (replayKey) this.checkoutKeys.set(replayKey, customerOrder);
+    this.orderPaymentMethods.set(parentOrderId, options?.paymentMethod || (initialPaymentStatus === OrderPaymentStatus.PENDING ? "PAYTM" : "DIRECT"));
     return customerOrder;
   }
 
@@ -1720,7 +1774,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     const id = crypto.randomUUID();
     const now = new Date();
     this.orderReturns.set(id, {
-      id, customerId, orderId, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
+      id, customerId, sellerId: subOrder.sellerId, subOrderNumber: subOrder.subOrderNumber, orderId, orderNumber: order.orderNumber, sellerStoreName: subOrder.sellerStoreName,
       status: "REQUESTED", isDemo: true, reason: input.reason, response: null, createdAt: now, updatedAt: now,
       items: [{ orderItemId: item.id, productName: item.productName, size: item.size, quantity: input.quantity, notes: input.notes || null }],
     });
@@ -1731,7 +1785,19 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return [...this.orderReturns.values()].reverse()
       .filter(request => "customerId" in filter ? request.customerId === filter.customerId : !filter.status || request.status === filter.status)
       .slice(offset, offset + returnPageSize + 1)
-      .map(({ customerId, ...request }) => request);
+      .map(({ customerId, sellerId, subOrderNumber, ...request }) => request);
+  }
+
+  public async listSellerOrderReturns(sellerId: string, status: SellerOrderReturn["status"] | undefined, offset: number): Promise<SellerOrderReturn[]> {
+    return [...this.orderReturns.values()]
+      .filter(row => row.sellerId === sellerId && (!status || row.status === status))
+      .sort((a,b) => b.createdAt.getTime()-a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .slice(offset, offset + returnPageSize + 1)
+      .map(row => ({
+        id: row.id, orderNumber: row.orderNumber, subOrderNumber: row.subOrderNumber, status: row.status,
+        reason: row.reason, isDemo: row.isDemo, createdAt: row.createdAt, updatedAt: row.updatedAt,
+        items: row.items.map(({ productName, size, quantity }) => ({ productName, size, quantity })),
+      }));
   }
 
   public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {
@@ -1769,12 +1835,12 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     return sub ? { ...sub } : null;
   }
 
-  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[]> {
-    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null })[] = [];
+  public async listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null; orderPaymentMethod?: string })[]> {
+    const list: (FulfilmentSubOrderRecord & { paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null; orderPaymentMethod?: string })[] = [];
     for (const sub of this.subOrders.values()) {
       if (sub.sellerId === sellerId) {
         const order = this.orders.get(sub.parentOrderId);
-        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber, storeSellerId: order?.storeSellerId ?? null });
+        list.push({ ...sub, paymentStatus: order?.paymentStatus, parentOrderNumber: order?.orderNumber, storeSellerId: order?.storeSellerId ?? null, orderPaymentMethod: this.orderPaymentMethods.get(sub.parentOrderId) });
       }
     }
     return list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -1806,7 +1872,8 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   public async cancelSubOrder(
     subOrderId: string,
-    reason: string
+    reason: string,
+    demoOnly = false
   ): Promise<FulfilmentSubOrderRecord> {
     const sub = this.subOrders.get(subOrderId);
     if (!sub) throw new Error("Sub-order not found.");
@@ -1815,6 +1882,9 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
     }
     if (this.orders.get(sub.parentOrderId)?.paymentStatus !== OrderPaymentStatus.PAID) {
       throw new OrderStateError("Only paid orders can use seller cancellation.");
+    }
+    if (demoOnly && this.orderPaymentMethods.get(sub.parentOrderId) !== "DEMO") {
+      throw new OrderStateError("Only explicit DEMO payments can be cancelled by sellers. Contact the owner for payment reconciliation.");
     }
 
     sub.status = FulfilmentStatus.CANCELLED;

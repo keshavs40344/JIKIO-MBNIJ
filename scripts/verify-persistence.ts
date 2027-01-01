@@ -85,7 +85,26 @@ try {
     shippingAddress: { recipientName: "Sample buyer", street: "Sample street", city: "Delhi",
       state: "Delhi", postalCode: "110001", country: "India", phone: "1111111111" },
   };
+  const buyerSavedPath = "/api/v1/customer/saved";
+  await api.put(buyerSavedPath).set("Authorization",customer).send({address:checkout.shippingAddress}).expect(200);
+  await api.put(buyerSavedPath).set("Authorization",customer).send({products:[listing.id]}).expect(200);
   const storeSellerId = profile.body.data.id as string;
+  const draftPath = "/api/v1/seller/storefront/draft";
+  const draftConfig = { headline: "Private draft " + id, intro: "Synthetic builder fixture", theme: "wine", featuredSlug: listing.slug };
+  const draftGet = () => api.get(draftPath).set("Authorization", seller).expect(200);
+  const draftPut = (expectedRevision: number, headline: string) => api.put(draftPath).set("Authorization", seller)
+    .send({ expectedRevision, config: { ...draftConfig, headline } });
+  assert.equal((await draftGet()).body.data, null);
+  const draftCreates = await Promise.all([draftPut(0, draftConfig.headline), draftPut(0, draftConfig.headline)]);
+  assert.deepEqual(draftCreates.map(result => result.status).sort(), [200, 409]);
+  const draftUpdates = await Promise.all([draftPut(1, "Private candidate A " + id), draftPut(1, "Private candidate B " + id)]);
+  assert.deepEqual(draftUpdates.map(result => result.status).sort(), [200, 409]);
+  const persistedDraft = draftUpdates.find(result => result.status === 200)!.body.data;
+  assert.equal(persistedDraft.revision, 2);
+  assert.deepEqual((await draftGet()).body.data, persistedDraft);
+  await api.get(draftPath).set("Authorization", customer).expect(403);
+  const draftPublic = await api.get("/api/v1/sellers/" + storeSellerId).expect(200);
+  assert.ok(!JSON.stringify(draftPublic.body).includes(persistedDraft.headline));
   const setVisibility = (visibility: string) =>
     api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", seller).send({ marketplaceListed: visibility !== "STORE", storeListed: visibility !== "MARKETPLACE" });
   const productPath = `/api/v1/products/${listing.slug}`;
@@ -97,10 +116,29 @@ try {
     .send({ visibility: "STORE" }).expect(403);
   await api.patch(`/api/v1/seller/products/${listing.id}/channel`).set("Authorization", seller)
     .send({ marketplaceListed: false, storeListed: false }).expect(400);
+  const wishlist="/api/v1/customer/wishlist";
+  const wish=(saved:boolean)=>api.patch(wishlist).set("Authorization",customer).send({productId:listing.id,saved});
+  await wish(false).expect(200);
+  await wish(true).expect(200);
+  await wish(true).expect(200);
+  const sizePath="/api/v1/seller/products/"+listing.id+"/size-chart";
+  const sizeRows=[{size:variant.sizeName,length:550,width:110}];
+  const saveChart=()=>api.put(sizePath).set("Authorization",seller).send({revision:0,rows:sizeRows});
+  assert.deepEqual((await Promise.all([saveChart(),saveChart()])).map(r=>r.status).sort(),[200,409]);
+  await api.get(sizePath).set("Authorization",customer).expect(403);
+  const qPath=productPath+"/questions";
+  const ask=()=>api.post(qPath).set("Authorization",customer).send({message:"Private sample size question"});
+  assert.deepEqual((await Promise.all([ask(),ask()])).map(r=>r.status).sort(),[201,409]);
+  const question=(await api.get("/api/v1/customer/inquiries").set("Authorization",customer).expect(200)).body.data[0];
+  await api.patch("/api/v1/admin/inquiries/"+question.id).set("Authorization",admin)
+    .send({status:"PUBLISHED",publicQuestion:"Is sizing listed?",answer:"See the size and colour guide."}).expect(200);
   await setVisibility("STORE").expect(200);
   const marketplace = await api.get(`/api/v1/products?q=${encodeURIComponent(listing.title)}`).expect(200);
   assert.equal(marketplace.body.count, 0);
   await api.get(productPath).expect(404);
+  await wish(true).expect(404);
+  await api.get(qPath).expect(404);
+  await api.get(qPath+"?store="+storeSellerId).expect(200);
   await api.get(productPath + "/reviews").expect(404);
   await api.get(productPath + "?store=other_seller").expect(404);
   await api.get(productPath + "?store=" + storeSellerId).expect(200);
@@ -148,9 +186,20 @@ try {
   await repo.disconnect();
   ({ repo, api } = connect());
   await repo.initialize();
+  assert.deepEqual((await draftGet()).body.data, persistedDraft);
+  await draftPut(1, "Stale draft after reconnect").expect(409);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
   await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);
+  const reloadedChart=await api.get(sizePath).set("Authorization",seller).expect(200);
+  assert.deepEqual(reloadedChart.body.data.rows,sizeRows);
+  await api.put(sizePath).set("Authorization",seller).send({revision:1,rows:[]}).expect(200);
+  const replies=await api.get(qPath).expect(200);
+  assert.deepEqual(replies.body.data,[{question:"Is sizing listed?",answer:"See the size and colour guide."}]);
+  const buyerSaved = await api.get(buyerSavedPath).set("Authorization",customer).expect(200);
+  assert.deepEqual(buyerSaved.body.data,{address:checkout.shippingAddress,products:[listing.id]});
+  await api.put(buyerSavedPath).set("Authorization",customer).send({address:null}).expect(200);
+  await api.put(buyerSavedPath).set("Authorization",customer).send({products:[]}).expect(200);
   const restoredProfile=await api.get("/api/v1/customer/profile").set("Authorization", customer).expect(200);
   assert.equal(restoredProfile.body.data.displayName,"Sample Buyer");
   assert.equal(restoredProfile.body.data.phone,"+919876543210");
@@ -197,6 +246,17 @@ try {
   assert.deepEqual(returnResults.map(result => result.status).sort(), [201, 409]);
   const customerReturns = "/api/v1/customer/returns";
   const ownerReturns = "/api/v1/admin/returns";
+  const sellerReturns = "/api/v1/seller/returns";
+  const secondSellerToken = await login("second-seller");
+  const sellerReturnList = () => api.get(sellerReturns).set("Authorization",seller).expect(200);
+  const ownReturn = await sellerReturnList();
+  assert.equal(ownReturn.body.data.length,1);
+  assert.equal(ownReturn.body.data[0].subOrderNumber,part.subOrderNumber);
+  assert.ok(!JSON.stringify(ownReturn.body).includes(returnInput.notes));
+  assert.ok(!("orderItemId" in ownReturn.body.data[0].items[0]));
+  assert.deepEqual((await api.get(sellerReturns).set("Authorization",secondSellerToken).expect(200)).body.data,[]);
+  await api.get(sellerReturns).set("Authorization",customer).expect(403);
+  await api.get(sellerReturns).set("Authorization",seller).query({sellerId:secondId}).expect(400);
   await api.get(ownerReturns).set("Authorization", seller).expect(403);
   const otherReturns = await api.get(customerReturns).set("Authorization", otherCustomer).expect(200);
   assert.deepEqual(otherReturns.body.data, []);
@@ -230,6 +290,8 @@ try {
   const removed = await api.get(reviewsPath).expect(200);
   assert.equal(removed.body.data.reviews.length, 0);
 
+  const persistedSellerReturn = await sellerReturnList();
+  assert.deepEqual(persistedSellerReturn.body.data,ownReturn.body.data);
   const pendingReturns = await api.get(ownerReturns).set("Authorization", admin).expect(200);
   const [originalReturn] = pendingReturns.body.data;
   assert.equal(pendingReturns.body.data.length, 1);
@@ -243,6 +305,10 @@ try {
   await api.patch(decisionPath).set("Authorization", admin)
     .send({ decision: "REJECTED", response: "Please confirm the affected quantity." }).expect(200);
   await api.patch(decisionPath).set("Authorization", admin).send({ decision: "APPROVED" }).expect(409);
+  const sellerRejected = await api.get(sellerReturns).set("Authorization",seller).query({status:"REJECTED"}).expect(200);
+  assert.equal(sellerRejected.body.data.length,1);
+  assert.ok(!JSON.stringify(sellerRejected.body).includes("Please confirm the affected quantity."));
+  assert.deepEqual((await api.get(sellerReturns).set("Authorization",seller).query({status:"REQUESTED"}).expect(200)).body.data,[]);
 
   const submitSingleUnit = () => api.post(returnPath).set("Authorization", customer).send({ ...returnInput, quantity: 1 });
   await submitSingleUnit().expect(201);
@@ -305,6 +371,44 @@ try {
   const peer = connect().repo;
   try {
     await peer.initialize();
+
+    // Two independent repositories must preserve the final active channel.
+    // The workflow's existing localhost-only fixture guard applies here.
+    const bothChannels = { marketplaceListed: true, storeListed: true };
+    const marketChannel = { marketplaceListed: true, storeListed: false };
+    const shopChannel = { marketplaceListed: false, storeListed: true };
+    const channelFlags = () => peer.prisma.product.findUniqueOrThrow({
+      where: { id: listing.id },
+      select: { marketplaceListed: true, storeListed: true },
+    });
+
+    // Force the stale-read ordering: the peer observed a shop-enabled listing
+    // before another client removed that channel.
+    assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, true), bothChannels);
+    assert.deepEqual(await channelFlags(), bothChannels);
+    assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, false), marketChannel);
+    assert.equal(await peer.updateProductChannels(listing.id, storeSellerId, false), null);
+    assert.deepEqual(await channelFlags(), marketChannel);
+    assert.deepEqual(await peer.updateProductChannels(listing.id, storeSellerId, true), marketChannel);
+    assert.equal(await peer.updateProductChannels(listing.id, secondId, true, true), null);
+    assert.deepEqual(await channelFlags(), marketChannel);
+
+    // Exercise concurrent writes from both connections. Either ordering is
+    // valid, but disabling the last active channel is never valid.
+    for (let round = 0; round < 3; round++) {
+      assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, true), bothChannels);
+      const [explicit, legacy] = await Promise.all([
+        repo.updateProductChannels(listing.id, storeSellerId, true, false),
+        peer.updateProductChannels(listing.id, storeSellerId, false),
+      ]);
+      assert.deepEqual(explicit, marketChannel);
+      if (legacy !== null) assert.deepEqual(legacy, shopChannel);
+      assert.deepEqual(await channelFlags(), marketChannel);
+    }
+    assert.deepEqual(await repo.updateProductChannels(listing.id, storeSellerId, true, true), bothChannels);
+    assert.deepEqual(await channelFlags(), bothChannels);
+    console.log("Two-client PostgreSQL channel edits preserved seller ownership and the final active channel.");
+
     const buyers = await Promise.all(ordersForTrending.map(async (_, index) => {
       const buyer = await repo.findUserByEmail(`trend-${index}-${id}@example.test`);
       assert.ok(buyer);
@@ -355,6 +459,85 @@ try {
   } finally {
     await peer.disconnect();
   }
+  // Deliberately inconsistent FKs are possible in imported data; the seller projection
+  // must derive the order from the owned suborder, and never leak unrelated items.
+  const unrelated = await repo.findCustomerOrderById(ordersForTrending[0]);
+  assert.ok(unrelated && unrelated.id !== order.id);
+  const inconsistent = await repo.prisma.returnRequest.create({data:{
+    customerId:unrelated.customerId,orderId:unrelated.id,subOrderId:part.id,reason:"OTHER",
+    items:{create:{orderItemId:unrelated.subOrders[0].items[0].id,quantity:1,conditionNotes:"Do not expose"}},
+  }});
+  const guarded = (await sellerReturnList()).body.data.find((entry:{id:string})=>entry.id===inconsistent.id);
+  assert.ok(guarded);
+  assert.equal(guarded.orderNumber,order.orderNumber);
+  assert.deepEqual(guarded.items,[]);
+  assert.ok(!JSON.stringify(guarded).includes(unrelated.orderNumber));
+  // Cancellation is an explicit DEMO-only mutation, tested with local PostgreSQL.
+  const stockForCancellation=async()=>await repo.prisma.inventory.findUniqueOrThrow({where:{variantId:variant.id}});
+  const beforeCancelStock=(await stockForCancellation()).availableStock;
+  assert.equal(beforeCancelStock,1);
+  const cancellable=(await api.post("/api/v1/checkout/create-order").set("Authorization",customer)
+    .send({...checkout,items:[{variantId:variant.id,quantity:1}]}).expect(201)).body.data;
+  const ordersForCancellation=async()=> (await api.get("/api/v1/seller/orders").set("Authorization",seller).expect(200)).body.data;
+  const cancelRow=(await ordersForCancellation()).find((entry:{parentOrderId:string})=>entry.parentOrderId===cancellable.id);
+  assert.equal(cancelRow.cancellationAllowed,true);
+  assert.equal(cancelRow.orderPaymentMethod,undefined);
+  const cancelUrl="/api/v1/seller/sub-orders/"+cancelRow.id+"/cancel";
+  const sendCancel=(auth:string,body:unknown)=>api.post(cancelUrl).set("Authorization",auth).send(body as object);
+  await sendCancel(secondSellerToken,{reason:"Order correction"}).expect(404);
+  await sendCancel(seller,{reason:{invalid:true}}).expect(400);
+  const cancellations=await Promise.all([sendCancel(seller,{reason:"Order correction"}),sendCancel(seller,{reason:"Order correction"})]);
+  assert.deepEqual(cancellations.map(result=>result.status).sort(),[200,409]);
+  assert.equal((await stockForCancellation()).availableStock,beforeCancelStock);
+  assert.equal((await repo.listSellerLedger(profile.body.data.id)).filter(entry=>entry.subOrderId===cancelRow.id&&entry.entryType==="RETURN_DEBIT").length,1);
+  assert.equal((await ordersForCancellation()).find((entry:{id:string})=>entry.id===cancelRow.id).cancellationAllowed,false);
+  const imported=await repo.createCustomerOrder(orderAfterReturn!.customerId, orderAfterReturn!.customerEmail, [{variantId:variant.id,quantity:1}], checkout.shippingAddress, OrderPaymentStatus.PAID,{paymentMethod:"CARD"});
+  const importedPart=imported.subOrders[0];
+  assert.equal((await ordersForCancellation()).find((entry:{id:string})=>entry.id===importedPart.id).cancellationAllowed,false);
+  const snapshot=await stockForCancellation();
+  await api.post("/api/v1/seller/sub-orders/"+importedPart.id+"/cancel").set("Authorization",seller).send({reason:"Order correction"}).expect(409);
+  assert.equal((await stockForCancellation()).availableStock,snapshot.availableStock);
+  console.log("Explicit DEMO cancellation, wrong seller, malformed input, concurrent one-time reversal, and non-DEMO rejection passed.");
+  // Variant ownership and batch atomicity: separate approved seller fixture.
+  const foreignListing=(await api.post("/api/v1/seller/products").set("Authorization",secondSellerToken).send({
+    title:"Foreign variant fixture "+id,categoryId:"cat_ethnic",
+    variants:[{sku:"FOREIGN-"+id,price:100,mrp:120,availableStock:2}]
+  }).expect(201)).body.data;
+  const foreignVariant=foreignListing.variants[0];
+  const primaryBefore=await repo.findVariantById(variant.id);
+  const foreignBefore=await repo.findVariantById(foreignVariant.id);
+  assert.ok(primaryBefore && foreignBefore);
+  const updateListing=(variants:unknown[])=>api.put("/api/v1/seller/products/"+listing.id).set("Authorization",seller).send({variants});
+  const ownEdit={id:variant.id,sku:variant.sku,price:variant.price,mrp:variant.mrp,availableStock:primaryBefore.availableStock+1};
+  const foreignEdit={id:foreignVariant.id,sku:foreignVariant.sku,price:foreignVariant.price,mrp:foreignVariant.mrp,availableStock:3};
+  await updateListing([ownEdit,foreignEdit]).expect(400);
+  await updateListing([ownEdit,{...ownEdit,id:"missing-id"}]).expect(400);
+  await updateListing([{...ownEdit,availableStock:1000001}]).expect(400);
+  for (const price of [0.001,1.234]) await updateListing([{...ownEdit,price}]).expect(400);
+  await updateListing([{...ownEdit,reservedStock:2}]).expect(400);
+  assert.deepEqual(await repo.findVariantById(variant.id),primaryBefore);
+  assert.deepEqual(await repo.findVariantById(foreignVariant.id),foreignBefore);
+  const extraSku="EXTRA-"+id;
+  const newVariantResult=(await updateListing([{sku:extraSku,price:100,mrp:120,availableStock:3}]).expect(200)).body.data;
+  const extraVariant=newVariantResult.variants.find((entry:{sku:string})=>entry.sku===extraSku);
+  assert.ok(extraVariant && extraVariant.productId===listing.id);
+  assert.equal((await repo.findVariantById(extraVariant.id))?.reservedStock,0);
+  console.log("Product variant tenant identity, atomic batch rejection and variant creation parity passed.");
+  const adjustmentUrl="/api/v1/seller/variants/"+extraVariant.id+"/stock";
+  const adjust=(quantity:number,expected:number)=>api.patch(adjustmentUrl).set("Authorization",seller)
+    .send({availableStock:quantity,expectedAvailableStock:expected});
+  const adjustmentResults=await Promise.all([adjust(4,3),adjust(5,3)]);
+  assert.deepEqual(adjustmentResults.map(r=>r.status).sort(),[200,409]);
+  const adjusted=await repo.findVariantById(extraVariant.id);
+  assert.ok(adjusted && [4,5].includes(adjusted.availableStock));
+  const movements=await repo.prisma.inventoryMovement.findMany({where:{variantId:extraVariant.id,referenceType:"ManualStockUpdate"}});
+  assert.equal(movements.length,1);
+  assert.equal(movements[0].quantityDelta,adjusted.availableStock-3);
+  assert.equal(movements[0].reservedAfter,adjusted.reservedStock);
+  await adjust(adjusted.availableStock,adjusted.availableStock).expect(200);
+  assert.equal(await repo.prisma.inventoryMovement.count({where:{variantId:extraVariant.id,referenceType:"ManualStockUpdate"}}),1);
+  await updateListing([{id:extraVariant.id,sku:extraSku,price:100,mrp:120,availableStock:3}]).expect(409);
+  console.log("Concurrent seller stock compare-and-set, one movement and stale listing rejection passed.");
   await api.post(`/api/v1/admin/sellers/${profile.body.data.id}/decision`).set("Authorization", admin)
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);

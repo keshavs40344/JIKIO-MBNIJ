@@ -1,5 +1,5 @@
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
-import { resolveDatabaseUrl, isPlaceholderDatabaseUrl } from "../config/security-config.js";
+import { resolveDatabaseUrl, isPlaceholderDatabaseUrl, validateRuntimeSecurityConfig } from "../config/security-config.js";
 import { FoundationRepository } from "./repository.js";
 import { PrismaMarketplaceRepository } from "./prisma-repository.js";
 
@@ -27,6 +27,8 @@ export function createMarketplaceRepository(env = process.env) {
   const runtime = resolveMarketplaceMode(env);
   const demo = runtime.mode === "demo";
   const url = marketplaceDatabaseUrl(env);
+  // Apply the hosted preflight to direct server startup too, before creating a client.
+  if (runtime.mode === "live") validateRuntimeSecurityConfig(env);
   if (!url) {
     const repo = new FoundationRepository(undefined, { seedDemoCatalog: demo });
     if (demo) repo.seedDemoUsers();
