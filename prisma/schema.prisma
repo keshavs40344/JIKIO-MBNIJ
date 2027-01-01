@@ -1045,26 +1045,6 @@ model SellerStaff {
   @@index([memberId])
 }
 
-model BuyerInquiry {
-  buyer User @relation(fields:[buyerId],references:[id],onDelete:Cascade)
-  product Product? @relation(fields:[productId],references:[id],onDelete:Cascade)
-  id String @id
-  buyerId String
-  productId String?
-  title String
-  message String
-  status String
-  openKey String? @unique
-  publicQuestion String?
-  answer String?
-  reviewedBy String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  @@index([productId,status,createdAt])
-  @@index([status,createdAt])
-  @@index([buyerId,createdAt])
-}
-
 // ==============================================================================
 // V2 DURABLE CONTRACTS: IDEMPOTENCY, SUPPORT CASES & PAISE JOURNAL
 // ==============================================================================
@@ -1138,4 +1118,24 @@ model FinanceJournalEntry {
 
   @@index([sellerId, occurredAt])
   @@index([orderId])
+}
+
+model BuyerInquiry {
+  buyer User @relation(fields:[buyerId],references:[id],onDelete:Cascade)
+  product Product? @relation(fields:[productId],references:[id],onDelete:Cascade)
+  id String @id
+  buyerId String
+  productId String?
+  title String
+  message String
+  status String
+  openKey String? @unique
+  publicQuestion String?
+  answer String?
+  reviewedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([productId,status,createdAt])
+  @@index([status,createdAt])
+  @@index([buyerId,createdAt])
 }
