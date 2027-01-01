@@ -1086,6 +1086,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   });
 
   app.post("/api/v1/checkout/create-order", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    let releaseCheckout: (() => void) | undefined;
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
       const { items, shippingAddress, paymentMethod } = req.body ?? {};
@@ -1130,11 +1131,16 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
       const idempotencyKey = key ? "demo:" + key.toLowerCase() : undefined;
       const buyer = req.user!.userId;
+      if (req.body.coupon !== undefined && typeof req.body.coupon !== "string") {
+        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
+        return;
+      }
       const idemKey = idempotencyKey;
       if (idemKey) res.set("Cache-Control","private, no-store");
       const reqFingerprint = idemKey
         ? canonicalRequestFingerprint({
             items: parsedItems.data, demoShippingCoupon,
+            ...(req.body.coupon !== undefined && !demoShippingCoupon ? { shippingOffer: req.body.coupon } : {}),
             shippingAddress: address.data,
             paymentMethod: isPaytm ? "PAYTM" : "DEMO",
             storefrontSellerId: scope?.id ?? null,
@@ -1192,74 +1198,66 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           fingerprint: reqFingerprint,
           promise: new Promise((resFn, rejFn) => { resolveInFlight = resFn; rejectInFlight = rejFn; }),
         });
-      }
-
-      if (inFlightKey) checkoutInFlight.get(inFlightKey)?.promise.catch(() => {});
-      let order: Awaited<ReturnType<typeof repo.createCustomerOrder>>;
-      let paymentDetails: any = null;
-      try {
-        const previous = idemKey && await repo.findOrderByIdempotencyKey?.(idemKey, buyer);
-        order = previous || await repo.createCustomerOrder(
-          req.user!.userId,
-          req.user!.email,
-          parsedItems.data,
-          address.data,
-          initialStatus,
-          { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey: idemKey, demoShippingCoupon }
-        );
-
-        if (idemKey) {
-          const lines = (items: {variantId:string;quantity:number}[]) => {
-            const totals = new Map<string,number>();
-            for (const line of items) totals.set(line.variantId,(totals.get(line.variantId) ?? 0)+line.quantity);
-            return JSON.stringify([...totals].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
-          };
-          if (!!order.demoShippingCoupon !== demoShippingCoupon || order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
-            || Object.entries(address.data).some(([k,v]) => order.shippingAddress[k as keyof typeof address.data] !== v)
-            || lines(order.subOrders.flatMap(part => part.items)) !== lines(parsedItems.data)) {
-            res.status(409).json({success:false,error:{code:"IDEMPOTENCY_CONFLICT",message:"This checkout key was already used with different order details."}});
-            rejectInFlight?.(new Error("Checkout conflict"));
-            if (inFlightKey) checkoutInFlight.delete(inFlightKey);
-            return;
-          }
-        }
-        if (previous && inFlightKey) {
-          const data = customerOrder(order);
-          resolveInFlight?.({order:data,payment:null});
+        // Only the request that registered the promise may release it.
+        checkoutInFlight.get(inFlightKey)?.promise.catch(() => {});
+        releaseCheckout = () => {
           checkoutInFlight.delete(inFlightKey);
-          res.status(200).json({success:true,data,payment:null,idempotentReplay:true});
+          if (!res.headersSent || res.statusCode >= 400) rejectInFlight?.(new Error("Checkout ended without an order"));
+        };
+      }
+      let paymentDetails: any = null;
+      const previous = idempotencyKey && await repo.findOrderByIdempotencyKey?.(idempotencyKey, buyer);
+      const order = previous || await repo.createCustomerOrder(
+        req.user!.userId,
+        req.user!.email,
+        parsedItems.data,
+        address.data,
+        initialStatus,
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey, demoShippingCoupon }
+      );
+
+      if (idempotencyKey) {
+        const lines = (items: {variantId:string;quantity:number}[]) => {
+          const totals = new Map<string,number>();
+          for (const line of items) totals.set(line.variantId,(totals.get(line.variantId) ?? 0)+line.quantity);
+          return JSON.stringify([...totals].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+        };
+        if (!!order.demoShippingCoupon !== demoShippingCoupon || order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
+          || Object.entries(address.data).some(([k,v]) => order.shippingAddress[k as keyof typeof address.data] !== v)
+          || lines(order.subOrders.flatMap(part => part.items)) !== lines(parsedItems.data)) {
+          res.status(409).json({success:false,error:{code:"IDEMPOTENCY_CONFLICT",message:"This checkout key was already used with different order details."}});
+          rejectInFlight?.(new Error("Checkout conflict"));
           return;
         }
-        if (isPaytm) {
-          try {
-            paymentDetails = await paytmProvider.initiatePayment(order);
-          } catch (error) {
-            await repo.failOrderPayment(order.id, "Payment initiation failed");
-            throw error;
-          }
-        }
-        await auditLogger.logSecurityEvent({
-          actorId: req.user!.userId,
-          actorRole: req.user!.role,
-          action: "ORDER_CREATED",
-          targetType: "CustomerOrder",
-          targetId: order.id,
-          clientIp: req.ip,
-          details: {
-            orderNumber: order.orderNumber,
-            totalAmount: order.totalAmount,
-            subOrderCount: order.subOrders.length,
-            paymentMethod: paymentMethod || "DIRECT",
-          },
-        });
-      } catch (err) {
-        if (inFlightKey) {
-          rejectInFlight?.(err);
-          checkoutInFlight.delete(inFlightKey);
-        }
-        throw err;
       }
-
+      if (previous && inFlightKey) {
+        const data = customerOrder(order);
+        resolveInFlight?.({order:data,payment:null});
+        res.status(200).json({success:true,data,payment:null,idempotentReplay:true});
+        return;
+      }
+      if (isPaytm) {
+        try {
+          paymentDetails = await paytmProvider.initiatePayment(order);
+        } catch (error) {
+          await repo.failOrderPayment(order.id, "Payment initiation failed");
+          throw error;
+        }
+      }
+      await auditLogger.logSecurityEvent({
+        actorId: req.user!.userId,
+        actorRole: req.user!.role,
+        action: "ORDER_CREATED",
+        targetType: "CustomerOrder",
+        targetId: order.id,
+        clientIp: req.ip,
+        details: {
+          orderNumber: order.orderNumber,
+          totalAmount: order.totalAmount,
+          subOrderCount: order.subOrders.length,
+          paymentMethod: paymentMethod || "DIRECT",
+        },
+      });
       const responseOrder = customerOrder(order);
       if (idemKey && reqFingerprint && inFlightKey) {
         try {
@@ -1279,14 +1277,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         } catch (err) {
           rejectInFlight?.(err);
           throw err;
-        } finally {
-          checkoutInFlight.delete(inFlightKey);
         }
       }
 
       res.status(201).json({ success: true, data: responseOrder, payment: paymentDetails });
     } catch (err) {
       next(err);
+    } finally {
+      releaseCheckout?.();
     }
   });
 

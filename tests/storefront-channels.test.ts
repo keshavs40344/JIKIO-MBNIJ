@@ -34,6 +34,29 @@ async function setup() {
 }
 
 describe("JIKIO sales channels", () => {
+  it("releases failed checkout keys and rejects a different shipping offer on replay", async () => {
+    vi.stubEnv("IKIO_PUBLIC_SHIPPING_OFFER_JSON", JSON.stringify({
+      code: "SHIPFREE", from: "2020-01-01T00:00:00Z", until: "2099-01-01T00:00:00Z",
+    }));
+    const { app, own, createToken, repo } = await setup();
+    const buyer = "Bearer " + await createToken("offer-retry", UserRole.CUSTOMER);
+    const create = vi.spyOn(repo, "createCustomerOrder");
+    const place = (coupon?: string) => app.post("/api/v1/checkout/create-order")
+      .set("Authorization", buyer).set("Idempotency-Key", "037425b1-f0a2-49d1-bbcb-6a439d60f86f")
+      .send({ items: [{ variantId: own.variants[0].id, quantity: 1 }], shippingAddress: address,
+        paymentMethod: "DEMO", storefront: "banaras-heritage", coupon });
+    await place("UNAVAILABLE").expect(400);
+    const first = await place().expect(201);
+    const retry = await place().expect(200);
+    expect(retry.body.data.id).toBe(first.body.data.id);
+    await place("IKIODEMO").expect(409);
+    // Branches without scheduled offers reject the coupon before looking up the key.
+    const quote = await app.post("/api/v1/cart/reprice").set("Authorization", buyer)
+      .send({ items: [{ variantId: own.variants[0].id, quantity: 1 }], storefront: "banaras-heritage" }).expect(200);
+    await place("SHIPFREE").expect(quote.body.data?.shippingOffer === "SHIPFREE" ? 409 : 400);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects foreign variant identities and malformed edits atomically, with memory variant additions", async () => {
     const { repo, app, own, other, banaras, createToken } = await setup();
     const auth = "Bearer " + await createToken(banaras.userId, UserRole.APPROVED_SELLER);
