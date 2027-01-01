@@ -66,6 +66,16 @@ export class LocalProtectedStorageProvider implements IStorageProvider {
   public async read(key: string): Promise<Buffer> {
     const target = this.safePath(key);
     await this.checkedParent(target);
+    const root = path.resolve(this.basePath);
+    const realRoot = await fs.realpath(root);
+    const linkStat = await fs.lstat(target);
+    if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
+      throw new StorageValidationError("Invalid document.");
+    }
+    const realTarget = await fs.realpath(target);
+    if (!realTarget.startsWith(realRoot + path.sep)) {
+      throw new StorageValidationError("Invalid storage key.");
+    }
     const handle = await fs.open(target, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
     try {
       const stat = await handle.stat();

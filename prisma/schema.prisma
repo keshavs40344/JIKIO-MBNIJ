@@ -1064,3 +1064,78 @@ model BuyerInquiry {
   @@index([status,createdAt])
   @@index([buyerId,createdAt])
 }
+
+// ==============================================================================
+// V2 DURABLE CONTRACTS: IDEMPOTENCY, SUPPORT CASES & PAISE JOURNAL
+// ==============================================================================
+
+model CommerceIdempotencyKey {
+  id             String   @id @default(uuid())
+  principalId    String
+  operation      String
+  idempotencyKey String
+  fingerprint    String
+  responseJson   Json
+  createdAt      DateTime @default(now())
+
+  @@unique([principalId, operation, idempotencyKey])
+  @@index([principalId, createdAt])
+}
+
+model SupportCase {
+  id              String               @id @default(uuid())
+  publicRef       String               @unique
+  idempotencyKey  String
+  customerId      String
+  sellerId        String
+  orderId         String
+  subOrderId      String
+  orderItemId     String
+  quantity        Int
+  issueType       String
+  status          String               @default("AWAITING_SELLER")
+  priority        String               @default("NORMAL")
+  assigneeId      String?
+  version         Int                  @default(1)
+  reopenCount     Int                  @default(0)
+  firstResponseAt DateTime?
+  resolvedAt      DateTime?
+  dueAt           DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  messages        SupportCaseMessage[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([sellerId, status])
+  @@index([customerId, createdAt])
+}
+
+model SupportCaseMessage {
+  id         String      @id @default(uuid())
+  caseId     String
+  supportCase SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  actorId    String
+  actorRole  String
+  body       String
+  visibility String      @default("CUSTOMER_FACING")
+  createdAt  DateTime    @default(now())
+
+  @@index([caseId, createdAt])
+}
+
+model FinanceJournalEntry {
+  id              String   @id @default(uuid())
+  sourceRef       String   @unique
+  sellerId        String
+  orderId         String?
+  currency        String   @default("INR")
+  entryType       String
+  deltaPaise      BigInt
+  actorId         String
+  note            String
+  reversesEntryId String?
+  occurredAt      DateTime @default(now())
+
+  @@index([sellerId, occurredAt])
+  @@index([orderId])
+}

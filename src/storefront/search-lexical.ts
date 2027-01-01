@@ -1,5 +1,5 @@
 export type SearchCandidate = {id:string;title:string;description:string;fabric:string;seller:string;occasion?:string;tags?:string};
-const aliases: Record<string,string> = {saree:"sari",sarees:"sari",saris:"sari",lehengas:"lehenga",kurtas:"kurta",mojaris:"mojari",bandhgalas:"bandhgala",dupattas:"dupatta",
+const aliases: Record<string,string> = {saaree:"sari","साड़ियाँ":"sari","मोजरी":"mojari","बंदगला":"bandhgala","दुपट्टे":"dupatta","मिथिला":"mithila","तसर":"tussar","रेशमी":"silk","शेरवानी":"sherwani","स्टोल":"stole","शॉल":"stole",saree:"sari",sarees:"sari",saris:"sari",lehengas:"lehenga",kurtas:"kurta",mojaris:"mojari",bandhgalas:"bandhgala",dupattas:"dupatta",
   "saari": "sari",
   "साड़ी": "sari",
   "साडी": "sari",

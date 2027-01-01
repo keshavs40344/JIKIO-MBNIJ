@@ -5,5 +5,6 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     exclude: ["dist/**", "node_modules/**"],
     testTimeout: 15000,
+    maxWorkers: 4,
   },
 });
