@@ -447,3 +447,49 @@ it("restricts public PIN estimates to the listing seller and rejects reversed ra
   expect(await listing([2,4],other.product.slug)).toBeUndefined();
   expect(await listing([4,2],own.product.slug)).toBeUndefined();
 });
+
+it("checks exchange ownership, stock, inspection and single dispatch",async()=>{
+    const {repo,app,own,other,banaras,jaipur,createToken}=await setup();
+    const buyer="Bearer "+await createToken("seller-return-buyer",UserRole.CUSTOMER);
+    const seller="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+    const second="Bearer "+await createToken(jaipur.userId,UserRole.APPROVED_SELLER);
+    const admin="Bearer "+await createToken("seller-return-admin",UserRole.SUPER_ADMIN);
+    const url="/api/v1/seller/returns";
+    const place=async (variantId:string, auth:string) => {
+      const result=await app.post("/api/v1/checkout/create-order").set("Authorization",buyer)
+        .send({items:[{variantId,quantity:1}],shippingAddress:address,paymentMethod:"DEMO"}).expect(201);
+      const orders=await app.get("/api/v1/seller/orders").set("Authorization",auth).expect(200);
+      const part=orders.body.data.find((entry:{parentOrderId:string})=>entry.parentOrderId===result.body.data.id);
+      expect(part).toBeDefined();
+      for(const status of ["PROCESSING","DISPATCHED","IN_TRANSIT","DELIVERED"]) await app.put("/api/v1/seller/orders/"+part.id+"/fulfill")
+        .set("Authorization",auth).send({status}).expect(200);
+      await app.post("/api/v1/customer/orders/"+result.body.data.id+"/returns").set("Authorization",buyer)
+        .send({orderItemId:part.items[0].id,quantity:1,reason:"EXCHANGE",notes:"Private buyer note"}).expect(201);
+      return part;
+    };
+    const first=await place(own.variants[0].id,seller);
+
+    const route="/api/v1/admin/returns";
+    const id=(await app.get(route).set("Authorization",admin)).body.data[0].id;
+    const update=(data:object,token=admin)=>app.patch(route+"/"+id+"/exchange").set("Authorization",token).send(data);
+    const inspect={stage:"INSPECTED"};
+    await update(inspect,seller).expect(403);
+    await update(inspect,buyer).expect(403);
+    await update(inspect).expect(409);
+    await app.patch(route+"/"+id).set("Authorization",admin).send({decision:"APPROVED"}).expect(200);
+    const target=own.variants[1];
+    const send={stage:"DISPATCHED",sku:target.sku,tracking:"TEST-1"};
+    await update(send).expect(409);
+    await update(inspect).expect(200);
+    await update({...send,sku:other.variants[0].sku}).expect(409);
+    await update({...send,tracking:""}).expect(400);
+    const stock=async()=>(await repo.findVariantById(target.id))!.availableStock;
+    const prior=await stock();
+    const results=await Promise.all([update(send),update(send)]);
+    expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+    expect(await stock()).toBe(prior-1);
+    await update({stage:"DELIVERED"}).expect(200);
+    await update(send).expect(409);
+    const history=await app.get("/api/v1/customer/returns").set("Authorization",buyer).expect(200);
+    expect(history.body.data[0]).toMatchObject({exchangeStage:"DELIVERED",exchangeTracking:"TEST-1",replacementSku:target.sku});
+});

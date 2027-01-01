@@ -98,6 +98,19 @@ try {
     await matchPhoto(input);
   });
   assert.equal(await buyer.$eval('#colour-results a',a=>a.pathname),'/product/katan-silk-handloom-sari');
+  assert.match(await buyer.$eval('#colour-status',el=>el.textContent),/Possible category:/);
+  assert.equal(await buyer.evaluate(()=>{
+    const example=categoryId=>({item:{product:{images:['shared.jpg'],categoryId}},distance:0});
+    return suggestPhotoCategory([example(state.categories[0].id),example(state.categories[1].id)]);
+  }),null);
+  assert.deepEqual(await buyer.evaluate(()=>{
+    const row={id:'demo',reason:'EXCHANGE',status:'APPROVED',exchangeStage:'INSPECTED'};
+    const holder=document.createElement('div');
+    holder.innerHTML=exchangeControls(row,true);
+    const fields=[...holder.querySelectorAll('input')].map(el=>el.name);
+    holder.innerHTML=exchangeControls({...row,exchangeStage:'DISPATCHED',replacementSku:'<img>',exchangeTracking:'TEST-1'},false);
+    return [fields,holder.querySelectorAll('form,img').length,holder.textContent.includes('TEST-1')];
+  }),[['stage','sku','tracking'],0,true]);
   // Check an actual reload so a deferred bootstrap cannot read an uninitialized session key.
   await buyer.evaluate(async()=>{
     const profile={email:'reload@example.test',password:'Buyer!9'+crypto.randomUUID()};

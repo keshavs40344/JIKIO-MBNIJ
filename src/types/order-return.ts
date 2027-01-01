@@ -17,7 +17,21 @@ export interface ReturnDecision {
   response?: string;
 }
 
+export type ExchangeStep =
+  | {stage:"INSPECTED"|"DELIVERED"}
+  | {stage:"FAILED";response:string}
+  | {stage:"DISPATCHED";sku:string;tracking:string};
+
+export function priorStage(step:ExchangeStep){
+  if(step.stage==="DELIVERED")return "DISPATCHED";
+  if(step.stage==="DISPATCHED")return "INSPECTED";
+  return null;
+}
+
 export interface OrderReturn {
+  exchangeStage?:string|null;
+  replacementSku?:string|null;
+  exchangeTracking?:string|null;
   id: string;
   orderId: string;
   orderNumber: string;
@@ -52,5 +66,6 @@ export interface OrderReturnRepository {
   requestOrderReturn(customerId: string, orderId: string, input: ReturnSubmission): Promise<ReturnSubmissionResult>;
   listOrderReturns(filter: ReturnFilter, offset: number): Promise<OrderReturn[]>;
   listSellerOrderReturns(sellerId: string, status: ReturnRequestStatus | undefined, offset: number): Promise<SellerOrderReturn[]>;
+  advanceExchange(id:string,step:ExchangeStep,audit:SecurityAuditEventRecord,demoOnly:boolean):Promise<boolean>;
   resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord): Promise<boolean>;
 }

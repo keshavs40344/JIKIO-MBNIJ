@@ -13,6 +13,9 @@ const url = process.env.DATABASE_URL;
 if (!url || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname)) {
   throw new Error("Run this workflow against a fresh disposable local PostgreSQL database.");
 }
+process.env.IKIO_PUBLIC_SHIPPING_OFFER_JSON=JSON.stringify({code:"PERSISTTEST",
+  from:new Date(Date.now()-60000).toISOString(),until:new Date(Date.now()+3600000).toISOString()});
+process.env.IKIO_EMPTY_ACCOUNT_ERASURE="enabled";
 const id = randomUUID().slice(0, 8);
 const password = "Sample9!" + randomBytes(16).toString("hex");
 process.env.MFA_ENCRYPTION_KEY = randomBytes(32).toString("hex");
@@ -48,6 +51,18 @@ try {
     const session = await api.post("/api/v1/auth/customer/login").send({ email, password }).expect(200);
     return `Bearer ${session.body.data.accessToken}`;
   };
+  const emptyBuyer=await login("empty",true);
+  const inbox="/api/v1/customer/inquiries";
+  await api.post("/api/v1/customer/deletion-request").set("Authorization",emptyBuyer).send({confirm:true}).expect(201);
+  const removal=(await api.get(inbox).set("Authorization",emptyBuyer).expect(200)).body.data[0].id;
+  for(const status of ["REVIEWING","CLEAR_ERASURE"]){
+    await api.patch("/api/v1/admin/inquiries/"+removal).set("Authorization",admin).send({status}).expect(200);
+  }
+  await api.post(inbox+"/"+removal+"/erase").set("Authorization",emptyBuyer).send({confirm:"DELETE",password}).expect(409);
+  await repo.prisma.buyerInquiry.update({where:{id:removal},data:{createdAt:new Date(Date.now()-31*86400000)}});
+  await api.post(inbox+"/"+removal+"/erase").set("Authorization",emptyBuyer).send({confirm:"DELETE",password}).expect(200);
+  assert.equal(await repo.findUserByEmail("empty-"+id+"@example.test"),null);
+  await api.get(inbox).set("Authorization",emptyBuyer).expect(401);
   const applicant = await login("seller", true);
   const profile = await api.post("/api/v1/seller/onboard").set("Authorization", applicant)
     .send({ storeName: `Sample Store ${id}`, registeredAddress: "Sample address, New Delhi" }).expect(201);
@@ -310,7 +325,7 @@ try {
   assert.ok(!JSON.stringify(sellerRejected.body).includes("Please confirm the affected quantity."));
   assert.deepEqual((await api.get(sellerReturns).set("Authorization",seller).query({status:"REQUESTED"}).expect(200)).body.data,[]);
 
-  const submitSingleUnit = () => api.post(returnPath).set("Authorization", customer).send({ ...returnInput, quantity: 1 });
+  const submitSingleUnit = () => api.post(returnPath).set("Authorization", customer).send({ ...returnInput, quantity: 1,reason:"EXCHANGE",notes:"Replace same SKU" });
   await submitSingleUnit().expect(201);
   const remaining = await api.get(`/api/v1/customer/orders/${order.id}`).set("Authorization", customer).expect(200);
   assert.equal(remaining.body.data.returnableQuantities[returnInput.orderItemId], 1);
@@ -333,6 +348,15 @@ try {
   assert.deepEqual(returnAudit.find(event => event.targetId === originalReturn.id)?.detailsSanitized, { decision: "REJECTED" });
   assert.equal(returnAudit.filter(event => event.targetId === originalReturn.id).length, 1);
 
+  const exchangePath=ownerReturns+"/"+queue.body.data[0].id+"/exchange";
+  const ship=()=>api.patch(exchangePath).set("Authorization",admin).send({stage:"DISPATCHED",sku:variant.sku,tracking:"TEST-REF"});
+  await api.patch(exchangePath).set("Authorization",admin).send({stage:"INSPECTED"}).expect(200);
+  await ship().expect(409);
+  await repo.updateVariantStock(variant.id,1);
+  assert.deepEqual((await Promise.all([ship(),ship()])).map(r=>r.status).sort(),[200,409]);
+  assert.equal((await repo.findVariantById(variant.id))?.availableStock,0);
+  await api.patch(exchangePath).set("Authorization",admin).send({stage:"DELIVERED"}).expect(200);
+  assert.equal(await repo.prisma.inventoryMovement.count({where:{referenceType:"EXCHANGE",referenceId:queue.body.data[0].id}}),1);
   await repo.updateVariantStock(variant.id, 5);
   const since = new Date(Date.now() - 7 * 86_400_000);
   const providers = ["FIXTURE_VERIFIED"];
@@ -477,7 +501,8 @@ try {
   const beforeCancelStock=(await stockForCancellation()).availableStock;
   assert.equal(beforeCancelStock,1);
   const cancellable=(await api.post("/api/v1/checkout/create-order").set("Authorization",customer)
-    .send({...checkout,items:[{variantId:variant.id,quantity:1}]}).expect(201)).body.data;
+    .send({...checkout,coupon:"PERSISTTEST",items:[{variantId:variant.id,quantity:1}]}).expect(201)).body.data;
+  assert.equal((await repo.findCustomerOrderById(cancellable.id))?.shippingOffer,"PERSISTTEST");
   const ordersForCancellation=async()=> (await api.get("/api/v1/seller/orders").set("Authorization",seller).expect(200)).body.data;
   const cancelRow=(await ordersForCancellation()).find((entry:{parentOrderId:string})=>entry.parentOrderId===cancellable.id);
   assert.equal(cancelRow.cancellationAllowed,true);
@@ -542,6 +567,15 @@ try {
     .send({ status: "SUSPENDED", reason: "Local test fixture" }).expect(200);
   await api.get(`/api/v1/products/${listing.slug}`).expect(404);
   await api.get("/api/v1/seller/products").set("Authorization", seller).expect(401);
+  await api.post("/api/v1/customer/deletion-request").set("Authorization",customer).send({confirm:true}).expect(201);
+  const retained=(await api.get(inbox).set("Authorization",customer).expect(200)).body.data
+    .find((r:{status:string})=>r.status==="OPEN").id;
+  for(const status of ["REVIEWING","CLEAR_ERASURE"]){
+    await api.patch("/api/v1/admin/inquiries/"+retained).set("Authorization",admin).send({status}).expect(200);
+  }
+  await repo.prisma.buyerInquiry.update({where:{id:retained},data:{createdAt:new Date(Date.now()-31*86400000)}});
+  await api.post(inbox+"/"+retained+"/erase").set("Authorization",customer).send({confirm:"DELETE",password}).expect(409);
+  await api.get(inbox).set("Authorization",customer).expect(200);
   console.log("PostgreSQL workflow passed: owner sign-in, seller approval, cross-channel isolation and stock contention, restart, fulfillment, ledger, verified reviews, return requests, organic Trending eligibility and seller suspension.");
 } finally {
   await repo.disconnect();
