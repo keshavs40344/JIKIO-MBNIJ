@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/returns.css">
 </head>
 <body>
+  <a href="#ik-content-start" class="ik-skip-navigation">Skip navigation</a>
   <noscript><section style="padding:24px;background:#faf8f4;color:#19241e"><h1>IKIO collections</h1><p>Browse and search the marketplace without JavaScript.</p><a href="/browse">Open the script-free storefront</a><form action="/browse" method="get"><label>Search products <input name="q" type="search" maxlength="200"></label><button type="submit">Search</button></form></section></noscript>
   <div id="ikio-demo-banner" class="ikio-demo-banner" hidden>DEMO · Sample data only. No real payments or shipments.</div>
 
@@ -400,6 +401,7 @@
   <!-- ========================================================================
        PAGE VIEW 1: HOMEPAGE (/)
        ======================================================================== -->
+  <div id="ik-content-start" tabindex="-1"></div>
   <main id="view-home" class="page-view active">
 
     <section class="lookbook ik-hero" data-edit="sarees" aria-labelledby="look-title">
@@ -433,6 +435,14 @@
         <div class="ik-progress" aria-hidden="true"></div>
         <figcaption id="ik-look-caption">01 / SAREES</figcaption>
       </figure>
+    </section>
+    <section class="section-wrapper" aria-labelledby="ik-direct-search-title">
+      <h2 id="ik-direct-search-title" class="section-title">Discover your next favourite</h2>
+      <form action="/browse" method="get" role="search" aria-label="Search the product catalogue" class="ik-direct-search">
+        <label for="ik-direct-search-input">Search the marketplace</label>
+        <input id="ik-direct-search-input" name="q" type="search" maxlength="200" required placeholder="Sarees, bridal wear, accessories">
+        <button type="submit" class="btn btn-outline-dark">Search products</button>
+      </form>
     </section>
     <nav class="ik-home-index" aria-label="Explore the homepage">
       <a href="#category-discovery"><span>01</span> Categories <b aria-hidden="true">↓</b></a>
@@ -545,6 +555,17 @@
       <div class="ik-store-grid" id="ik-seller-grid" aria-live="polite">
         <p class="ik-shop-status">Explore each shop’s own collection and shopping bag.</p>
       </div>
+    </section>
+    <section class="ik-service" aria-labelledby="ik-shopping-guide-title">
+      <div><p class="ik-section-kicker">SHOPPING GUIDE</p><h2 id="ik-shopping-guide-title">Find your next piece.</h2><p>Explore collections by category, or browse independent seller shops.</p></div>
+      <nav aria-label="Collection shortcuts">
+        <a href="/category/cat_ethnic">Sarees <span aria-hidden="true">↗</span></a>
+        <a href="/category/cat_wedding">Bridal wear <span aria-hidden="true">↗</span></a>
+        <a href="/category/cat_men">Menswear <span aria-hidden="true">↗</span></a>
+        <a href="/category/cat_accessories">Accessories <span aria-hidden="true">↗</span></a>
+        <a href="/category/cat_footwear">Footwear <span aria-hidden="true">↗</span></a>
+        <a href="/brands">Independent shops <span aria-hidden="true">↗</span></a>
+      </nav>
     </section>
     <section class="ik-service" aria-label="Shopping and selling help">
       <div><p class="ik-section-kicker">YOUR IKIO</p><h2>Pick up where you left off.</h2></div>

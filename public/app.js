@@ -1999,6 +1999,11 @@ function renderActiveFilterChips() {
     const option = document.getElementById('filter-price')?.selectedOptions[0];
     chips.push({key:'price',label:'Price: '+(option?.textContent || 'Unknown')});
   }
+  if (state.activeSort) {
+    const sortSelect = document.getElementById('filter-sort');
+    const label = Array.from(sortSelect?.options || []).find(option => option.value === state.activeSort)?.textContent || state.activeSort;
+    chips.push({ key: 'sort', label: `Sort: ${label}` });
+  }
 
   if (chips.length === 0) {
     container.style.display = 'none';
@@ -2010,7 +2015,7 @@ function renderActiveFilterChips() {
         (chip) => `
       <span class="active-chip">
         ${escapeHtml(chip.label)}
-        <button onclick="removeFilter('${chip.key}')" aria-label="Remove filter">✕</button>
+        <button onclick="removeFilter('${chip.key}')" type="button" aria-label="Remove ${escapeHtml(chip.label)}">✕</button>
       </span>
     `
       )
@@ -2069,6 +2074,7 @@ function removeFilter(key) {
   if (key === 'occasion') state.activeOccasion = '';
   if (key === 'fabric') state.activeFabric = '';
   if (key === 'price') state.activePrice = '';
+  if (key === 'sort') state.activeSort = '';
   syncCatalogueURL();
 }
 
