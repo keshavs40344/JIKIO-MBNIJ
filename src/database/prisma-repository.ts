@@ -1,3 +1,7 @@
+import { ProductVideos } from "../storefront/product-video.js";
+import { SizeCharts } from "../storefront/size-chart.js";
+import { BuyerInquiries,graceMs } from "./buyer-inquiries.js";
+import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
 import { candidateFor, matchesCatalogue, queryWords } from "../storefront/search-lexical.js";
@@ -8,7 +12,8 @@ import {
   reviewPageSize, type ReviewStatus, type ReviewDecision, type ReviewText, type ReviewPurchase,
 } from "../types/product-review.js";
 import {
-  returnPageSize, type OrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
+  priorStage, type ExchangeStep,
+  returnPageSize, type OrderReturn, type SellerOrderReturn, type ReturnDecision, type ReturnFilter, type ReturnSubmission,
   type ReturnSubmissionResult,
 } from "../types/order-return.js";
 import crypto from "crypto";
@@ -68,6 +73,8 @@ import {
   validateOrderAddress,
   validatePolicyConfigPatch,
   validateVariantFinancialInputs,
+  resolveVariantEditTargets,
+  validateAvailableStock,
   VariantResolutionLookup,
 } from "./marketplace-helpers.js";
 
@@ -495,6 +502,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       customerId: row.customerId,
       customerEmail: row.customerEmail,
       orderNumber: row.orderNumber,
+      ...(row.shippingOffer?{shippingOffer:row.shippingOffer}:{}),
       storeSellerId: row.storeSellerId ?? null,
       totalAmount: toNum(row.totalAmount),
       taxAmount: toNum(row.taxAmount),
@@ -589,6 +597,66 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       where: { email: email.toLowerCase().trim() },
     });
     return row ? this.mapUser(row) : null;
+  }
+
+  readonly videos = new ProductVideos(()=>this.prisma);
+  readonly sizeCharts = new SizeCharts(()=>this.prisma);
+  async eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord){
+    const blocked=new Error("Account retained");
+    try{
+      return await (this.prisma as PrismaClient).$transaction(async tx=>{
+        const claim=await tx.buyerInquiry.updateMany({where:{id,buyerId:buyer,productId:null,
+          status:"REVIEWING",clearedAt:{not:null},createdAt:{lte:new Date(Date.now()-graceMs)}},data:{clearedAt:null}});
+        if(!claim.count)return false;
+        const removed=await tx.user.deleteMany({where:{id:buyer,passwordHash,role:"CUSTOMER",
+          isActive:true,isMfaEnabled:false,adminProfile:null,sellerProfile:null,staffInvitations:{none:{}},
+          orders:{none:{}},productReviews:{none:{}},returnRequests:{none:{}},supportTickets:{none:{}}}});
+        if(removed.count!==1)throw blocked;
+        await this.recordEvent(audit,tx);
+        return true;
+      },{isolationLevel:"Serializable"});
+    }catch(e){
+      if(e===blocked||["P2003","P2034"].includes((e as {code:string}).code))return false;
+      throw e;
+    }
+  }
+
+  readonly inquiries = new BuyerInquiries(()=>this.prisma);
+  public async deliveryAddress(userId:string):Promise<OrderAddress | null> {
+    return this.prisma.address.findFirst({where:{customerId:userId,isDefault:true},
+      select:{recipientName:true,street:true,city:true,state:true,postalCode:true,country:true,phone:true}});
+  }
+  public async saveDeliveryAddress(userId:string, address:OrderAddress | null) {
+    await this.runSerializableTransaction(async tx => {
+      await tx.address.deleteMany({where:{customerId:userId,isDefault:true}});
+      if(address) await tx.address.create({data:{...address,customerId:userId,isDefault:true}});
+    });
+  }
+  public async savedProducts(userId:string):Promise<string[]> {
+    const row = await this.prisma.wishlist.findUnique({where:{customerId:userId},
+      select:{items:{select:{productId:true},orderBy:{productId:"asc"}}}});
+    return row?.items.map((item:{productId:string}) => item.productId) ?? [];
+  }
+  public async changeSavedProduct(userId:string,productId:string,saved:boolean):Promise<boolean> {
+    return this.runSerializableTransaction(async tx=>{
+      const list=await tx.wishlist.upsert({where:{customerId:userId},update:{updatedAt:new Date()},create:{customerId:userId}});
+      const wishlistId=list.id;
+      if(!saved)await tx.wishlistItem.deleteMany({where:{wishlistId,productId}});
+      else {
+        const existing=await tx.wishlistItem.findUnique({where:{wishlistId_productId:{wishlistId,productId}}});
+        if(existing)return true;
+        if(await tx.wishlistItem.count({where:{wishlistId}})>=200)return false;
+        await tx.wishlistItem.create({data:{wishlistId,productId}});
+      }
+      return true;
+    });
+  }
+  public async replaceSavedProducts(userId:string, ids:string[]) {
+    await this.runSerializableTransaction(async tx => {
+      const list = await tx.wishlist.upsert({where:{customerId:userId},update:{updatedAt:new Date()},create:{customerId:userId}});
+      await tx.wishlistItem.deleteMany({where:{wishlistId:list.id}});
+      if(ids.length) await tx.wishlistItem.createMany({data:ids.map(productId=>({productId,wishlistId:list.id}))});
+    });
   }
 
   public async getCustomerProfileDetails(userId:string):Promise<CustomerProfileDetails>{
@@ -765,6 +833,36 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
 
     return this.mapSellerProfile(row);
+  }
+
+  private mapStorefrontDraft(row: StorefrontDraftConfig & { revision: number; updatedAt: Date }): StorefrontDraftRecord {
+    return {
+      headline: row.headline, intro: row.intro, theme: row.theme, featuredSlug: row.featuredSlug,
+      seoTitle: row.seoTitle, seoDescription: row.seoDescription, featuredSections: [...row.featuredSections],
+      revision: row.revision, updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  public async getSellerStorefrontDraft(sellerId: string): Promise<StorefrontDraftRecord | null> {
+    const row = await this.prisma.sellerStorefrontDraft.findUnique({ where: { sellerId } });
+    return row ? this.mapStorefrontDraft(row) : null;
+  }
+
+  public async saveSellerStorefrontDraft(sellerId: string, expectedRevision: number, config: StorefrontDraftConfig): Promise<StorefrontDraftRecord | null> {
+    try {
+      // The PK protects simultaneous first saves, the revision predicate protects later saves.
+      const row = expectedRevision === 0
+        ? await this.prisma.sellerStorefrontDraft.create({ data: { ...config, sellerId, revision: 1 } })
+        : await this.prisma.sellerStorefrontDraft.update({
+            where: { sellerId, revision: expectedRevision },
+            data: { ...config, revision: { increment: 1 } },
+          });
+      return this.mapStorefrontDraft(row);
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if ((expectedRevision === 0 && code === "P2002") || (expectedRevision > 0 && code === "P2025")) return null;
+      throw error;
+    }
   }
 
   public async updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void> {
@@ -1024,6 +1122,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     for (const v of variants) {
       validateVariantFinancialInputs(v);
     }
+    resolveVariantEditTargets(variants.map(v => ({ sku: v.sku })), []);
     validateHsnAndGst(product.proposedHsn, product.proposedGstRate);
 
     const shippingMethod = product.shippingMethod || ShippingMethod.PLATFORM_STANDARD;
@@ -1035,7 +1134,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         : ["ALL_INDIA"];
     const taxVerificationStatus = product.taxVerificationStatus || TaxVerificationStatus.PENDING_REVIEW;
 
-    const result = await this.runTransaction(async (tx: any) => {
+    const result = await this.runSerializableTransaction(async (tx: any) => {
       if (variants.length > 0) {
         const dupSku = await tx.productVariant.findFirst({
           where: { OR: variants.map((v) => ({ sku: { equals: v.sku, mode: "insensitive" } })) },
@@ -1140,6 +1239,31 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     };
   }
 
+  public async updateProductChannels(
+    productId: string, sellerId: string, marketplaceListed: boolean, requestedStore?: boolean
+  ): Promise<{ marketplaceListed: boolean; storeListed: boolean } | null> {
+    if (!marketplaceListed && requestedStore === false) return null;
+    try {
+      // A marketplace-only legacy edit must not remove the final channel after a
+      // concurrent change. Put the precondition and seller scope in the UPDATE.
+      return await this.prisma.product.update({
+        where: {
+          id: productId, sellerId,
+          ...(!marketplaceListed && requestedStore === undefined ? { storeListed: true } : {}),
+        },
+        data: {
+          marketplaceListed,
+          ...(requestedStore === undefined ? {} : { storeListed: requestedStore }),
+          updatedAt: new Date(),
+        },
+        select: { marketplaceListed: true, storeListed: true },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === "P2025") return null;
+      throw error;
+    }
+  }
+
   public async updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,
@@ -1150,19 +1274,18 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       mrp?: number;
       costPrice?: number | null;
       availableStock: number;
+      expectedAvailableStock?: number;
       colorName?: string;
       colorHex?: string;
       sizeName?: string;
     }[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }> {
-    const existing = await this.prisma.product.findUnique({
+    const result = await this.runSerializableTransaction(async (tx: any) => {
+    const existing = await tx.product.findUnique({
       where: { id: productId },
-      include: {
-        taxConfigs: true,
-        variants: { include: { inventory: true } },
-      },
+      include: { taxConfigs: true, variants: { include: { inventory: true } } },
     });
-    if (!existing) throw new Error(`Product '${productId}' not found.`);
+    if (!existing) throw new Error("Product not found.");
 
     validateHsnAndGst(updates.proposedHsn ?? undefined, updates.proposedGstRate ?? undefined);
     if (
@@ -1210,12 +1333,16 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       }
     }
 
-    const result = await this.runTransaction(async (tx: any) => {
       if (Array.isArray(variantsUpdates)) {
-        for (const vUp of variantsUpdates) {
-          const existingVar = (existing.variants || []).find(
-            (ev: any) => (vUp.id && ev.id === vUp.id) || ev.sku.toLowerCase() === vUp.sku.toLowerCase()
-          );
+        const targets = resolveVariantEditTargets(variantsUpdates, (existing.variants || []) as {id:string;sku:string;mrp:any;price:any;inventory:any}[]);
+        for (const [index, vUp] of variantsUpdates.entries()) {
+          const existingVar = targets[index];
+          if (existingVar) {
+            if (vUp.expectedAvailableStock !== undefined && existingVar.inventory?.availableStock !== vUp.expectedAvailableStock) {
+              throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+            }
+            validateVariantFinancialInputs({ ...vUp, mrp: vUp.mrp ?? toNum(existingVar.mrp) });
+          }
 
           if (!existingVar) {
             materialTaxAttributesChanged = true;
@@ -1712,34 +1839,25 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
   }
 
-  public async updateVariantStock(variantId: string, availableStock: number): Promise<void> {
-    if (typeof availableStock !== "number" || availableStock < 0) {
-      throw new Error("Available stock cannot be negative.");
-    }
-    const existingInv = await this.prisma.inventory.findUnique({ where: { variantId } });
-    if (!existingInv) throw new Error("Variant not found.");
-
-    const delta = availableStock - existingInv.availableStock;
-    await this.runTransaction(async (tx: any) => {
+  public async updateVariantStock(variantId: string, availableStock: number, expectedAvailableStock?: number): Promise<void> {
+    validateAvailableStock(availableStock);
+    await this.runSerializableTransaction(async (tx: any) => {
+      const existingInv = await tx.inventory.findUnique({ where: { variantId } });
+      if (!existingInv) throw new Error("Variant not found.");
+      if (expectedAvailableStock !== undefined && existingInv.availableStock !== expectedAvailableStock) {
+        throw new OrderStateError("Stock changed since this listing was loaded. Refresh and retry.");
+      }
+      const delta = availableStock - existingInv.availableStock;
+      if (delta === 0) return;
       await tx.inventory.update({
         where: { variantId },
-        data: {
-          availableStock,
-          version: { increment: 1 },
-          updatedAt: new Date(),
-        },
+        data: { availableStock, version: { increment: 1 }, updatedAt: new Date() },
       });
       await tx.inventoryMovement.create({
         data: {
-          id: crypto.randomUUID(),
-          variantId,
-          inventoryId: existingInv.id,
-          movementType: "ADJUSTMENT",
-          quantityDelta: delta,
-          availableAfter: availableStock,
-          reservedAfter: existingInv.reservedStock,
-          referenceType: "ManualStockUpdate",
-          referenceId: variantId,
+          id: crypto.randomUUID(), variantId, inventoryId: existingInv.id,
+          movementType: "ADJUSTMENT", quantityDelta: delta, availableAfter: availableStock,
+          reservedAfter: existingInv.reservedStock, referenceType: "ManualStockUpdate", referenceId: variantId,
         },
       });
     });
@@ -1800,9 +1918,12 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return { lookup, invIdByVariant };
   }
 
-  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart> {
+  public async repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string, waiveDelivery=false): Promise<RepricedCart> {
     const { lookup } = await this.buildVariantLookupMap(this.prisma, rawItems, storefrontSellerId);
-    return computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
+    const normal=computeRepricedCartFromLookup(rawItems,lookup,this.policyConfig);
+    if(!waiveDelivery)return normal;
+    const discounted=computeRepricedCartFromLookup(rawItems,lookup,{...this.policyConfig,freeShippingThreshold:0});
+    return Object.assign(discounted,{shippingSaved:Math.round((normal.shippingFee-discounted.shippingFee)*100)/100});
   }
 
   // ------------------- CHECKOUT & MULTI-VENDOR ORDERS -------------------
@@ -1853,7 +1974,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
         }
 
         const { lookup, invIdByVariant } = await this.buildVariantLookupMap(tx, rawItems, options?.storefrontSellerId);
-        const repriced = computeRepricedCartFromLookup(rawItems, lookup, this.policyConfig);
+        const shippingPolicy=options?.shippingOffer?{...this.policyConfig,freeShippingThreshold:0}:this.policyConfig;
+        const repriced = computeRepricedCartFromLookup(rawItems, lookup, shippingPolicy);
         if (!repriced.isValidForCheckout) {
           throw new Error(`Checkout failed: ${repriced.validationErrors.join(" ")}`);
         }
@@ -1957,7 +2079,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
           }
         }
 
-        const shippingBySeller = allocateShipping(repriced.items, this.policyConfig);
+        const shippingBySeller = allocateShipping(repriced.items, shippingPolicy);
         const subOrderSpecs: any[] = [];
         let subOrderIndex = 1;
         for (const [sellerId, items] of sellerGroups.entries()) {
@@ -2005,6 +2127,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
               paymentMethod,
               paymentStatus: initialPaymentStatus,
               shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
+              shippingOffer: options?.shippingOffer ?? null,
               idempotencyKey: options?.idempotencyKey ?? null,
               storeSellerId: options?.storefrontSellerId ?? null,
               subOrders: {
@@ -2104,7 +2227,8 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
             paymentMethod,
             paymentStatus: initialPaymentStatus,
             shippingAddressJson: shippingAddress as unknown as Prisma.InputJsonValue,
-            idempotencyKey: options?.idempotencyKey ?? null,
+            shippingOffer: options?.shippingOffer ?? null,
+              idempotencyKey: options?.idempotencyKey ?? null,
               storeSellerId: options?.storefrontSellerId ?? null,
           },
         });
@@ -2653,7 +2777,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     const requests = await (this.prisma as PrismaClient).returnRequest.findMany({
       where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: returnPageSize + 1,
       select: {
-        id: true, orderId: true, status: true, reason: true, resolutionNotes: true, createdAt: true, updatedAt: true,
+        id: true, orderId: true, status: true, reason: true, exchangeStage:true,replacementSku:true,exchangeTracking:true, resolutionNotes: true, createdAt: true, updatedAt: true,
         order: { select: { orderNumber: true, paymentMethod: true } }, subOrder: { select: { sellerStoreName: true } },
         items: { select: { orderItemId: true, quantity: true, conditionNotes: true, orderItem: {
           select: { productName: true, size: true },
@@ -2665,6 +2789,70 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(order.paymentMethod), response: resolutionNotes,
       items: items.map(({ conditionNotes, orderItem, ...item }) => ({ ...item, ...orderItem, notes: conditionNotes })),
     }));
+  }
+
+  public async listSellerOrderReturns(sellerId: string, status: SellerOrderReturn["status"] | undefined, offset: number): Promise<SellerOrderReturn[]> {
+    const rows = await (this.prisma as PrismaClient).returnRequest.findMany({
+      where: { subOrder: { sellerId }, ...(status ? { status } : {}) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: returnPageSize + 1,
+      select: {
+        id: true, status: true, reason: true, createdAt: true, updatedAt: true,
+        subOrder: { select: {
+          id: true, subOrderNumber: true, parentOrder: { select: { orderNumber: true, paymentMethod: true } },
+        } },
+        // Independent legacy/import FKs must not expose any foreign seller's item.
+        items: { where: { orderItem: { subOrder: { sellerId } } }, select: {
+          quantity: true, orderItem: { select: { productName: true, size: true, subOrderId: true } },
+        } },
+      },
+    });
+    return rows.map(({ subOrder, items, ...row }) => ({
+      ...row, orderNumber: subOrder.parentOrder.orderNumber, subOrderNumber: subOrder.subOrderNumber,
+      isDemo: ["DEMO", "DIRECT", "PAYTM"].includes(subOrder.parentOrder.paymentMethod),
+      items: items.filter(item => item.orderItem.subOrderId === subOrder.id)
+        .map(({ quantity, orderItem }) => ({ quantity, productName: orderItem.productName, size: orderItem.size })),
+    }));
+  }
+
+  public async advanceExchange(id:string,step:ExchangeStep,audit:SecurityAuditEventRecord,demoOnly:boolean){
+    const conflict=new Error("Exchange unavailable");
+    try{
+      return await (this.prisma as PrismaClient).$transaction(async tx=>{
+        const claimed=await tx.returnRequest.updateMany({
+          where:{id,reason:"EXCHANGE",status:"APPROVED",exchangeStage:priorStage(step)},
+          data:{exchangeStage:step.stage,
+            ...(step.stage==="FAILED"?{resolutionNotes:step.response}:{}),
+            ...(step.stage==="DISPATCHED"?{replacementSku:step.sku,exchangeTracking:step.tracking}:{})},
+        });
+        if(!claimed.count)return false;
+        const row=await tx.returnRequest.findUniqueOrThrow({where:{id},include:{
+          order:true,subOrder:true,items:{include:{orderItem:{include:{variant:true}}}},
+        }});
+        const line=row.items[0],item=line?.orderItem;
+        if(row.items.length!==1 || item.subOrderId!==row.subOrderId || row.subOrder.parentOrderId!==row.orderId ||
+           row.order.customerId!==row.customerId || row.order.paymentStatus!=="PAID" ||
+           row.subOrder.status!=="DELIVERED" || (demoOnly && row.order.paymentMethod!=="DEMO") ||
+           line.quantity<1 || line.quantity>item.quantity)throw conflict;
+        if(step.stage==="DISPATCHED"){
+          const target=await tx.productVariant.findUnique({where:{sku:step.sku}});
+          if(!target || target.productId!==item.variant.productId || !target.price.equals(item.unitPrice))throw conflict;
+          const changed=await tx.inventory.updateMany({
+            where:{variantId:target.id,availableStock:{gte:line.quantity},variant:{
+              isActive:true,sku:step.sku,price:item.unitPrice,productId:item.variant.productId,
+              product:{...this.publishedProductFilter(),sellerId:row.subOrder.sellerId},
+            }},
+            data:{availableStock:{decrement:line.quantity},version:{increment:1}},
+          });
+          if(!changed.count)throw conflict;
+          const stock=await tx.inventory.findUniqueOrThrow({where:{variantId:target.id}});
+          await tx.inventoryMovement.create({data:{variantId:target.id,inventoryId:stock.id,
+            movementType:"COMMIT",quantityDelta:-line.quantity,availableAfter:stock.availableStock,
+            reservedAfter:stock.reservedStock,referenceType:"EXCHANGE",referenceId:id,actorUserId:audit.actorId}});
+        }
+        await this.recordEvent(audit,tx);
+        return true;
+      });
+    }catch(error){if(error===conflict)return false;throw error;}
   }
 
   public async resolveOrderReturn(id: string, input: ReturnDecision, audit: SecurityAuditEventRecord) {
@@ -2729,13 +2917,14 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
   public async listSellerSubOrders(sellerId: string) {
     const rows = await this.prisma.fulfilmentSubOrder.findMany({
       where: { sellerId },
-      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true } } },
+      include: { items: true, parentOrder: { select: { orderNumber: true, paymentStatus: true, storeSellerId: true, paymentMethod: true } } },
       orderBy: { createdAt: "desc" },
     });
     return rows.map((row: any) => ({
       ...this.mapSubOrder(row), paymentStatus: row.parentOrder.paymentStatus as OrderPaymentStatus,
       parentOrderNumber: row.parentOrder.orderNumber,
       storeSellerId: row.parentOrder.storeSellerId ?? null,
+      orderPaymentMethod: row.parentOrder.paymentMethod,
     }));
   }
 
@@ -2814,11 +3003,11 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     });
   }
 
-  public async cancelSubOrder(subOrderId: string, reason: string): Promise<FulfilmentSubOrderRecord> {
+  public async cancelSubOrder(subOrderId: string, reason: string, demoOnly = false): Promise<FulfilmentSubOrderRecord> {
     const updated = await this.runSerializableTransaction(async (tx: any) => {
       const sub = await tx.fulfilmentSubOrder.findUnique({
         where: { id: subOrderId },
-        include: { items: true, parentOrder: { select: { paymentStatus: true } } },
+        include: { items: true, parentOrder: { select: { paymentStatus: true, paymentMethod: true } } },
       });
       if (!sub) throw new Error("Sub-order not found.");
       if (![FulfilmentStatus.PLACED, FulfilmentStatus.PROCESSING].includes(sub.status)) {
@@ -2826,6 +3015,9 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
       }
       if (sub.parentOrder.paymentStatus !== OrderPaymentStatus.PAID) {
         throw new OrderStateError("Only paid orders can use seller cancellation.");
+      }
+      if (demoOnly && sub.parentOrder.paymentMethod !== "DEMO") {
+        throw new OrderStateError("Only explicit DEMO payments can be cancelled by sellers. Contact the owner for payment reconciliation.");
       }
 
       const prevStatus = sub.status;

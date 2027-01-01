@@ -491,12 +491,8 @@ export function validateRuntimeSecurityConfig(env: NodeJS.ProcessEnv = process.e
   const resolvedDirectUrl = resolveDirectDatabaseUrl(env);
 
   if (runtime.isProduction) {
-    if (env.MFA_ENCRYPTION_KEY && isInsecureOrPlaceholderSecret(env.MFA_ENCRYPTION_KEY)) {
-      throw new SecurityConfigurationError(
-        "Insecure production secret: MFA_ENCRYPTION_KEY contains a placeholder or weak value.",
-        "INSECURE_MFA_ENCRYPTION_KEY"
-      );
-    }
+    resolveMfaEncryptionKey(env);
+    validated.push("MFA_ENCRYPTION_KEY");
     if (env.OWNER_BOOTSTRAP_INVITE_TOKEN && isInsecureOrPlaceholderSecret(env.OWNER_BOOTSTRAP_INVITE_TOKEN)) {
       throw new SecurityConfigurationError(
         "Insecure production secret: OWNER_BOOTSTRAP_INVITE_TOKEN contains a placeholder or weak value.",

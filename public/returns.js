@@ -1,6 +1,6 @@
 const returnReasonLabels = new Map([
   ['DAMAGED', 'Arrived damaged'], ['WRONG_ITEM', 'Received the wrong item'], ['FIT', 'Size or fit'],
-  ['NOT_AS_DESCRIBED', 'Different from the listing'], ['OTHER', 'Another reason'],
+  ['NOT_AS_DESCRIBED', 'Different from the listing'], ['EXCHANGE', 'Exchange request'], ['OTHER', 'Another reason'],
 ]);
 const returnStatusLabels = new Map([
   ['REQUESTED', 'Pending review'], ['APPROVED', 'Approved'], ['REJECTED', 'Declined'],
@@ -21,14 +21,53 @@ function renderOrderReturnControl(orderId, item, available) {
           ${Array.from(returnReasonLabels, ([value, label]) => `<option value="${value}">${label}</option>`).join('')}
         </select></label>
       </div>
-      <label>Details (optional)<textarea name="notes" maxlength="600" rows="3"></textarea></label>
+      <label>Details (include desired size or colour for exchanges)<textarea name="notes" maxlength="600" rows="3"></textarea></label>
+      <small>Exchange requests require review. No replacement is reserved or dispatched here.</small>
       <button type="submit" class="btn btn-gold btn-sm">Submit request</button>
       <p class="return-form-message" role="status"></p>
     </form>
   </details>`;
 }
 
-function renderReturnCard(request, portal) {
+function exchangeControls(row,admin){
+  if(row.reason!=='EXCHANGE'||row.status!=='APPROVED')return '';
+  const labels={INSPECTED:'Inspection passed',FAILED:'Inspection failed',DISPATCHED:'Replacement dispatched',DELIVERED:'Replacement delivered'};
+  const text=labels[row.exchangeStage]||'Awaiting return inspection';
+  const summary='<p><strong>'+text+'</strong>'+(row.replacementSku?' · '+escapeHtml(row.replacementSku)+' · Tracking '+escapeHtml(row.exchangeTracking):'')+'</p>';
+  if(!admin||['FAILED','DELIVERED'].includes(row.exchangeStage))return summary;
+  let fields;
+  if(!row.exchangeStage)fields=`
+    <label>Returned item inspection<select name="stage" required>
+    <option value="">Select result</option><option value="INSPECTED">Received and passed</option><option value="FAILED">Failed inspection</option></select></label>
+    <label>Reason if failed<textarea name="response" maxlength="600"></textarea></label>`;
+  else if(row.exchangeStage==='INSPECTED')fields=`
+    <input type="hidden" name="stage" value="DISPATCHED">
+    <label>Same product, equal price SKU<input name="sku" required maxlength="120"></label>
+    <label>Carrier tracking reference<input name="tracking" required maxlength="80"></label>
+    <p>Record a confirmed dispatch only. This deducts replacement stock. Carrier booking is separate.</p>`;
+  else fields='<input type="hidden" name="stage" value="DELIVERED"><p>Confirm receipt of the replacement.</p>';
+  return summary+`<form class="return-form" data-exchange="${escapeHtml(row.id)}">${fields}
+    <button class="btn btn-gold btn-sm">Record update</button><p role="status"></p></form>`;
+}
+
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(!form.matches('[data-exchange]'))return;
+  event.preventDefault();
+  const token=state.adminToken,button=form.querySelector('button');
+  if(!token||button.disabled)return;
+  const body=Object.fromEntries(new FormData(form));
+  if(body.stage==='INSPECTED')delete body.response;
+  if(!confirm('Record this exchange update?'))return;
+  button.disabled=true;
+  try{
+    await returnApi('/api/v1/admin/returns/'+encodeURIComponent(form.dataset.exchange)+'/exchange',token,'PATCH',body);
+    if(token===state.adminToken)await loadOrderReturns('admin',returnPanels.get('admin').offset,'Exchange updated.');
+  }catch(error){form.querySelector('[role=status]').textContent=error.message;}
+  finally{button.disabled=false;}
+});
+
+function renderReturnCard(request, portal, enabled) {
   const showDecision = portal === 'admin' && request.status === 'REQUESTED';
   return `<article class="return-card">
     <header>
@@ -44,6 +83,7 @@ function renderReturnCard(request, portal) {
     </div>`).join('')}
     <p class="return-meta">${escapeHtml(returnReasonLabels.get(request.reason) || request.reason)} · Requested ${returnDate.format(new Date(request.createdAt))}</p>
     ${request.response ? `<div class="return-response"><strong>Response from JIKIO</strong><p class="return-note">${escapeHtml(request.response)}</p></div>` : ''}
+    ${exchangeControls(request,portal==='admin'&&enabled)}
     ${showDecision ? `<details class="return-control">
       <summary>Review request</summary>
       <form class="return-form" data-return-decision="${escapeHtml(request.id)}">
@@ -100,7 +140,7 @@ async function loadOrderReturns(portal, offset = 0, confirmation = '') {
     if (view.requestId !== requestId || state[`${portal}Token`] !== token) return;
     view.offset = offset;
     if (result.hasMore) view.pageSize = result.data.length;
-    view.rows.innerHTML = result.data.map(request => renderReturnCard(request, portal)).join('');
+    view.rows.innerHTML = result.data.map(request => renderReturnCard(request, portal, result.exchangeEnabled)).join('');
     view.message.textContent = confirmation || (result.data.length ? '' : portal === 'customer'
       ? 'No return requests yet. You can start one from a delivered order.' : 'No requests in this queue.');
     view.pagination.hidden = !offset && !result.hasMore;
@@ -124,6 +164,7 @@ document.addEventListener('submit', async event => {
   button.disabled = true;
   message.textContent = '';
   try {
+    if(input.get('reason')==='EXCHANGE'&&!input.get('notes')?.trim())throw Error('Enter your preferred size or colour.');
     await returnApi(`/api/v1/customer/orders/${encodeURIComponent(orderId)}/returns`, token, 'POST', {
       orderItemId, quantity: Number(input.get('quantity')), reason: input.get('reason'), notes: input.get('notes'),
     });

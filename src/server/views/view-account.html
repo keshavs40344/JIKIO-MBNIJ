@@ -13,6 +13,13 @@
         <button type="button" class="btn btn-outline-gold btn-sm" onclick="staffPanel('customer')">Check invitations and stores</button>
         <div id="customer-staff" role="status"></div>
       </details>
+      <details class="account-card" ontoggle="if(this.open) loadBuyerRequests()">
+        <summary>Questions and deletion requests</summary>
+        <div id="buyer-requests"></div>
+        <p>Account deletion requires review. A request leaves your account and order history intact. You can withdraw it while it is under review. Eligible accounts have a 30-day waiting period before final confirmation.</p>
+        <button class="btn btn-outline-dark" type="button" onclick="requestRemoval()">Request account deletion</button>
+        <p id="buyer-request-status" role="status"></p>
+      </details>
       <div class="account-dashboard-grid">
         <div class="account-card profile-card">
           <div class="profile-header">
@@ -37,10 +44,18 @@
           </div>
           <section class="account-privacy" aria-labelledby="account-privacy-title">
             <h3 id="account-privacy-title">Browsing privacy</h3>
-            <label><input type="checkbox" id="account-history-enabled" onchange="setRecentHistoryEnabled(this.checked)"> Remember recently viewed products in this tab</label>
-            <p class="account-help">Browsing history is stored in this tab. Your wishlist is stored in this browser and is not synced across devices.</p>
-            <button type="button" class="btn btn-outline-dark" onclick="clearRecentlyViewed()">Clear browsing history</button>
-            <button type="button" class="btn btn-outline-dark" onclick="clearDeviceWishlist()">Clear browser wishlist</button>
+            <label><input type="checkbox" id="account-history-enabled" onchange="setRecentHistoryEnabled(this.checked)"> Remember searches and recently viewed products in this tab</label>
+            <p class="account-help">History is stored in this tab. Back up up to 200 available marketplace items to your account. Restoring adds them to this browser. Collection names stay on this device.</p>
+            <button type="button" class="btn btn-outline-dark" onclick="clearRecentlyViewed()">Clear viewed products</button>
+            <label><input id="wishlist-sync" type="checkbox" onchange="setWishlistSync(this.checked)"> Sync account wishlist until this page reloads</label>
+            <p>Uses your account list instead of this browser’s list. Changes save automatically. Reopen Wishlist or return to this window to refresh. Your browser list stays separate.</p>
+            <button type="button" class="btn btn-outline-dark" data-local-wishlist onclick="clearDeviceWishlist()">Clear browser wishlist</button>
+            <button type="button" class="btn btn-outline-dark" data-local-wishlist onclick="savedAccountAction('backup')">Back up wishlist</button>
+            <button type="button" class="btn btn-outline-dark" data-local-wishlist onclick="savedAccountAction('restore')">Restore wishlist</button>
+            <button type="button" class="btn btn-outline-dark" data-local-wishlist onclick="savedAccountAction('erase')">Delete wishlist backup</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('forget')">Remove saved address</button>
+            <button type="button" class="btn btn-outline-dark" onclick="savedAccountAction('export')">Download profile, saved details and orders</button>
+            <p role="status" id="saved-account-status"></p>
           </section>
         </div>
 

@@ -2,7 +2,7 @@
 
 | Area | Current implementation | Remaining release work |
 | --- | --- | --- |
-| Customer | Marketplace and seller storefronts, scoped simulated checkout and returns, verified reviews and configurable Watch & Shop | Live checkout, return pickup, refunds and support |
+| Customer | Marketplace and seller storefronts, scoped simulated checkout, scheduled shipping offers, reviewed empty-account deletion, manual exchange tracking, verified reviews, on-device photo and category matching, moderated product videos, package progress, size charts, configurable PIN estimates and Watch & Shop | Live checkout, return pickup, refunds and support |
 | Seller | Application and status views, approved-seller catalogue, stock, orders and settlement views | Complete KYC review flow, staff permissions, live DNS and HTTPS setup for seller domains, and store branding |
 | Owner | TOTP sign-in, seller and product moderation, category and tax controls, integration settings | Staff permissions, campaign and sponsored listing management |
 | Data | Express uses PostgreSQL when `DATABASE_URL` is configured. Accounts, sessions, listings, stock, orders, fulfillment and ledger persist. | Backup and restore drills, multi-instance operational testing |

@@ -302,6 +302,8 @@ export interface FulfilmentSubOrderRecord {
 }
 
 export interface CustomerOrderRecord {
+  shippingOffer?: string;
+  demoShippingCoupon?: boolean;
   storeSellerId?: string | null;
   id: string;
   customerId: string;

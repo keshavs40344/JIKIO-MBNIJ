@@ -1,3 +1,8 @@
+import {videoDecision,videoQueue,videoSubmission} from "../storefront/product-video.js";
+import { graceMs } from "../database/buyer-inquiries.js";
+import { shippingOffer } from "../storefront/shipping-offer.js";
+import { transitZones } from "../storefront/transit.js";
+import { chartInput } from "../storefront/size-chart.js";
 import { customerOrder } from "./customer-order.js";
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
@@ -7,15 +12,17 @@ import { rankCatalogue } from "../storefront/search-ranking.js";
 import { createAuthAttemptGuard } from "../middleware/auth-attempt-guard.js";
 import { createCorsAndOriginGuard } from "../middleware/origin-guard.js";
 import { allPageViews, publicPageViews, customerPageViews, readPageView, readPortalBundle } from "./page-views.js";
+import { parseStorefrontDraftSave } from "../storefront/storefront-draft.js";
 import { listedForChannel, storefrontRouting } from "../storefront/channels.js";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import path from "path";
 import { z } from "zod";
+import { MAX_INVENTORY_STOCK } from "../database/marketplace-helpers.js";
 import { FoundationRepository } from "../database/repository.js";
 import type { MarketplaceRepository } from "../database/repository.interface.js";
 import { reviewPageSize } from "../types/product-review.js";
-import { returnDecisions, returnPageSize, returnReasons } from "../types/order-return.js";
+import { returnDecisions, returnPageSize, returnReasons, sellerReturnStatuses } from "../types/order-return.js";
 import { TokenService } from "../auth/token.service.js";
 import { SessionManager } from "../auth/session-manager.js";
 import { PasswordService } from "../auth/password.service.js";
@@ -78,7 +85,7 @@ const returnSubmission = z.strictObject({
   quantity: z.number().int().min(1).max(2147483647),
   reason: z.enum(returnReasons),
   notes: z.string().trim().max(600).optional(),
-});
+}).refine(row=>row.reason!=="EXCHANGE"||!!row.notes);
 const returnDecision = z.strictObject({
   decision: z.enum(returnDecisions),
   response: z.string().trim().max(600).optional(),
@@ -120,6 +127,26 @@ const catalogueQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100000).optional(),
 }).refine(value => (value.minPrice ?? 0) <= (value.maxPrice ?? Infinity));
 
+const variantMoney = z.number().min(0.01).max(9_999_999_999.99).refine(value => Number(value.toFixed(2)) === value, 'Use whole paise.');
+const variantFields = {
+  sku: z.string().trim().min(1).max(120),
+  price: variantMoney,
+  mrp: variantMoney.optional(),
+  costPrice: variantMoney.nullable().optional(),
+  availableStock: z.number().int().min(0).max(MAX_INVENTORY_STOCK),
+  colorName: z.string().trim().min(1).max(80).optional(),
+  colorHex: z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional(),
+  sizeName: z.string().trim().min(1).max(80).optional(),
+};
+const createSellerVariants = z.array(z.strictObject({ ...variantFields, reservedStock: z.literal(0).optional() }))
+  .min(1).max(100);
+const expectedStock = z.number().int().min(0).max(2_147_483_647);
+const editSellerVariants = z.array(z.strictObject({ ...variantFields, id: z.string().trim().min(1).max(128).optional(), expectedAvailableStock: expectedStock.optional() }))
+  .min(1).max(100);
+const sellerDemoCancellation = z.strictObject({
+  reason: z.string().trim().min(1).max(200).optional(),
+});
+
 const fulfillmentUpdate = z.strictObject({
   status: z.enum(FulfilmentStatus),
   carrierName: z.string().trim().min(1).max(100).optional(),
@@ -138,6 +165,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const runtime = resolveMarketplaceMode();
   const allowSimulatedCheckout = process.env.NODE_ENV !== "production" &&
     (deps?.allowSimulatedCheckout ?? process.env.NODE_ENV === "test");
+  const transit=transitZones();
   const app = express();
   const storefronts = storefrontRouting(process.env.JIKIO_STOREFRONT_BASE_DOMAIN, process.env.JIKIO_VERIFIED_STOREFRONT_HOSTS);
   const publicSeller = async (slug: string, allowLegacyId = false) => {
@@ -196,6 +224,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   } }));
 
+  const filledDemo=runtime.mode==="demo"&&repo instanceof FoundationRepository&&
+    process.env.IKIO_EXPANDED_DEMO==="true"&&allowSimulatedCheckout;
+  if(filledDemo)app.get("/demo-showcase.js",(_req,res)=>{
+    res.set("Cache-Control","no-store").sendFile(path.resolve(publicRoot,"../site/showcase.js"));
+  });
   const authAttemptGuard = createAuthAttemptGuard();
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
   const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
@@ -534,6 +567,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const seller = await repo.findSellerProfileById(result.product.sellerId);
+      const sizeChart=(await repo.sizeCharts.read(result.product.id)).rows.filter(row=>
+        result.variants.some(v=>v.sizeName.trim()===row.size));
       const sanitized = sanitizePublicProduct({
         product: result.product,
         variants: result.variants,
@@ -542,11 +577,120 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       });
       res.status(200).json({
         success: true,
-        data: sanitized,
+        data: {...sanitized,sizeChart,transit:transit.get(result.product.sellerId)??
+          (filledDemo?{"847211":[1,2],"110001":[3,5],"400001":[4,6],"560001":[4,7]}:undefined),
+          ...(filledDemo?{sampleFit:true}:{})},
       });
     } catch (err) {
       next(err);
     }
+  });
+
+  const inquiryText = z.string().trim().min(5).max(500);
+  const inquiryOffset = z.coerce.number().int().min(0).max(100000).default(0);
+  const publicText = inquiryText.refine(text=>!/@|https?:|www\.|(?:\d[\s()+-]*){8}/i.test(text));
+  const inquiryReview = z.discriminatedUnion("status",[
+    z.strictObject({status:z.literal("PUBLISHED"), publicQuestion:publicText,answer:publicText}),
+    z.strictObject({status:z.literal("DECLINED")}),
+    z.strictObject({status:z.literal("CLEAR_ERASURE")}),
+    z.strictObject({status:z.literal("REVIEWING")}),
+  ]);
+  app.get("/api/v1/products/:slug/questions", async(req,res)=>{
+    const listing=await listingFor(req,String(req.params.slug));
+    if(!listing)throw new ResourceNotFoundError("Product not found.");
+    const page=inquiryOffset.safeParse(req.query.offset);
+    if(!page.success){res.status(400).json({success:false});return;}
+    const rows=await repo.inquiries.list({productId:listing.product.id,status:"PUBLISHED"},page.data);
+    res.set("Cache-Control","private, no-store");
+    const video=await repo.videos.read(listing.product.id);
+    let videoId=video?.status==="APPROVED"&&video.sellerId===listing.product.sellerId?video.videoId:null;
+    // A moderated record always takes precedence, including revocation.
+    if(!video)try {
+      const ids=JSON.parse(process.env.IKIO_PRODUCT_VIDEOS_JSON || "{}");
+      const id=ids[listing.product.slug];
+      if(typeof id==="string" && /^[A-Za-z0-9_-]{11}$/.test(id)) videoId=id;
+    } catch { /* Invalid optional video configuration must not hide questions. */ }
+    res.json({success:true,videoId,...(filledDemo&&!video&&!videoId?{sampleReel:true}:{}),hasMore:rows.length>20,
+      data:rows.slice(0,20).map(({publicQuestion,answer})=>({question:publicQuestion,answer}))});
+  });
+
+  app.post("/api/v1/products/:slug/questions", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const input=z.strictObject({message:inquiryText}).safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const listing=await listingFor(req,String(req.params.slug));
+    if(!listing)throw new ResourceNotFoundError("Product not found.");
+    const row=await repo.inquiries.submit({buyerId:req.user!.userId,productId:listing.product.id,
+      title:listing.product.title,message:input.data.message});
+    res.status(row?201:409).json({success:!!row});
+  });
+
+  const deletionAllowed=process.env.IKIO_EMPTY_ACCOUNT_ERASURE==="enabled";
+  app.post("/api/v1/customer/inquiries/:id/erase",authenticate,authAttemptGuard("customer"),async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const input=z.strictObject({confirm:z.literal("DELETE"),password:z.string().min(1).max(72)
+      .refine(value=>Buffer.byteLength(value)<=72)}).safeParse(req.body);
+    if(!deletionAllowed||!input.success){res.status(400).json({success:false});return;}
+    const buyer=req.user!.userId,id=String(req.params.id);
+    const user=await repo.findUserById(buyer);
+    if(!user?.isActive||user.isMfaEnabled||!await PasswordService.verify(input.data.password,user.passwordHash)){
+      res.status(403).json({success:false});return;
+    }
+    const audit=AuditLogger.createSecurityEvent({actorId:null,actorRole:UserRole.CUSTOMER,
+      action:"EMPTY_ACCOUNT_ERASED",targetType:"BuyerInquiry",targetId:id,clientIp:req.ip,details:{}});
+    const ok=await repo.eraseEmptyAccount(buyer,id,user.passwordHash,audit);
+    res.status(ok?200:409).json({success:ok});
+  });
+
+  app.post("/api/v1/customer/deletion-request", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    if(!z.strictObject({confirm:z.literal(true)}).safeParse(req.body).success){
+      res.status(400).json({success:false});return;
+    }
+    const row=await repo.inquiries.submit({buyerId:req.user!.userId,productId:null,
+      title:"Account deletion request",message:"Request for account and personal data deletion."});
+    res.status(row?201:409).json({success:!!row});
+  });
+
+  app.get("/api/v1/customer/inquiries", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const page=inquiryOffset.safeParse(req.query.offset);
+    if(!page.success){res.status(400).json({success:false});return;}
+    const rows=await repo.inquiries.list({buyerId:req.user!.userId},page.data);
+    res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
+      data:rows.slice(0,20).map(({id,title,message,status,answer,clearedAt,createdAt})=>({id,title,message,status,
+        ...(deletionAllowed&&clearedAt&&status==="REVIEWING"?{
+          canErase:createdAt.getTime()+graceMs<=Date.now(),eligibleAfter:new Date(createdAt.getTime()+graceMs)
+        }:{}),answer:status==="PUBLISHED"?answer:null}))});
+  });
+
+  app.delete("/api/v1/customer/inquiries/:id", authenticate, async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const ok=await repo.inquiries.decide(String(req.params.id),req.user!.userId,{status:"WITHDRAWN"});
+    res.status(ok?200:404).json({success:ok});
+  });
+
+  app.get("/api/v1/admin/inquiries", authenticate, async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const page=z.object({status:z.enum(["OPEN","PUBLISHED","REVIEWING"]).default("OPEN"),offset:inquiryOffset}).safeParse(req.query);
+    if(!page.success){res.status(400).json({success:false});return;}
+    const rows=await repo.inquiries.list({status:page.data.status},page.data.offset);
+    res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
+      data:rows.slice(0,20).map(({id,title,message,status,productId,buyerId,publicQuestion,answer,clearedAt})=>
+        ({id,title,message,status,productId,publicQuestion,answer,...(!productId?{buyerId,...(deletionAllowed?{erasureCleared:!!clearedAt}:{})}:{})}))});
+  });
+
+  app.patch("/api/v1/admin/inquiries/:id", authenticate, async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input=inquiryReview.safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const id=String(req.params.id);
+    const ok=input.data.status==="CLEAR_ERASURE"?
+      deletionAllowed&&await repo.inquiries.clearForRemoval(id,req.user!.userId):
+      await repo.inquiries.decide(id,req.user!.userId,input.data);
+    if(ok)await auditLogger.logSecurityEvent({actorId:req.user!.userId,actorRole:req.user!.role,
+      targetType:"BuyerInquiry",targetId:id,action:"INQUIRY_REVIEWED",clientIp:req.ip,details:{status:input.data.status}});
+    res.status(ok?200:409).json({success:ok});
   });
 
   app.get("/api/v1/products/:slug/reviews", optionalAuthenticate, async (req, res) => {
@@ -626,6 +770,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CART REPRICING
   // --------------------------------------------------------------------------
+  // This offer is restricted to the isolated memory checkout. No production promotion is implied.
+  const demoCoupon = allowSimulatedCheckout && repo instanceof FoundationRepository ? "IKIODEMO" : null;
+  const activeOffer=shippingOffer();
+  const couponValid=(value:unknown,offer?:string)=>value===undefined||value===offer||!!demoCoupon&&value===demoCoupon;
+
   app.post("/api/v1/cart/reprice", async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const parsed = cartItems.safeParse(req.body?.items);
@@ -635,8 +784,13 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      const repriced = await repo.repriceCart(parsed.data, scope?.id);
-      res.status(200).json({ success: true, data: repriced });
+      const offer=activeOffer();
+      if(!couponValid(req.body.coupon,offer)){
+        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
+        return;
+      }
+      const repriced=req.body.coupon ? await repo.repriceCart(parsed.data,scope?.id,true) : await repo.repriceCart(parsed.data,scope?.id);
+      res.status(200).json({ success: true, data: {...repriced,shippingOffer:offer,...(demoCoupon?{demoCoupon}:{})} });
     } catch (err) {
       next(err);
     }
@@ -848,6 +1002,55 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   // --------------------------------------------------------------------------
   // CUSTOMER PROFILE & ORDERS
   // --------------------------------------------------------------------------
+  const savedRoute = "/api/v1/customer/saved";
+  app.get(savedRoute, authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const userId = req.user!.userId;
+    const [address,products] = await Promise.all([repo.deliveryAddress(userId),repo.savedProducts(userId)]);
+    res.set("Cache-Control","private, no-store").json({success:true,data:{address,products}});
+  });
+  app.put(savedRoute, authenticate, async (req,res) => {
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const userId = req.user!.userId;
+    const input = z.union([
+      z.object({address:checkoutAddress.strict().extend({phone:z.string().regex(/^[0-9]{10}$/)}).nullable()}).strict(),
+      z.object({products:z.array(z.string().min(1).max(120)).max(200)}).strict()
+    ]).safeParse(req.body);
+    if (!input.success) {
+      res.status(400).json({success:false,error:{message:"Check your saved details."}});
+      return;
+    }
+    if ("address" in input.data) await repo.saveDeliveryAddress(userId,input.data.address);
+    else {
+      const ids = [...new Set(input.data.products)];
+      const visible = new Set((await repo.listApprovedProducts({})).map(x=>x.product.id));
+      if(ids.some(id=>!visible.has(id))) {
+        res.status(409).json({success:false,error:{message:"Only available marketplace items can be backed up."}});
+        return;
+      }
+      await repo.replaceSavedProducts(userId,ids);
+    }
+    res.set("Cache-Control","private, no-store").json({success:true});
+  });
+
+  app.get("/api/v1/customer/wishlist",authenticate,async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    res.set("Cache-Control","private, no-store").json({success:true,data:await repo.savedProducts(req.user!.userId)});
+  });
+  app.patch("/api/v1/customer/wishlist",authenticate,async(req,res)=>{
+    RbacGuard.checkRole(req.user,[UserRole.CUSTOMER]);
+    const parsed=z.strictObject({productId:z.string().min(1).max(120),saved:z.boolean()}).safeParse(req.body);
+    if(!parsed.success){res.status(400).json({success:false});return;}
+    const {productId,saved}=parsed.data;
+    if(saved){
+      const scope=await storefrontFor(req);
+      const listings=await repo.listApprovedProducts({storefrontSellerId:scope?.id});
+      if(!listings.some(item=>item.product.id===productId))throw new ResourceNotFoundError("Unavailable product");
+    }
+    const ok=await repo.changeSavedProduct(req.user!.userId,productId,saved);
+    res.set("Cache-Control","private, no-store").status(ok?200:409).json({success:ok});
+  });
+
   app.get("/api/v1/customer/profile", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       RbacGuard.checkRole(req.user, [UserRole.CUSTOMER, UserRole.APPROVED_SELLER, UserRole.SUPER_ADMIN]);
@@ -916,14 +1119,47 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const initialStatus = isPaytm ? OrderPaymentStatus.PENDING : OrderPaymentStatus.PAID;
 
       const scope = await storefrontFor(req, req.body.storefront ?? req.query.store);
-      const order = await repo.createCustomerOrder(
+      const demoShippingCoupon=!!demoCoupon&&req.body.coupon===demoCoupon;
+      const offerCode=demoShippingCoupon?undefined:req.body.coupon;
+      const key = req.get("Idempotency-Key");
+      if (key !== undefined && (isPaytm || !z.string().uuid().safeParse(key).success)) {
+        res.status(400).json({success:false,error:{message:"Use a UUID retry key for demo orders only."}});
+        return;
+      }
+      const idempotencyKey = key ? "demo:" + key.toLowerCase() : undefined;
+      const buyer = req.user!.userId;
+      const previous = idempotencyKey && await repo.findOrderByIdempotencyKey?.(idempotencyKey, buyer);
+      if(!previous&&(!couponValid(req.body.coupon,activeOffer())||(demoShippingCoupon&&isPaytm))){
+        res.status(400).json({success:false,error:{message:"Invalid or unavailable offer."}});
+        return;
+      }
+      const order = previous || await repo.createCustomerOrder(
         req.user!.userId,
         req.user!.email,
         parsedItems.data,
         address.data,
         initialStatus,
-        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id }
+        { paymentMethod: isPaytm ? "PAYTM" : "DEMO", storefrontSellerId: scope?.id, idempotencyKey, demoShippingCoupon, shippingOffer:offerCode }
       );
+
+      if (idempotencyKey) {
+        const lines = (items: {variantId:string;quantity:number}[]) => {
+          const totals = new Map<string,number>();
+          for (const line of items) totals.set(line.variantId,(totals.get(line.variantId) ?? 0)+line.quantity);
+          return JSON.stringify([...totals].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0));
+        };
+        if (order.shippingOffer!==offerCode || !!order.demoShippingCoupon !== demoShippingCoupon || order.customerId !== buyer || (order.storeSellerId ?? null) !== (scope?.id ?? null)
+          || Object.entries(address.data).some(([k,v]) => order.shippingAddress[k as keyof typeof address.data] !== v)
+          || lines(order.subOrders.flatMap(part => part.items)) !== lines(parsedItems.data)) {
+          res.status(409).json({success:false,error:{message:"This checkout key was already used with different order details."}});
+          return;
+        }
+        res.set("Cache-Control","private, no-store");
+        if (previous) {
+          res.status(200).json({success:true,data:customerOrder(order),payment:null});
+          return;
+        }
+      }
 
       let paymentDetails: any = null;
       if (isPaytm) {
@@ -1042,7 +1278,35 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     const { status, offset } = filter.data;
     const rows = await repo.listOrderReturns({ status: status === "ALL" ? undefined : status }, offset);
-    res.json({ success: true, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+    res.json({ success: true, exchangeEnabled:manualExchanges||allowSimulatedCheckout, data: rows.slice(0, returnPageSize), hasMore: rows.length > returnPageSize });
+  });
+
+  const exchangeStep=z.discriminatedUnion("stage",[
+    z.strictObject({stage:z.literal("INSPECTED")}),
+    z.strictObject({stage:z.literal("FAILED"),response:z.string().trim().min(1).max(600)}),
+    z.strictObject({stage:z.literal("DISPATCHED"),sku:z.string().trim().min(1).max(120),
+      tracking:z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/)}),
+    z.strictObject({stage:z.literal("DELIVERED")}),
+  ]);
+  const manualExchanges=process.env.IKIO_MANUAL_EXCHANGES==="enabled";
+  app.patch("/api/v1/admin/returns/:id/exchange",authenticate,async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    if(!manualExchanges&&!allowSimulatedCheckout){
+      res.status(403).json({success:false,error:{message:"Manual exchanges are disabled."}});return;
+    }
+    const input=exchangeStep.safeParse(req.body);
+    if(!input.success){
+      res.status(400).json({success:false,error:{message:"Check the exchange details."}});return;
+    }
+    const id=String(req.params.id);
+    const audit=AuditLogger.createSecurityEvent({
+      actorId:req.user!.userId,actorRole:req.user!.role,action:"EXCHANGE_UPDATED",
+      targetType:"ReturnRequest",targetId:id,clientIp:req.ip,details:{stage:input.data.stage},
+    });
+    if(!await repo.advanceExchange(id,input.data,audit,!manualExchanges)){
+      res.status(409).json({success:false,error:{message:"Refresh the request. Check eligibility, matching price, SKU and stock."}});return;
+    }
+    res.json({success:true});
   });
 
   app.patch("/api/v1/admin/returns/:id", authenticate, async (req, res) => {
@@ -1201,6 +1465,40 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     res.json({ success: true, data: { ...linkInfo(profile), requestedStoreDomain: profile.requestedStoreDomain ?? null } });
   });
 
+  // Draft data is private to the authenticated approved seller. Saving does not publish.
+  app.get("/api/v1/seller/storefront/draft", authenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    res.json({ success: true, data: await repo.getSellerStorefrontDraft(profile.id) });
+  });
+
+  app.put("/api/v1/seller/storefront/draft", authenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved storefront not found.");
+    const input = parseStorefrontDraftSave(req.body);
+    if (!input) {
+      res.status(400).json({ success: false, error: { message: "Invalid storefront draft." } });
+      return;
+    }
+    if (input.config.featuredSlug !== null) {
+      const listing = await repo.findProductBySlug(input.config.featuredSlug);
+      if (!listing || !listedForChannel(listing.product, profile.id)) {
+        res.status(400).json({ success: false, error: { message: "Choose an available listing from your own storefront." } });
+        return;
+      }
+    }
+    const saved = await repo.saveSellerStorefrontDraft(profile.id, input.expectedRevision, input.config);
+    if (!saved) {
+      res.status(409).json({ success: false, error: { message: "Draft changed. Reload the latest revision before saving." } });
+      return;
+    }
+    res.json({ success: true, data: saved });
+  });
+
   app.put("/api/v1/seller/storefront/domain-request", authenticate, async (req, res) => {
     RbacGuard.assertApprovedSeller(req.user!);
     const profile = await repo.findSellerProfileByUserId(req.user!.userId);
@@ -1215,10 +1513,74 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     res.json({ success: true, data: { requestedStoreDomain: domain } });
   });
 
+  const ownedProduct=async(req:Request)=>{
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile=await repo.findSellerProfileByUserId(req.user!.userId);
+    const id=String(req.params.id);
+    if(profile?.verificationStatus!==VerificationStatus.APPROVED)throw new ResourceNotFoundError("Listing not found.");
+    const item=(await repo.listSellerProducts(profile.id)).find(item=>item.product.id===id);
+    if(!item)throw new ResourceNotFoundError("Listing not found.");
+    return {id,sellerId:profile.id,sizes:[...new Set(item.variants.map(v=>v.sizeName.trim()))].filter(Boolean)};
+  };
+  const sellerVideo="/api/v1/seller/products/:id/video";
+  app.get(sellerVideo,authenticate,async(req,res)=>{
+    const {id,sellerId}=await ownedProduct(req);
+    const row=await repo.videos.read(id);
+    if(row&&row.sellerId!==sellerId)throw new ResourceNotFoundError("Listing not found.");
+    res.set("Cache-Control","private, no-store").json({success:true,data:row?
+      {revision:row.revision,status:row.status,videoId:row.videoId}:{revision:0,status:"NONE"}});
+  });
+  app.put(sellerVideo,authenticate,async(req,res)=>{
+    const {id,sellerId}=await ownedProduct(req);
+    const input=videoSubmission.safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const ok=await repo.videos.submit(id,sellerId,input.data);
+    res.status(ok?200:409).json({success:ok});
+  });
+  app.get("/api/v1/admin/product-videos",authenticate,async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input=videoQueue.safeParse(req.query);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const rows=await repo.videos.list(input.data.status,input.data.offset);
+    const data=await Promise.all(rows.slice(0,20).map(async({productId,revision,videoId,sellerId})=>{
+      const product=await repo.findProductById(productId);
+      return {productId,revision,videoId,sellerId,title:product?.title??"Unavailable listing"};
+    }));
+    res.set("Cache-Control","private, no-store").json({success:true,data,hasMore:rows.length>20});
+  });
+  app.patch("/api/v1/admin/product-videos/:id",authenticate,async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input=videoDecision.safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const id=String(req.params.id);
+    const ok=await repo.videos.review(id,req.user!.userId,input.data);
+    if(ok)await auditLogger.logSecurityEvent({actorId:req.user!.userId,actorRole:req.user!.role,
+      action:"PRODUCT_VIDEO_REVIEWED",targetType:"Product",targetId:id,clientIp:req.ip,details:input.data});
+    res.status(ok?200:409).json({success:ok});
+  });
+
+  const chartPath="/api/v1/seller/products/:id/size-chart";
+  app.get(chartPath,authenticate,async(req,res)=>{
+    const {id,sizes}=await ownedProduct(req);
+    const chart=await repo.sizeCharts.read(id);
+    res.set("Cache-Control","private, no-store").json({success:true,data:{...chart,sizes}});
+  });
+  app.put(chartPath,authenticate,async(req,res)=>{
+    const {id,sizes,sellerId}=await ownedProduct(req);
+    const parsed=chartInput.safeParse(req.body);
+    if(!parsed.success||parsed.data.rows.some(row=>!sizes.includes(row.size))){
+      res.status(400).json({success:false,error:{message:"Use listing sizes and positive centimetres with one decimal place."}});
+      return;
+    }
+    const chart=await repo.sizeCharts.save(id,sellerId,parsed.data);
+    if(!chart){res.status(409).json({success:false,error:{message:"This chart changed. Reopen the editor before saving."}});return;}
+    res.json({success:true,data:chart});
+  });
+
   app.patch("/api/v1/seller/products/:id/channel", authenticate, async (req, res) => {
     RbacGuard.assertApprovedSeller(req.user!);
-    const { marketplaceListed, storeListed = true } = req.body ?? {};
-    if (typeof marketplaceListed !== "boolean" || typeof storeListed !== "boolean" || (!marketplaceListed && !storeListed)) {
+    const { marketplaceListed, storeListed: requestedStore } = req.body ?? {};
+    if (typeof marketplaceListed !== "boolean" || (requestedStore !== undefined && typeof requestedStore !== "boolean") || (!marketplaceListed && requestedStore === false)) {
       res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
       return;
     }
@@ -1228,7 +1590,17 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if (profile?.verificationStatus !== VerificationStatus.APPROVED || item?.sellerId !== profile.id) {
       throw new ResourceNotFoundError("Listing not found.");
     }
-    await repo.updateProduct(id, { marketplaceListed, storeListed });
+    // Legacy clients send only marketplaceListed. Never opt a seller into a shop implicitly.
+    if (!marketplaceListed && requestedStore === undefined && item.storeListed === false) {
+      res.status(400).json({ success: false, error: { message: "Choose a sales channel, or unpublish the listing." } });
+      return;
+    }
+    const channels = await repo.updateProductChannels(id, profile.id, marketplaceListed, requestedStore);
+    if (!channels) {
+      res.status(409).json({ success: false, error: { message: "Listing channels changed. Reload before trying again." } });
+      return;
+    }
+    const { storeListed } = channels;
     await auditLogger.logSecurityEvent({
       actorId: req.user!.userId, actorRole: req.user!.role, action: "SELLER_LISTING_CHANNEL_CHANGED",
       targetType: "Product", targetId: id, clientIp: req.ip, details: { marketplaceListed, storeListed },
@@ -1398,7 +1770,14 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         discountConfig,
         marketplaceListed,
         storeListed,
-      } = req.body;
+      } = req.body ?? {};
+      const input = createSellerVariants.safeParse(variants);
+      if (!input.success || typeof title !== "string" || !title.trim() || title.length > 200 || typeof categoryId !== "string") {
+        res.status(400).json({success:false,error:{message: !input.success && input.error.issues.some(issue => issue.path.includes("price")) ? "Selling price must be a positive number in whole paise." : "Provide a title, category and 1–100 valid variants; stock must be a whole number and identity fields are server-managed."}});
+        return;
+      }
+      const safeVariants = input.data.map(v => ({sku:v.sku,price:v.price,mrp:v.mrp ?? v.price,costPrice:v.costPrice,
+        availableStock:v.availableStock,reservedStock:0,colorName:v.colorName ?? "Classic",colorHex:v.colorHex ?? "#000000",sizeName:v.sizeName ?? "Free Size"}));
 
       if ((marketplaceListed !== undefined && typeof marketplaceListed !== "boolean") ||
           (storeListed !== undefined && typeof storeListed !== "boolean") ||
@@ -1464,7 +1843,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
           createdAt: new Date(),
           updatedAt: new Date(),
         },
-        variants
+        safeVariants
       );
 
       await auditLogger.logSecurityEvent({
@@ -1526,7 +1905,24 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         dispatchLeadDays,
         serviceableRegions,
         discountConfig,
-      } = req.body;
+      } = req.body ?? {};
+      const input = variants === undefined ? undefined : editSellerVariants.safeParse(variants);
+      if (input && !input.success) {
+        res.status(400).json({success:false,error:{message: input.error.issues.some(issue => issue.path.includes("price")) ? "Selling price must be a positive number in whole paise." : "Provide 1–100 valid variant edits; stock must be a whole number and identity fields are server-managed."}});
+        return;
+      }
+      if (categoryId !== undefined) {
+        const category = typeof categoryId === "string" ? await repo.findCategoryById(categoryId) : null;
+        if (!category || category.isActive === false) {
+          res.status(400).json({success:false,error:{message:"Choose an active marketplace category."}});
+          return;
+        }
+      }
+      // A price/metadata edit without a stock revision may leave stock unchanged,
+      // but cannot overwrite a quantity that changed after the client read it.
+      const safeVariants = input?.success ? input.data.map(v => ({
+        ...v, expectedAvailableStock: v.expectedAvailableStock ?? v.availableStock,
+      })) : undefined;
 
       const updates: Partial<ProductRecord> = {};
       if (title !== undefined) updates.title = title;
@@ -1553,7 +1949,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       if (serviceableRegions !== undefined && Array.isArray(serviceableRegions)) updates.serviceableRegions = serviceableRegions;
       if (discountConfig !== undefined) updates.discountConfig = discountConfig;
 
-      const result = await repo.updateProduct(productId, updates, variants);
+      const result = await repo.updateProduct(productId, updates, safeVariants);
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1562,7 +1958,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "Product",
         targetId: productId,
         clientIp: req.ip,
-        details: { updates, variantsCount: variants?.length },
+        details: { updates, variantsCount: safeVariants?.length },
       });
 
       res.status(200).json({ success: true, data: result });
@@ -1665,11 +2061,15 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   app.patch("/api/v1/seller/variants/:id/stock", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const variantId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { availableStock } = req.body;
-      if (!Number.isSafeInteger(availableStock) || availableStock < 0) {
-        res.status(400).json({ success: false, error: { message: "availableStock must be a non-negative whole number." } });
+      const parsed = z.strictObject({
+        availableStock: z.number().int().min(0).max(MAX_INVENTORY_STOCK),
+        expectedAvailableStock: expectedStock,
+      }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Provide availableStock (0–1000000) and the previously displayed expectedAvailableStock, both whole numbers." } });
         return;
       }
+      const { availableStock, expectedAvailableStock } = parsed.data;
 
       const variant = await repo.findVariantById(variantId);
       if (!variant) {
@@ -1687,11 +2087,35 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         }
       }
 
-      await repo.updateVariantStock(variantId, availableStock);
+      await repo.updateVariantStock(variantId, availableStock, expectedAvailableStock);
       res.status(200).json({ success: true, message: `Variant stock updated to ${availableStock}.` });
     } catch (err) {
       next(err);
     }
+  });
+
+  // Sell-side return visibility only. Buyer notes and owner decisions are not exposed here.
+  const sellerReturnQueueFilter = returnPaging.extend({
+    status: z.enum(["ALL", ...sellerReturnStatuses]).default("ALL"),
+  }).strict();
+  app.get("/api/v1/seller/returns", authenticate, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    // Owner-wide access is handled by the separate admin queue, not this seller endpoint.
+    if (req.user!.role !== UserRole.APPROVED_SELLER) {
+      res.status(403).json({success:false,error:{message:"Approved seller access required."}});
+      return;
+    }
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile = await repo.findSellerProfileByUserId(req.user!.userId);
+    if (profile?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved seller not found.");
+    const filter = sellerReturnQueueFilter.safeParse(req.query);
+    if (!filter.success) {
+      res.status(400).json({ success: false, error: { message: "Choose a valid return status or page." } });
+      return;
+    }
+    const {status, offset} = filter.data;
+    const rows = await repo.listSellerOrderReturns(profile.id, status === "ALL" ? undefined : status, offset);
+    res.json({success:true, data:rows.slice(0,returnPageSize),hasMore:rows.length>returnPageSize && offset+returnPageSize<=10000});
   });
 
   app.get("/api/v1/seller/orders", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -1704,7 +2128,12 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const subOrders = await repo.listSellerSubOrders(sellerProfile.id);
-      res.status(200).json({ success: true, data: subOrders });
+      const data = subOrders.map(({ orderPaymentMethod, ...order }) => ({ ...order,
+        cancellationAllowed: allowSimulatedCheckout && orderPaymentMethod === "DEMO" &&
+          order.paymentStatus === OrderPaymentStatus.PAID &&
+          [FulfilmentStatus.PLACED, FulfilmentStatus.PROCESSING].includes(order.status),
+      }));
+      res.status(200).json({ success: true, data });
     } catch (err) {
       next(err);
     }
@@ -1739,19 +2168,31 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
 
   app.post("/api/v1/seller/sub-orders/:id/cancel", authenticate, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      RbacGuard.assertApprovedSeller(req.user!);
+      if (req.user!.role !== UserRole.APPROVED_SELLER) {
+        res.status(403).json({ success: false, error: { message: "Only approved sellers may cancel their demo packages." } });
+        return;
+      }
+      const seller = await repo.findSellerProfileByUserId(req.user!.userId);
+      if (seller?.verificationStatus !== VerificationStatus.APPROVED) throw new ResourceNotFoundError("Approved seller not found.");
       const subOrderId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { reason } = req.body;
-
-      const subOrder = await repo.findSubOrderById(subOrderId);
-      if (!subOrder) {
-        res.status(404).json({ success: false, error: { message: "Sub-order not found." } });
+      const parsed = sellerDemoCancellation.safeParse(req.body === undefined ? {} : req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: { message: "Cancellation reason must be text of 1–200 characters, or omitted." } });
         return;
       }
 
+      const subOrder = await repo.findSubOrderById(subOrderId);
+      if (!subOrder || subOrder.sellerId !== seller.id) throw new ResourceNotFoundError("Sub-order not found.");
       OwnershipGuard.assertSellerOwnership(req.user!, subOrder.sellerId, "SubOrder");
+      if (!allowSimulatedCheckout) {
+        res.status(409).json({ success: false, error: { message: "Demo cancellation is disabled. Contact the owner for payment reconciliation." } });
+        return;
+      }
 
-      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation");
+      // Check the immutable payment method, payment status and fulfillment state inside
+      // the inventory/ledger mutation, including concurrent requests.
+      const { reason } = parsed.data;
+      const updated = await repo.cancelSubOrder(subOrderId, reason || "Seller workshop cancellation", true);
 
       await auditLogger.logSecurityEvent({
         actorId: req.user!.userId,
@@ -1760,10 +2201,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
         targetType: "FulfilmentSubOrder",
         targetId: subOrderId,
         clientIp: req.ip,
-        details: { reason, sellerLedgerReversal: updated.netSellerAmount },
+        details: { reasonProvided: reason !== undefined, sellerLedgerReversal: updated.netSellerAmount, demoOnly: true },
       });
 
-      res.status(200).json({ success: true, message: "Sub-order cancelled and inventory/settlement ledger reconciled.", data: updated });
+      res.status(200).json({ success: true, message: "Demo package cancelled; inventory and settlement ledger reconciled. No real refund initiated.", data: updated });
     } catch (err) {
       next(err);
     }

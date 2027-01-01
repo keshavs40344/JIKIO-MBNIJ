@@ -22,10 +22,14 @@ const money=n=>'₹'+n.toLocaleString('en-IN');
 const modal=document.querySelector('dialog');
 let slide=0,category='All',saved=new Set(),bag=new Map();
 const key='ikio.pages.preview.v1';
+const savedGroups=new Map();
 try {
   const data=JSON.parse(localStorage.getItem(key));
   if(data){
     saved=new Set(data.saved.filter(id=>Number.isInteger(id)&&pieces[id]));
+    if(Array.isArray(data.groups))for(const pair of data.groups){
+      if(Array.isArray(pair)&&saved.has(pair[0])&&typeof pair[1]==='string'&&pair[1].length<=40)savedGroups.set(...pair.slice(0,2));
+    }
     for(const [code,n] of data.bag) {
       if(pieces.some(p=>p.sizes.some((_,i)=>code===p.id+'-'+i))&&Number.isInteger(n)&&n>=1&&n<=9)bag.set(code,n);
     }
@@ -37,7 +41,8 @@ function badges(){
 }
 function save(){
   badges();
-  try{localStorage.setItem(key,JSON.stringify({saved:[...saved],bag:[...bag]}))}catch{}
+  for(const id of savedGroups.keys())if(!saved.has(id))savedGroups.delete(id);
+  try{localStorage.setItem(key,JSON.stringify({groups:[...savedGroups],saved:[...saved],bag:[...bag]}))}catch{}
 }
 function animate(el){el.classList.remove('enter');void el.offsetWidth;el.classList.add('enter')}
 function change(step){
@@ -190,7 +195,10 @@ function renderProduct(p){
   <strong>${money(p.price)}</strong><br><label>Size<select id="size">${p.sizes.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')}</select></label>
   <button class="primary" id="add">Add to preview bag</button><button id="keep">${saved.has(p.id)?'Remove from saved':'Save for later'}</button>
   <button class="match" data-compare="${p.id}">Compare similar pieces ↗</button>
-  <details><summary>Size & fit</summary><p>${fitNotes[p.id]||'Sample sizes · '+p.sizes.join(' / ')}</p></details>
+  <div id="piece-lookbook"></div>
+  <details><summary>Size & fit</summary><p>Illustrative demo measurements only.</p>
+  <button id="sample-unit" type="button"></button><table class="sample-fit" id="sample-fit" aria-label="Sample dimensions"></table></details>
+  <details><summary>Product questions</summary><p><b>Which finish is shown?</b><br>${p.detail}</p><p><b>Which sizes are listed?</b><br>${p.sizes.join(' · ')}. Select a size to see availability.</p></details>
   <details><summary>About this preview</summary><p>Sample prices and sizes. The campaign images illustrate the collection. No orders or returns are processed here.</p></details>
   ${isICM(p)?`<p>Sample dispatch in ${practice.dispatch} day(s) · ${practice.returns}-day return window</p>`:''}
   <h3 class="also">Style with</h3>${pairButton(pieces[companions[p.id]??icmRows[p.id-7][7]])}</div></div>`);
@@ -207,6 +215,7 @@ function renderProduct(p){
     if($('add').disabled)$('add').textContent='Unavailable';
   }
   mountLens(p);
+  mountSampleFit(p);
   $('keep').onclick=()=>{toggle(p.id);$('keep').textContent=saved.has(p.id)?'Remove from saved':'Save for later'};
   $('add').onclick=()=>{
     const code=p.id+'-'+$('size').value;
@@ -216,11 +225,37 @@ function renderProduct(p){
     bag.set(code,Math.min(9,(bag.get(code)||0)+1));save();go('cart');
   };
 }
-function showSaved(){
-  page('Saved pieces',[...saved].map(id=>{
+function showSaved(group=''){
+  const names=[...new Set([...saved].map(id=>savedGroups.get(id)).filter(Boolean))].sort();
+  if(!names.includes(group))group='';
+  const ids=[...saved].filter(id=>!group||savedGroups.get(id)===group);
+  page('Saved pieces',ids.map(id=>{
     const p=pieces[id];
     return `<div class="row"><img src="${p.img}" alt=""><div><button data-show="${id}">${p.name}</button><p>${money(p.price)}</p>${isICM(p)&&!item(p).active?'<small>Listing paused</small>':isICM(p)&&!totalStock(p)?'<small>Sold out</small>':''}</div><button data-remove="${id}">Remove</button></div>`;
   }).join('')||'<p>Use the heart on a piece to save it here.</p>');
+  if(!saved.size)return;
+  const select=document.createElement('select');
+  select.setAttribute('aria-label','Filter saved collection');
+  select.add(new Option('All saved pieces',''));
+  for(const name of names)select.add(new Option(name,name));
+  select.value=group;
+  select.onchange=()=>showSaved(select.value);
+  $('body-copy').prepend(select);
+  $('body-copy').querySelectorAll('.row').forEach((row,i)=>{
+    const input=document.createElement('input'),button=document.createElement('button');
+    input.value=savedGroups.get(ids[i])||'';
+    input.maxLength=40;
+    input.placeholder='Collection';
+    input.setAttribute('aria-label','Collection for '+pieces[ids[i]].name);
+    input.style.width='100%';
+    button.textContent='Apply collection';
+    button.onclick=()=>{
+      const name=input.value.trim().slice(0,40);
+      if(name)savedGroups.set(ids[i],name);else savedGroups.delete(ids[i]);
+      save();showSaved(group);
+    };
+    row.querySelector('div').append(input,button);
+  });
 }
 function showBag(){
   let total=0;
@@ -258,15 +293,42 @@ function handleAction(e){
   }
 }
 
-const fitNotes=[
-  'This sample drape has one size. Blouse measurements are unavailable.',
-  'Select S, M or L for the sample. Garment measurements are unavailable.',
-  'Choose the jacket label 38, 40 or 42. No body measurements are collected.',
-  'Only the sample M option is shown. Custom measurements are unavailable.',
-  'UK shoe sizing. Choose 8, 9 or 10 in this sample.',
-  'One drape size. Blouse measurements are unavailable.',
-  'One size. Length and width are unavailable.'
-];
+function mountSampleFit(p){
+  const table=$('sample-fit'),unit=$('sample-unit'),selector=$('size');
+  let inches=false;
+  const measurements=(size,i)=>{
+    switch(p.category){
+      case 'Sarees':return {Length:550,Width:112};
+      case 'Men':return {Chest:102+5*i,Waist:94+5*i,Length:74+i};
+      case 'Women':return {Chest:90+5*i,Waist:82+5*i,Length:114+i};
+      case 'Kids':return {Chest:60+5*i,Length:52+6*i};
+      case 'Bridal':return {Chest:87+5*(p.id===3?1:i),Waist:71+5*(p.id===3?1:i),Length:108};
+      case 'Footwear':return {Foot:18.5+Number(size.replace(/\D/g,''))};
+      case 'Jewellery':return {Length:5.5,Width:2.5};
+      default:return /potli/i.test(p.name)?{Length:22,Width:18}:{Length:200,Width:65};
+    }
+  };
+  const rows=p.sizes.map(measurements),keys=Object.keys(rows[0]);
+  const draw=()=>{
+    table.replaceChildren();
+    const header=table.createTHead().insertRow();
+    for(const label of ['Size',...keys]){
+      const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
+    }
+    const body=table.createTBody();
+    rows.forEach((row,i)=>{
+      const tr=body.insertRow();
+      if(i===selector.selectedIndex)tr.setAttribute('aria-current','true');
+      tr.insertCell().textContent=p.sizes[i];
+      for(const key of keys)tr.insertCell().textContent=inches?Math.round(row[key]/2.54*100)/100:row[key];
+    });
+    unit.textContent=inches?'Showing inches · Switch to cm':'Showing cm · Switch to inches';
+  };
+  unit.onclick=()=>{inches=!inches;draw();};
+  selector.addEventListener('change',draw);draw();
+  const paired=pieces[companions[p.id]??icmRows[p.id-7][7]];
+  mountSampleReel($('piece-lookbook'),[p.img,'campaign-craft-storytelling.jpg',paired.img],[p.name,p.detail,'Style with '+paired.name]);
+}
 const companions=[6,4,4,4,1,6,5];
 const pairings=[[3,4],[0,6],[1,4]];
 function pairButton(p){
@@ -303,8 +365,8 @@ $('clear-local').onclick=()=>{
   const cleaned=new URL(location.href);
   cleaned.searchParams.delete('query');
   history.replaceState(null,'',cleaned);
-  saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
-  try{ localStorage.removeItem(key) }catch{}
+  savedGroups.clear(); saved.clear(); bag.clear(); recentIds=[];icmRows.length=baseCount;icmIds.length=baseCount;pieces.length=7+baseCount;practice=seedICM();persistICM();applyICM();
+  try{ localStorage.removeItem(key);localStorage.removeItem(demoShopDraftKey) }catch{}
   renderRecent();badges();renderRoute();
 };
 

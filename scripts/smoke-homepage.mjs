@@ -87,6 +87,13 @@ try{
   assert.equal(persistence.next,persistence.max+1,'order identifier mismatch');
   assert.equal(persistence.stale,false,'stale state accepted');
   await page.reload({waitUntil:'domcontentloaded'});
+  await page.evaluate(()=>{saved.add(0);saved.add(1);save();showSaved()});
+  await page.type('#body-copy .row input','Festive');
+  await page.click('#body-copy .row div button:last-child');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.evaluate(()=>showSaved());
+  await page.select('#body-copy select','Festive');
+  assert.equal(await page.$$eval('#body-copy .row',rows=>rows.length),1);
   assert.deepEqual(errors,[]);
   console.log('Homepage smoke checks passed');
 }finally{try{await browser?.close();}finally{await new Promise(r=>server.close(r));}}

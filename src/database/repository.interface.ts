@@ -1,3 +1,4 @@
+import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { CustomerProfileDetails, CustomerProfilePatch } from "../types/customer-profile.js";
 import type { ProductReviewRepository } from "../types/product-review.js";
 import type { OrderReturnRepository } from "../types/order-return.js";
@@ -36,6 +37,8 @@ export interface MarketplacePolicyConfig {
 }
 
 export interface OrderCreationOptions {
+  shippingOffer?: string;
+  demoShippingCoupon?: boolean;
   storefrontSellerId?: string;
   idempotencyKey?: string;
   paymentMethod?: string;
@@ -71,6 +74,15 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   acceptStaff(id: string, memberId: string): Promise<boolean>;
   removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
+  readonly videos: import("../storefront/product-video.js").ProductVideos;
+  readonly sizeCharts: import("../storefront/size-chart.js").SizeCharts;
+  eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord):Promise<boolean>;
+  readonly inquiries: import("./buyer-inquiries.js").BuyerInquiries;
+  deliveryAddress(userId:string): Promise<OrderAddress | null>;
+  saveDeliveryAddress(userId:string, address:OrderAddress | null): Promise<void>;
+  savedProducts(userId:string): Promise<string[]>;
+  changeSavedProduct(userId:string,productId:string,saved:boolean):Promise<boolean>;
+  replaceSavedProducts(userId:string, ids:string[]): Promise<void>;
   getCustomerProfileDetails(userId:string): Promise<CustomerProfileDetails>;
   updateCustomerProfile(userId:string, updates:CustomerProfilePatch): Promise<CustomerProfileDetails>;
   updateUserRole(userId: string, role: UserRole): Promise<void>;
@@ -88,6 +100,9 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   // Seller Profiles & Documents
   createSellerProfile(profile: SellerProfileRecord): Promise<SellerProfileRecord>;
   updateSellerDomainRequest(sellerId: string, domain: string | null): Promise<void>;
+  getSellerStorefrontDraft(sellerId: string): Promise<StorefrontDraftRecord | null>;
+  // A null return means the expected revision did not match; the caller must reload.
+  saveSellerStorefrontDraft(sellerId: string, expectedRevision: number, config: StorefrontDraftConfig): Promise<StorefrontDraftRecord | null>;
   findSellerProfileByStoreSlug(slug: string): Promise<SellerProfileRecord | null>;
   findSellerProfileById(id: string): Promise<SellerProfileRecord | null>;
   findSellerProfileByUserId(userId: string): Promise<SellerProfileRecord | null>;
@@ -117,6 +132,8 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     product: ProductRecord,
     variants: Omit<ProductVariantRecord, "id" | "productId">[]
   ): Promise<{ product: ProductRecord; variants: ProductVariantRecord[] }>;
+  updateProductChannels(productId: string, sellerId: string, marketplaceListed: boolean, storeListed?: boolean):
+    Promise<{ marketplaceListed: boolean; storeListed: boolean } | null>;
   updateProduct(
     productId: string,
     updates: Partial<ProductRecord>,
@@ -127,6 +144,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
       mrp?: number;
       costPrice?: number | null;
       availableStock: number;
+      expectedAvailableStock?: number;
       colorName?: string;
       colorHex?: string;
       sizeName?: string;
@@ -170,11 +188,11 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     reason?: string,
     reviewerUserId?: string
   ): Promise<void>;
-  updateVariantStock(variantId: string, availableStock: number): Promise<void>;
+  updateVariantStock(variantId: string, availableStock: number, expectedAvailableStock?: number): Promise<void>;
   updateProductActiveStatus(productId: string, isActive: boolean): Promise<void>;
 
   // Cart, Orders, Payments & Fulfilment
-  repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string): Promise<RepricedCart>;
+  repriceCart(rawItems: { variantId: string; quantity: number }[], storefrontSellerId?: string, waiveDelivery?:boolean): Promise<RepricedCart>;
   createCustomerOrder(
     customerId: string,
     customerEmail: string,
@@ -197,7 +215,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   listCustomerOrders(customerId:string, paging?:{offset:number;limit:number}): Promise<CustomerOrderRecord[]>;
   findSubOrderById(subOrderId: string): Promise<FulfilmentSubOrderRecord | null>;
   listSellerSubOrders(sellerId: string): Promise<(FulfilmentSubOrderRecord & {
-    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null;
+    paymentStatus?: OrderPaymentStatus; parentOrderNumber?: string; storeSellerId?: string | null; orderPaymentMethod?: string;
   })[]>;
   updateSubOrderStatus(
     subOrderId: string,
@@ -205,7 +223,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
     carrierName?: string,
     trackingNumber?: string
   ): Promise<void>;
-  cancelSubOrder(subOrderId: string, reason: string): Promise<FulfilmentSubOrderRecord>;
+  cancelSubOrder(subOrderId: string, reason: string, demoOnly?: boolean): Promise<FulfilmentSubOrderRecord>;
 
   // Financial Ledger & Payouts
   disburseSellerPayout(

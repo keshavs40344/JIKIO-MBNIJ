@@ -2,7 +2,7 @@ const adminSectionLoaders = {
   moderation: () => loadAdminModeration(),
   orders: () => loadOwnerOrders(),
   returns: () => loadOrderReturns('admin'),
-  reviews: () => loadReviewQueue(0),
+  reviews: () => Promise.all([setupBuyerChecks(),loadReviewQueue(0),loadInquiryQueue(),loadVideoQueue()]),
   categories: () => loadAdminCategories(),
   sellers: () => loadAdminSellers(),
   audit: () => loadAdminAuditLogs(),
@@ -902,3 +902,225 @@ document.addEventListener('click',async event=>{
   if(!Object.hasOwn(actions,btn.dataset.adminAction))return;
   btn.disabled=true;try{await actions[btn.dataset.adminAction]();}finally{btn.disabled=false}
 });
+
+let inquiryRevision=0;
+async function loadInquiryQueue(offset=0){
+  const token=state.adminToken,revision=++inquiryRevision;
+  const queue=reviewById('inquiry-rows'),status=reviewById('inquiry-message');
+  const filter=reviewById('inquiry-filter').value;
+  const current=()=>token===state.adminToken&&revision===inquiryRevision&&queue.isConnected;
+  queue.replaceChildren();
+  status.textContent='Loading…';
+  try{
+    const result=await inquiryFetch('/api/v1/admin/inquiries?status='+filter+'&offset='+offset,'GET',undefined,token);
+    if(!current())return;
+    status.textContent=result.data.length?'':'No matching requests.';
+    for(const row of result.data){
+      const card=document.createElement('article');
+      card.className='review-form';
+      const title=document.createElement('h3'),note=document.createElement('p');
+      title.textContent=row.title;
+      note.textContent=row.productId ? row.message : 'Account ID '+row.buyerId+'. Review only. No data is erased here.';
+      card.append(title,note);
+      const decide=async payload=>{
+        if(!current())return;
+        try {
+          await inquiryFetch('/api/v1/admin/inquiries/'+encodeURIComponent(row.id),'PATCH',payload,token);
+          if(current())await loadInquiryQueue(offset);
+        }catch(e){if(current())status.textContent=e.message;}
+      };
+      if(filter==='OPEN'&&row.productId){
+        const fields=['Public question without personal details','Public answer'].map(text=>{
+          const field=document.createElement('textarea');
+          field.maxLength=500;field.placeholder=text;field.setAttribute('aria-label',text);
+          card.append(field);return field;
+        });
+        inquiryButton(card,'Publish edited Q&A',()=>decide({status:'PUBLISHED',publicQuestion:fields[0].value,answer:fields[1].value}));
+      }else if(filter==='OPEN'){
+        inquiryButton(card,'Mark under review',()=>decide({status:'REVIEWING'}));
+      }else if(filter==='REVIEWING'&&row.erasureCleared===false){
+        inquiryButton(card,'Allow buyer to confirm deletion',()=>{
+          if(confirm('Confirm review is complete? Only eligible accounts without orders can be deleted by the buyer.'))return decide({status:'CLEAR_ERASURE'});
+        });
+      }else if(filter==='REVIEWING'&&row.erasureCleared){
+        note.textContent+=' Awaiting buyer confirmation.';
+      }else if(filter==='PUBLISHED'){
+        const published=document.createElement('p');
+        published.textContent=row.publicQuestion+' — '+row.answer;card.append(published);
+      }
+      inquiryButton(card,filter==='PUBLISHED'?'Unpublish':'Decline',()=>decide({status:'DECLINED'}));
+      queue.append(card);
+    }
+    inquiryPages(queue,offset,result.hasMore,loadInquiryQueue);
+  }catch(e){if(current())status.textContent=e.message;}
+}
+
+let videoQueueRequest=0;
+async function loadVideoQueue(offset=0){
+  const token=state.adminToken,request=++videoQueueRequest;
+  const rows=reviewById('video-rows'),message=reviewById('video-message');
+  const filter=reviewById('video-filter').value;
+  const current=()=>token===state.adminToken&&request===videoQueueRequest&&rows.isConnected;
+  rows.replaceChildren();
+  message.textContent='Loading videos…';
+  try{
+    const result=await inquiryFetch('/api/v1/admin/product-videos?status='+filter+'&offset='+offset,'GET',undefined,token);
+    if(!current())return;
+    if(offset&&!result.data.length)return loadVideoQueue(Math.max(0,offset-20));
+    message.textContent=result.data.length?'Review the linked video before publishing.':'No videos in this queue.';
+    for(const row of result.data){
+      const card=document.createElement('article'),title=document.createElement('h4'),link=document.createElement('a');
+      card.className='review-form';
+      title.textContent=row.title+' · '+row.sellerId;
+      link.textContent='Review on YouTube · '+row.videoId;
+      link.href='https://www.youtube.com/watch?v='+encodeURIComponent(row.videoId);
+      link.target='_blank';link.rel='noopener noreferrer';
+      card.append(title,link);
+      const decide=async decision=>{
+        if(!current())return;
+        try{
+          await inquiryFetch('/api/v1/admin/product-videos/'+encodeURIComponent(row.productId),'PATCH',
+            {decision,revision:row.revision},token);
+          if(current())await loadVideoQueue(offset);
+        }catch{if(current())message.textContent='Decision unconfirmed. Refresh this queue before retrying.';}
+      };
+      if(filter==='PENDING')inquiryButton(card,'Approve video',()=>decide('APPROVED'));
+      inquiryButton(card,filter==='PENDING'?'Decline':'Unpublish',()=>decide('DECLINED'));
+      rows.append(card);
+    }
+    inquiryPages(rows,offset,result.hasMore,loadVideoQueue);
+  }catch{if(current())message.textContent='Video queue unavailable.';}
+}
+
+// Exercise the same public catalogue and ranking as the shopper, with a known target.
+let buyerCheckSession=0;
+function setupBuyerChecks(){
+  const session=++buyerCheckSession;
+  const root=document.getElementById('buyer-checks');
+  if(!root)return;
+  const get=name=>root.querySelector('#check-'+name);
+  const load=get('load'),picker=get('sku'),fields=get('fields'),dimension=get('dimension');
+  const cm=get('cm'),photo=get('photo'),status=get('status'),listing=get('listing');
+  const token=state.adminToken,epoch=routeEpoch;
+  let products=[],options=[],generation=0;
+  const current=version=>session===buyerCheckSession&&version===generation&&root.isConnected&&token===state.adminToken&&
+    epoch===routeEpoch&&root.closest('.admin-sub-tab').style.display!=='none';
+  const counts={matched:0,missed:0,ambiguous:0,unavailable:0};
+  const seen=new Set();
+  function clearListing(){
+    generation++;
+    fields.disabled=true;
+    dimension.replaceChildren();
+    listing.replaceChildren();
+    cm.value=photo.value='';
+    photo.disabled=false;
+    for(const key of ['result','match'])get(key).textContent='';
+  }
+  function summary(){
+    const n=seen.size;
+    get('summary').textContent=n?'Unique test photos: '+n+' · Correct first result: '+counts.matched+
+      ' · Incorrect: '+counts.missed+' · Ties: '+counts.ambiguous+' · Unavailable: '+counts.unavailable+
+      '. This sample only.':'No test photos counted.';
+  }
+  clearListing();
+  picker.replaceChildren();
+  picker.disabled=true;
+  status.textContent='';
+  load.disabled=false;
+  summary();
+  load.onclick=async()=>{
+    clearListing();
+    const version=generation;
+    seen.clear();
+    for(const key in counts)counts[key]=0;
+    summary();
+    products=[];options=[];
+    load.disabled=picker.disabled=true;
+    picker.replaceChildren(new Option('Choose an SKU',''));
+    status.textContent='Loading marketplace…';
+    try{
+      const result=await inquiryFetch('/api/v1/products','GET',undefined);
+      if(!current(version))return;
+      products=result.data;
+      for(const {product,variants} of products)for(const variant of variants){
+        const index=options.push({product,variant})-1;
+        picker.add(new Option([variant.sku,product.title,variant.sizeName].join(' · '),String(index)));
+      }
+      picker.disabled=!options.length;
+      status.textContent=options.length+' variants in the public catalogue.';
+    }catch{if(current(version))status.textContent='Catalogue unavailable.';}
+    finally{if(current(version))load.disabled=false;}
+  };
+  picker.onchange=async()=>{
+    clearListing();
+    status.textContent='';
+    if(!picker.value)return;
+    const version=generation,{product,variant}=options[Number(picker.value)];
+    const base='/api/v1/products/'+encodeURIComponent(product.slug);
+    status.textContent='Checking listing…';
+    try{
+      const [detail,questions]=await Promise.all([inquiryFetch(base),inquiryFetch(base+'/questions')]);
+      if(!current(version))return;
+      const row=detail.data;
+      const selected=row.variants.find(v=>v.id===variant.id&&v.sizeName===variant.sizeName&&v.sku===variant.sku);
+      if(row.product.id!==product.id||!selected)throw Error();
+      const sizes=new Set(row.variants.map(v=>v.sizeName.trim()).filter(Boolean));
+      const chart=row.sizeChart||[],measure=chart.find(r=>r.size===selected.sizeName.trim());
+      status.textContent='Sizes with measurements: '+chart.filter(r=>sizes.has(r.size)).length+' / '+sizes.size+
+        (selected.availableStock>0?'':' · Selected variant out of stock');
+      const link=document.createElement('a');
+      link.href='/product/'+encodeURIComponent(product.slug);
+      link.target='_blank';link.rel='noopener noreferrer';
+      link.textContent='Open buyer view';
+      listing.append(link,document.createTextNode(questions.videoId?' · Published video ID '+questions.videoId+
+        '. Check playback in the buyer view.':' · No published video.'));
+      fields.disabled=false;
+      for(const [key,label] of Object.entries(sizeDimensions)){
+        if(measure?.[key]!=null)dimension.add(new Option(label,key));
+      }
+      cm.disabled=dimension.disabled=!dimension.options.length;
+      const compare=()=>{
+        const value=measure?.[dimension.value];
+        get('result').textContent=value==null?'No measurements for this size.':!cm.value?'Enter the independent measurement.':
+          !cm.validity.valid?'Enter 0.1 to 2000 cm with up to one decimal place.':
+          (value===cm.valueAsNumber?'Matches':'Mismatch')+' · Listing shows '+value+' cm ('+Math.round(value/2.54*100)/100+' in).';
+      };
+      cm.oninput=compare;
+      dimension.onchange=()=>{cm.value='';compare();};
+      compare();
+      photo.onchange=async()=>{
+        const file=photo.files[0],note=get('match');
+        photo.value='';
+        if(!file)return;
+        if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>6000000){
+          note.textContent='Choose a JPEG, PNG or WebP up to 6 MB.';return;
+        }
+        photo.disabled=true;
+        note.textContent='Comparing current covers…';
+        let bitmap;
+        try{
+          bitmap=await createImageBitmap(file,{resizeWidth:48,resizeHeight:48});
+          if(!current(version))return;
+          const canvas=document.createElement('canvas');
+          canvas.width=canvas.height=48;
+          const ctx=canvas.getContext('2d');
+          ctx.drawImage(bitmap,0,0);
+          const target=photoFeatures(ctx);
+          const fingerprint=await crypto.subtle.digest('SHA-256',target.buffer);
+          const key=new Uint8Array(fingerprint).join('.');
+          if(!current(version))return;
+          if(seen.has(key)){note.textContent='Already tested. Excluded from totals.';return;}
+          const matches=await rankPhotoPieces(target,()=>current(version),products);
+          if(!current(version))return;
+          const outcome=photoOutcome(matches,product.id);
+          if(outcome==='duplicate'){note.textContent='Identical to a catalogue cover. Use a separate photo.';return;}
+          seen.add(key);counts[outcome]++;
+          note.textContent={matched:'Correct first result.',missed:'Incorrect first result.',ambiguous:'Tied first result.',unavailable:'Expected listing not in comparable covers.'}[outcome];
+          if(outcome==='missed')note.textContent+=' Found '+matches[0].item.product.title;
+          summary();
+        }catch{if(current(version))note.textContent='Could not test this photo. Excluded from totals.';}
+        finally{bitmap?.close();if(current(version))photo.disabled=false;}
+      };
+    }catch{if(current(version))status.textContent='Listing unavailable or changed. Reload the catalogue.';}
+  };
+}
