@@ -2,7 +2,7 @@ const adminSectionLoaders = {
   moderation: () => loadAdminModeration(),
   orders: () => loadOwnerOrders(),
   returns: () => loadOrderReturns('admin'),
-  reviews: () => loadReviewQueue(0),
+  reviews: () => Promise.all([loadReviewQueue(0),loadInquiryQueue()]),
   categories: () => loadAdminCategories(),
   sellers: () => loadAdminSellers(),
   audit: () => loadAdminAuditLogs(),
@@ -902,3 +902,49 @@ document.addEventListener('click',async event=>{
   if(!Object.hasOwn(actions,btn.dataset.adminAction))return;
   btn.disabled=true;try{await actions[btn.dataset.adminAction]();}finally{btn.disabled=false}
 });
+
+let inquiryRevision=0;
+async function loadInquiryQueue(offset=0){
+  const token=state.adminToken,revision=++inquiryRevision;
+  const queue=reviewById('inquiry-rows'),status=reviewById('inquiry-message');
+  const filter=reviewById('inquiry-filter').value;
+  const current=()=>token===state.adminToken&&revision===inquiryRevision&&queue.isConnected;
+  queue.replaceChildren();
+  status.textContent='Loading…';
+  try{
+    const result=await inquiryFetch('/api/v1/admin/inquiries?status='+filter+'&offset='+offset,'GET',undefined,token);
+    if(!current())return;
+    status.textContent=result.data.length?'':'No matching requests.';
+    for(const row of result.data){
+      const card=document.createElement('article');
+      card.className='review-form';
+      const title=document.createElement('h3'),note=document.createElement('p');
+      title.textContent=row.title;
+      note.textContent=row.productId ? row.message : 'Account ID '+row.buyerId+'. Review only. No data is erased here.';
+      card.append(title,note);
+      const decide=async payload=>{
+        if(!current())return;
+        try {
+          await inquiryFetch('/api/v1/admin/inquiries/'+encodeURIComponent(row.id),'PATCH',payload,token);
+          if(current())await loadInquiryQueue(offset);
+        }catch(e){if(current())status.textContent=e.message;}
+      };
+      if(filter==='OPEN'&&row.productId){
+        const fields=['Public question without personal details','Public answer'].map(text=>{
+          const field=document.createElement('textarea');
+          field.maxLength=500;field.placeholder=text;field.setAttribute('aria-label',text);
+          card.append(field);return field;
+        });
+        inquiryButton(card,'Publish edited Q&A',()=>decide({status:'PUBLISHED',publicQuestion:fields[0].value,answer:fields[1].value}));
+      }else if(filter==='OPEN'){
+        inquiryButton(card,'Mark under review',()=>decide({status:'REVIEWING'}));
+      }else if(filter==='PUBLISHED'){
+        const published=document.createElement('p');
+        published.textContent=row.publicQuestion+' — '+row.answer;card.append(published);
+      }
+      inquiryButton(card,filter==='PUBLISHED'?'Unpublish':'Decline',()=>decide({status:'DECLINED'}));
+      queue.append(card);
+    }
+    inquiryPages(queue,offset,result.hasMore,loadInquiryQueue);
+  }catch(e){if(current())status.textContent=e.message;}
+}

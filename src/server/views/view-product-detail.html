@@ -49,8 +49,14 @@
           <div class="pdp-option-section">
             <div class="size-header-row">
               <label class="option-label">Size: <span class="selected-val" id="pdp-selected-size">-</span></label>
-              <small>Check the seller’s size details before ordering.</small>
+              <small>See options below</small>
             </div>
+            <details class="pdp-acc-item">
+              <summary>Size and colour guide</summary>
+              <p>Compare these seller labels with a garment you own. Sizes can differ across sellers. For a top, measure from underarm to underarm with the garment laid flat and double that width for the chest circumference.</p>
+              <div id="pdp-fit-chart" hidden></div>
+              <ul id="pdp-size-list"></ul>
+            </details>
             <div class="size-pills-row" id="pdp-size-pills"></div>
           </div>
 
@@ -99,6 +105,11 @@
             <details class="pdp-acc-item">
               <summary>Delivery and dispatch</summary>
               <div class="acc-body">
+                <form id="pdp-transit" hidden>
+                  <label>Delivery PIN code <input required inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" autocomplete="off" placeholder="6 digits"></label>
+                  <button class="btn btn-outline-dark btn-sm">Check estimate</button>
+                  <p role="status"></p>
+                </form>
                 <p id="pdp-shipping-info">Delivery details depend on the order.</p>
               </div>
             </details>
@@ -120,6 +131,17 @@
         <a href="/shop" class="btn btn-gold">Explore All Collections</a>
       </div>
 
+      <section id="piece-questions" class="section-wrapper review-panel" hidden>
+        <h2>Questions about this piece</h2>
+        <div id="piece-video"></div>
+        <div id="piece-answers" aria-live="polite"></div>
+        <form id="piece-question" class="review-form">
+          <label>Ask about fit, fabric or care<textarea name="question" required minlength="5" maxlength="500"></textarea></label>
+          <p>Leave out personal details. The team reviews questions before publishing an edited answer.</p>
+          <button class="btn btn-gold" type="submit">Send question</button>
+        </form>
+        <p role="status" id="piece-feedback"></p>
+      </section>
       <!-- Related Products Section -->
       <section class="section-wrapper review-panel" id="pdp-reviews" aria-labelledby="pdp-reviews-title" hidden>
         <h2 id="pdp-reviews-title" tabindex="-1">Customer reviews</h2>

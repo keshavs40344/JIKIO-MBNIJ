@@ -169,6 +169,7 @@ enum NotificationStatus {
 // ==============================================================================
 
 model User {
+  buyerInquiries BuyerInquiry[]
   staffInvitations SellerStaff[]
   id                        String    @id @default(uuid())
   email                     String    @unique
@@ -289,6 +290,7 @@ model SellerProfile {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
+  storefrontDraft   SellerStorefrontDraft?
   applications      SellerApplication[]
   verifications     SellerVerification[]
   documents         SellerDocument[]
@@ -299,6 +301,21 @@ model SellerProfile {
   settlementPayouts SellerSettlement[]
 
   @@index([verificationStatus])
+}
+
+// Private builder data, separate from the public SellerProfile and live shop.
+model SellerStorefrontDraft {
+  sellerId          String        @id
+  seller            SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  headline          String
+  intro             String
+  theme             String
+  featuredSlug      String?
+  seoTitle          String        @default("")
+  seoDescription    String        @default("")
+  featuredSections  String[]      @default([])
+  revision          Int           @default(1)
+  updatedAt         DateTime      @updatedAt
 }
 
 model SellerApplication {
@@ -397,6 +414,7 @@ model Brand {
 }
 
 model Product {
+  buyerInquiries BuyerInquiry[]
   id                       String                  @id @default(uuid())
   sellerId                 String
   seller                   SellerProfile           @relation(fields: [sellerId], references: [id], onDelete: Restrict)
@@ -1025,4 +1043,24 @@ model SellerStaff {
   member User @relation(fields: [memberId], references: [id], onDelete: Cascade)
   @@unique([sellerId, memberId])
   @@index([memberId])
+}
+
+model BuyerInquiry {
+  buyer User @relation(fields:[buyerId],references:[id],onDelete:Cascade)
+  product Product? @relation(fields:[productId],references:[id],onDelete:Cascade)
+  id String @id
+  buyerId String
+  productId String?
+  title String
+  message String
+  status String
+  openKey String? @unique
+  publicQuestion String?
+  answer String?
+  reviewedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([productId,status,createdAt])
+  @@index([status,createdAt])
+  @@index([buyerId,createdAt])
 }

@@ -12,6 +12,9 @@
           <form id="checkout-form" onsubmit="submitPatronOrder(event)">
             <div class="checkout-section-block">
               <h3 class="checkout-section-title">1. Delivery Address</h3>
+              <button type="button" class="btn btn-outline-dark btn-sm" onclick="savedAccountAction('load')">Use saved address</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" onclick="savedAccountAction('save')">Save this address</button>
+              <p id="saved-checkout-status" role="status"></p>
               <div class="form-grid-2">
                 <div class="form-field">
                   <label>Full Name *</label>

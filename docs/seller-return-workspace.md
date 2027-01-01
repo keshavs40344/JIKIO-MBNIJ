@@ -1,0 +1,5 @@
+# Phase 5 seller return visibility
+
+Approved sellers can track their own return requests at /seller/returns and via GET /api/v1/seller/returns. The endpoint accepts optional status (ALL or a known ReturnRequestStatus) and offset (0–10000). It returns up to 20 results and hasMore. Seller ID is derived only from the authenticated profile. Results include order and suborder number, reason/status, sample flag, dates, and affected product/size/quantity. Buyer IDs, free-text buyer notes, owner response, banking information and foreign-seller items are not returned. Owner decisions and refund/restock operations are not delegated; this is a read-only queue. The static ICM demo already has a browser-local simulated returns workflow; no real actions are enabled on Pages.
+
+Verification: two-seller/role denial, invalid query, requested/rejected filter, private fields, PostgreSQL restart and status propagation. Phase 5 remains active until the other workspace and policy acceptance items are independently reviewed.

@@ -32,3 +32,9 @@ func TestSharedFixture(t *testing.T){
  if got:=rank(input{Query:fixture.Query,Candidates:fixture.Candidates});!reflect.DeepEqual(got,fixture.Expected){t.Fatalf("got %v want %v",got,fixture.Expected)}
 }
 func BenchmarkRank500(b *testing.B){in:=input{Query:"wedding silk saree",Candidates:make([]candidate,500)};for i:=range in.Candidates{in.Candidates[i]=candidate{Title:"Silk Sari",Occasion:"Wedding",Description:"Handwoven silk"}};b.ResetTimer();for i:=0;i<b.N;i++{rank(in)}}
+
+func TestBuyerSearchAliases(t *testing.T) {
+ for _, query := range []string{"रेशम साड़ी","सिल्क साडी","silk sareee","silks saari"} {
+  if !reflect.DeepEqual(words(query), []string{"silk","sari"}) { t.Fatal(query) }
+ }
+}

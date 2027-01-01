@@ -1,6 +1,6 @@
 const returnReasonLabels = new Map([
   ['DAMAGED', 'Arrived damaged'], ['WRONG_ITEM', 'Received the wrong item'], ['FIT', 'Size or fit'],
-  ['NOT_AS_DESCRIBED', 'Different from the listing'], ['OTHER', 'Another reason'],
+  ['NOT_AS_DESCRIBED', 'Different from the listing'], ['EXCHANGE', 'Exchange request'], ['OTHER', 'Another reason'],
 ]);
 const returnStatusLabels = new Map([
   ['REQUESTED', 'Pending review'], ['APPROVED', 'Approved'], ['REJECTED', 'Declined'],
@@ -21,7 +21,8 @@ function renderOrderReturnControl(orderId, item, available) {
           ${Array.from(returnReasonLabels, ([value, label]) => `<option value="${value}">${label}</option>`).join('')}
         </select></label>
       </div>
-      <label>Details (optional)<textarea name="notes" maxlength="600" rows="3"></textarea></label>
+      <label>Details (include desired size or colour for exchanges)<textarea name="notes" maxlength="600" rows="3"></textarea></label>
+      <small>Exchange requests require review. No replacement is reserved or dispatched here.</small>
       <button type="submit" class="btn btn-gold btn-sm">Submit request</button>
       <p class="return-form-message" role="status"></p>
     </form>
@@ -124,6 +125,7 @@ document.addEventListener('submit', async event => {
   button.disabled = true;
   message.textContent = '';
   try {
+    if(input.get('reason')==='EXCHANGE'&&!input.get('notes')?.trim())throw Error('Enter your preferred size or colour.');
     await returnApi(`/api/v1/customer/orders/${encodeURIComponent(orderId)}/returns`, token, 'POST', {
       orderItemId, quantity: Number(input.get('quantity')), reason: input.get('reason'), notes: input.get('notes'),
     });
