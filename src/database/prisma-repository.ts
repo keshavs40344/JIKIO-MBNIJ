@@ -1,5 +1,5 @@
 import { SizeCharts } from "../storefront/size-chart.js";
-import { BuyerInquiries } from "./buyer-inquiries.js";
+import { BuyerInquiries,graceMs } from "./buyer-inquiries.js";
 import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
 import { safePreferences, type CustomerProfileDetails, type CustomerProfilePatch } from "../types/customer-profile.js";
@@ -604,7 +604,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     try{
       return await (this.prisma as PrismaClient).$transaction(async tx=>{
         const claim=await tx.buyerInquiry.updateMany({where:{id,buyerId:buyer,productId:null,
-          status:"REVIEWING",clearedAt:{not:null}},data:{clearedAt:null}});
+          status:"REVIEWING",clearedAt:{not:null},createdAt:{lte:new Date(Date.now()-graceMs)}},data:{clearedAt:null}});
         if(!claim.count)return false;
         const removed=await tx.user.deleteMany({where:{id:buyer,passwordHash,role:"CUSTOMER",
           isActive:true,isMfaEnabled:false,adminProfile:null,sellerProfile:null,staffInvitations:{none:{}},

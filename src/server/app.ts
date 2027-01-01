@@ -1,3 +1,4 @@
+import { graceMs } from "../database/buyer-inquiries.js";
 import { shippingOffer } from "../storefront/shipping-offer.js";
 import { transitZones } from "../storefront/transit.js";
 import { chartInput } from "../storefront/size-chart.js";
@@ -647,7 +648,10 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if(!page.success){res.status(400).json({success:false});return;}
     const rows=await repo.inquiries.list({buyerId:req.user!.userId},page.data);
     res.set("Cache-Control","private, no-store").json({success:true,hasMore:rows.length>20,
-      data:rows.slice(0,20).map(({id,title,message,status,answer,clearedAt})=>({id,title,message,status,...(deletionAllowed&&clearedAt&&status==="REVIEWING"?{canErase:true}:{}),answer:status==="PUBLISHED"?answer:null}))});
+      data:rows.slice(0,20).map(({id,title,message,status,answer,clearedAt,createdAt})=>({id,title,message,status,
+        ...(deletionAllowed&&clearedAt&&status==="REVIEWING"?{
+          canErase:createdAt.getTime()+graceMs<=Date.now(),eligibleAfter:new Date(createdAt.getTime()+graceMs)
+        }:{}),answer:status==="PUBLISHED"?answer:null}))});
   });
 
   app.delete("/api/v1/customer/inquiries/:id", authenticate, async(req,res)=>{

@@ -204,6 +204,7 @@ async function loadBuyerRequests(offset=0) {
       const line=document.createElement('p');
       line.textContent=[row.title,row.status,row.message,row.answer].filter(Boolean).join(' · ');
       box.append(line);
+      if(row.eligibleAfter&&!row.canErase)line.textContent+=' · You may confirm deletion after '+new Date(row.eligibleAfter).toLocaleString();
       if(row.canErase){
         const details=document.createElement('details'),title=document.createElement('summary');
         title.textContent='Permanently delete this account';

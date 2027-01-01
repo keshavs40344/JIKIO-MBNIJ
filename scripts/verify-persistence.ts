@@ -58,6 +58,8 @@ try {
   for(const status of ["REVIEWING","CLEAR_ERASURE"]){
     await api.patch("/api/v1/admin/inquiries/"+removal).set("Authorization",admin).send({status}).expect(200);
   }
+  await api.post(inbox+"/"+removal+"/erase").set("Authorization",emptyBuyer).send({confirm:"DELETE",password}).expect(409);
+  await repo.prisma.buyerInquiry.update({where:{id:removal},data:{createdAt:new Date(Date.now()-31*86400000)}});
   await api.post(inbox+"/"+removal+"/erase").set("Authorization",emptyBuyer).send({confirm:"DELETE",password}).expect(200);
   assert.equal(await repo.findUserByEmail("empty-"+id+"@example.test"),null);
   await api.get(inbox).set("Authorization",emptyBuyer).expect(401);
@@ -571,6 +573,7 @@ try {
   for(const status of ["REVIEWING","CLEAR_ERASURE"]){
     await api.patch("/api/v1/admin/inquiries/"+retained).set("Authorization",admin).send({status}).expect(200);
   }
+  await repo.prisma.buyerInquiry.update({where:{id:retained},data:{createdAt:new Date(Date.now()-31*86400000)}});
   await api.post(inbox+"/"+retained+"/erase").set("Authorization",customer).send({confirm:"DELETE",password}).expect(409);
   await api.get(inbox).set("Authorization",customer).expect(200);
   console.log("PostgreSQL workflow passed: owner sign-in, seller approval, cross-channel isolation and stock contention, restart, fulfillment, ledger, verified reviews, return requests, organic Trending eligibility and seller suspension.");

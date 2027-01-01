@@ -1,6 +1,8 @@
 import type { BuyerInquiry, PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 
+export const graceMs=30*24*60*60*1000;
+
 type Create = Pick<BuyerInquiry,"buyerId"|"productId"|"title"|"message">;
 type Filter = {buyerId?:string; productId?:string; status?:string};
 type Review = {status:"PUBLISHED"; publicQuestion:string; answer:string} | {status:"DECLINED"|"REVIEWING"};
@@ -44,7 +46,7 @@ export class BuyerInquiries {
 
   removeClearedBuyer(buyer:string,id:string){
     const row=this.rows.get(id);
-    if(!row||row.buyerId!==buyer||row.productId||row.status!=="REVIEWING"||!row.clearedAt)return false;
+    if(!row||row.buyerId!==buyer||row.productId||row.status!=="REVIEWING"||!row.clearedAt||row.createdAt.getTime()+graceMs>Date.now())return false;
     for(const [key,item] of this.rows)if(item.buyerId===buyer)this.rows.delete(key);
     return true;
   }

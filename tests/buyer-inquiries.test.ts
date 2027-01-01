@@ -140,11 +140,16 @@ it("enforces the public delivery offer window and binds retries to the saved cod
 
 it("requires owner clearance, buyer consent and a fresh password for empty account removal",async()=>{
   vi.stubEnv("IKIO_EMPTY_ACCOUNT_ERASURE","enabled");
-  const {api,owner}=await setup();
+  const {api,owner,repo}=await setup();
   const email="empty@example.test",password="Example!123456";
   await api.post("/api/v1/auth/customer/register").send({email,password}).expect(201);
   const auth="Bearer "+(await api.post("/api/v1/auth/customer/login").send({email,password}).expect(200)).body.data.accessToken;
-  await api.post("/api/v1/customer/deletion-request").set("Authorization",auth).send({confirm:true}).expect(201);
+  const buyer=await repo.findUserByEmail(email);
+  vi.useFakeTimers({toFake:["Date"]});
+  try{
+    vi.setSystemTime(Date.now()-31*86400000);
+    await repo.inquiries.submit({buyerId:buyer!.id,productId:null,title:"Account removal",message:"Test request"});
+  }finally{vi.useRealTimers();}
   const id=(await api.get(mine).set("Authorization",auth)).body.data[0].id;
   const approve=(status:string)=>api.patch(queue+"/"+id).set("Authorization",owner).send({status});
   const erase=(value:string)=>api.post(mine+"/"+id+"/erase").set("Authorization",auth).send({confirm:"DELETE",password:value});
