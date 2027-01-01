@@ -493,6 +493,15 @@
         <label>Sort by <select id="ik-order"><option value="edit">Featured</option><option value="low">Price, low to high</option><option value="high">Price, high to low</option></select></label>
         <span id="ik-result-note" role="status"></span>
       </div>
+      <nav id="price-edits" aria-label="Shop by starting price" hidden></nav>
+      <details class="colour-finder">
+        <summary>Find pieces by photo</summary>
+        <p>Compare the fabric at the centre with swatches, or compare the whole picture with up to 60 local catalogue covers. Your photo stays on this device.</p>
+        <label>Compare <select id="photo-method"><option value="centre">Centre colour</option><option value="whole">Whole photo</option></select></label>
+        <input aria-label="Choose a fabric photo" type="file" accept="image/jpeg,image/png,image/webp" onchange="matchPhoto(this)">
+        <p role="status" id="colour-status"></p>
+        <div id="colour-results"></div>
+      </details>
       <!-- Live Product Grid with Real Multi-Seller Cards -->
       <div class="product-cards-grid product-grid" id="homepage-new-arrivals-grid">
         <!-- Rendered dynamically via JS from /api/v1/products -->
@@ -500,6 +509,8 @@
 
       <div class="ik-market-footer"><a href="/shop" class="ik-home-cta" id="browse-full-catalog-link">Browse all products <span aria-hidden="true">↗</span></a></div>
     </section>
+
+    <section id="style-journal" class="section-wrapper" aria-label="Style journal" hidden></section>
 
     <section class="section-wrapper recently-viewed-section reveal-on-scroll" id="recently-viewed-section" style="display: none;">
       <div class="section-header-row">
@@ -511,6 +522,7 @@
         <button type="button" class="btn-link-gold" onclick="clearRecentlyViewed()" style="background: none; border: none; cursor: pointer;">Clear History</button>
       </div>
       <div class="product-cards-grid product-grid" id="recently-viewed-grid"></div>
+      <div id="history-picks" hidden></div>
     </section>
 
     <section class="section-wrapper ikio-editorial" id="ikio-watch" aria-labelledby="ikio-watch-title" hidden>

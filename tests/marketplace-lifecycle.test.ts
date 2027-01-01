@@ -206,10 +206,7 @@ describe("Milestones B, C, D, E: Marketplace Lifecycle Integration Test Suite", 
       sessionId: custSessionId,
     });
 
-    const checkoutRes = await request(app)
-      .post("/api/v1/checkout/create-order")
-      .set("Authorization", `Bearer ${customerToken}`)
-      .send({
+    const checkoutPayload = {
         items: [{ variantId: redVariant.id, quantity: 2 }],
         shippingAddress: {
           recipientName: "Devika Rathore",
@@ -220,7 +217,19 @@ describe("Milestones B, C, D, E: Marketplace Lifecycle Integration Test Suite", 
           country: "India",
           phone: "+91-9876543210",
         },
-      });
+      };
+    const checkout = (key:string, body = checkoutPayload) => request(app)
+      .post("/api/v1/checkout/create-order")
+      .set("Authorization", `Bearer ${customerToken}`)
+      .set("Idempotency-Key",key).send(body);
+    const retryKey = "0a60a080-994d-4d47-ab8d-7f6137ffce5c";
+    await checkout("invalid").expect(400);
+    const checkoutRes = await checkout(retryKey);
+    const replay = await checkout(retryKey).expect(200);
+    expect(replay.body.data.id).toBe(checkoutRes.body.data.id);
+    await checkout(retryKey,{...checkoutPayload,items:[{variantId:redVariant.id,quantity:1}]}).expect(409);
+    await checkout(retryKey,{...checkoutPayload,shippingAddress:{...checkoutPayload.shippingAddress,city:"Delhi"}}).expect(409);
+
 
     expect(checkoutRes.status).toBe(201);
     const order = checkoutRes.body.data;

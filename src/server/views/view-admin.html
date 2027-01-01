@@ -26,6 +26,10 @@
         <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Channel</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
       </section>
       <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
+        <h2>Product questions and account requests</h2>
+        <label>Queue <select id="inquiry-filter" onchange="loadInquiryQueue()"><option value="OPEN">New</option><option value="REVIEWING">Under review</option><option value="PUBLISHED">Published</option></select></label>
+        <div id="inquiry-rows" class="review-list"></div>
+        <p id="inquiry-message" role="status"></p>
         <div class="review-queue-head">
           <h2 id="owner-reviews-title">Review moderation</h2>
           <label for="review-queue-filter">Status

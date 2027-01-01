@@ -16,6 +16,9 @@ const paths = categories.map(item => '/category/' + item.id);
 process.env.IKIO_EDITORIAL_YOUTUBE_ID = 'DemoVideo01';
 process.env.IKIO_EDITORIAL_VIDEO_TITLE = 'Demo styling video';
 process.env.IKIO_EDITORIAL_PICK_SLUGS = 'katan-silk-handloom-sari';
+const sari=await repo.findProductById('prod_katan_sari');
+await repo.sizeCharts.save(sari.id,sari.sellerId,{revision:0,rows:[{size:'Free Size',length:101.6}]});
+process.env.IKIO_PUBLIC_TRANSIT_JSON=JSON.stringify({[sari.sellerId]:{'110001':[2,4]}});
 const app = createApp({ repo });
 let connectionAvailable = true;
 const server = createServer((request, response) => {
@@ -36,6 +39,109 @@ try {
   page.setDefaultTimeout(12000);
   const origin = 'http://127.0.0.1:' + server.address().port;
   const visit = path => page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+  const buyer = await browser.newPage();
+  buyer.on('pageerror', error => consoleErrors.push(error.message));
+  buyer.setDefaultTimeout(10000);
+  await buyer.goto(origin+'/search?q='+encodeURIComponent('साड़ी'),{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#search-products-grid .product-card');
+  await buyer.click('#recent-searches button');
+  assert.equal(await buyer.$$eval('#recent-searches a',links=>links.length),0);
+  await buyer.evaluate(()=>localStorage.setItem('icm_wishlist',JSON.stringify(['prod_katan_sari','prod_mojaris','prod_chanderi_angrakha','prod_mulberry_lehenga'])));
+  await buyer.goto(origin+'/wishlist',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('.saved-tools');
+  assert.equal(await buyer.$$eval('.saved-tools',nodes=>nodes.length),4);
+  await buyer.$$eval('.saved-tools input[type=checkbox]',boxes=>boxes.slice(0,3).forEach(box=>box.click()));
+  assert.equal(await buyer.$$eval('#saved-report th[scope=col]',nodes=>nodes.length),3);
+  assert.equal(await buyer.$$eval('.saved-tools input:disabled',nodes=>nodes.length),1);
+  for(const width of [320,390,768,1024,1440]){
+    await buyer.setViewport({width,height:900});
+    assert(await buyer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'wishlist overflow '+width);
+  }
+  await buyer.type('.saved-tools input','<Gold>');
+  await buyer.click('.saved-tools button');
+  await buyer.reload({waitUntil:'domcontentloaded'});
+  await buyer.waitForFunction(()=>document.querySelector('#saved-filter')?.options.length===2);
+  await buyer.select('#saved-filter','<Gold>');
+  assert.equal(await buyer.$$eval('.saved-tools',nodes=>nodes.length),1);
+  assert.equal(await buyer.$$eval('#saved-report table',nodes=>nodes.length),0);
+  await buyer.goto(origin+'/',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#style-journal button');
+  for(const width of [320,390,768,1024,1440]){
+    await buyer.setViewport({width,height:900});
+    assert(await buyer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'journal overflow '+width);
+  }
+  await buyer.click('#style-journal button:nth-child(2)');
+  assert.equal(await buyer.$eval('#style-journal h2',node=>node.textContent),'A lighter layer');
+  assert.equal(await buyer.$$eval('#style-journal article a',links=>links.length),2);
+  await buyer.waitForSelector('#price-edits a');
+  await buyer.evaluate(async()=>{
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#8A252C';ctx.fillRect(0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([blob],'sample.png',{type:'image/png'}));
+    const input=document.querySelector('.colour-finder input');
+    input.files=transfer.files;
+    input.dispatchEvent(new Event('change'));
+  });
+  await buyer.waitForSelector('#colour-results a');
+  assert.match(await buyer.$eval('#colour-results a',a=>a.textContent),/Crimson Red/);
+  assert.equal(await buyer.$eval('.colour-finder input',el=>el.files.length),0);
+  await buyer.evaluate(async()=>{
+    const blob=await (await fetch('/assets/campaigns/campaign-sarees.jpg')).blob();
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([blob],'fabric.jpg',{type:'image/jpeg'}));
+    document.querySelector('#photo-method').value='whole';
+    const input=document.querySelector('.colour-finder input');
+    input.files=transfer.files;
+    await matchPhoto(input);
+  });
+  assert.equal(await buyer.$eval('#colour-results a',a=>a.pathname),'/product/katan-silk-handloom-sari');
+  // Check an actual reload so a deferred bootstrap cannot read an uninitialized session key.
+  await buyer.evaluate(async()=>{
+    const profile={email:'reload@example.test',password:'Buyer!9'+crypto.randomUUID()};
+    const auth=async action=>{
+      const res=await fetch('/api/v1/auth/customer/'+action,{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(profile)});
+      if(!res.ok)throw Error(action+' returned '+res.status);
+      return res.json();
+    };
+    await auth('register');
+    sessionStorage.setItem('icm_patron_token',(await auth('login')).data.accessToken);
+  });
+  await buyer.goto(origin+'/account',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#saved-account-status');
+  buyer.on('dialog', dialog=>dialog.accept());
+  await buyer.evaluate(async()=>{
+    await savedAccountAction('backup');
+    if(document.getElementById('saved-account-status').textContent!=='Done.') throw Error('backup failed');
+    state.wishlist=[];
+    await savedAccountAction('restore');
+    if(state.wishlist.length!==4) throw Error('restore failed');
+  });
+  await buyer.reload({waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#saved-account-status');
+  await buyer.evaluate(async()=>{
+    await setWishlistSync(true);
+    if(!syncActive)throw Error('Sync activation failed');
+    await editAccountWishlist('prod_katan_sari');
+    if(state.wishlist.includes('prod_katan_sari'))throw Error('Account removal failed');
+    await setWishlistSync(false);
+    if(!state.wishlist.includes('prod_katan_sari'))throw Error('Browser list changed');
+  });
+  await buyer.goto(origin+'/product/katan-silk-handloom-sari',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#piece-question textarea',{visible:true});
+  await buyer.type('#piece-question textarea','What type of weave is used?');
+  await buyer.click('#piece-question button');
+  await buyer.waitForFunction(()=>document.querySelector('#piece-feedback').textContent.includes('Question received'));
+  await buyer.goto(origin+'/account',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#buyer-requests');
+  await buyer.evaluate(async()=>{await requestRemoval();});
+  assert.match(await buyer.$eval('#buyer-requests',el=>el.textContent),/Account deletion request/);
+  await buyer.evaluate(()=>document.querySelector('#buyer-requests button').click());
+  await buyer.waitForFunction(()=>document.querySelector('#buyer-requests').textContent.includes('WITHDRAWN'));
+  await buyer.close();
   const noScript = await browser.newPage();
   await noScript.setJavaScriptEnabled(false);
   await noScript.setViewport({width:390,height:844});
@@ -86,6 +192,17 @@ try {
   await productPage.goto(origin+searchPath,{waitUntil:'domcontentloaded'});
   await productPage.waitForFunction(()=>document.querySelector('#pdp-title')?.textContent==='Katan Silk Handloom Sari');
   assert.equal(await productPage.$eval('#pdp-seller-link',a=>a.pathname),'/shops/banaras-heritage');
+  assert.equal(await productPage.$$eval('#pdp-size-list li',rows=>rows.length),2);
+  assert.equal(await productPage.$eval('#pdp-fit-chart td',el=>el.textContent),'101.6');
+  await productPage.$eval('#pdp-fit-chart button',btn=>btn.click());
+  assert.equal(await productPage.$eval('#pdp-fit-chart td',el=>el.textContent),'40');
+  const estimate=pin=>productPage.$eval('#pdp-transit',(form,pin)=>{
+    form.querySelector('input').value=pin;
+    form.requestSubmit();
+    return form.querySelector('p').textContent;
+  },pin);
+  assert.match(await estimate('110001'),/Estimated .* calendar days/);
+  assert.match(await estimate('110002'),/No estimate/);
   await productPage.evaluate(()=>{state.pdpQuantity=6;renderPdpVariants();});
   await productPage.click('#pdp-color-swatches button:nth-child(2)');
   assert.equal(await productPage.$eval('#pdp-qty-val',el=>el.textContent),'4');
@@ -209,6 +326,11 @@ async function verifySellerWorkspace(browser) {
             verificationStatus:'PENDING', documentId:'sample'});
           return Response.json({success:true});
         }
+        if (url.startsWith('/api/v1/seller/returns?')) {
+          const query=new URLSearchParams(url.split('?')[1]), offset=Number(query.get('offset')), status=query.get('status');
+          const data=status==='REJECTED'?[]:[{subOrderNumber:offset?'TEST-21':'TEST-01',orderNumber:'ORDER-1',status:'REQUESTED',reason:'DAMAGED',isDemo:true,items:[{productName:'Silk <sample>',size:'Free size',quantity:1}]}];
+          return Response.json({success:true,data,hasMore:offset===0&&data.length>0});
+        }
         const payload = { orders:[{status:'PLACED',paymentStatus:'PAID'}],
           products:[{variants:[{availableStock:2}]}], settlements:{currency:'INR', currentBalance:430},
           documents:docs };
@@ -221,6 +343,17 @@ async function verifySellerWorkspace(browser) {
     assert.equal(await page.$eval('#hq-orders', e=>e.textContent),'0 storefront · 1 marketplace');
     assert.equal(await page.$eval('#hq-inventory', e=>e.textContent),'1 low · 0 sold out');
     assert.equal(await page.$eval('#hq-settlements', e=>e.textContent),'₹430');
+    await page.click('[data-seller-tab="returns"]');
+    await page.waitForFunction(()=>document.querySelector('#seller-return-results').textContent.includes('TEST-01'));
+    assert.match(await page.$eval('#seller-return-results',e=>e.textContent),/Silk <sample>/);
+    assert.ok(!(await page.$('#seller-return-results sample')));
+    await page.click('#seller-returns-next');
+    await page.waitForFunction(()=>document.querySelector('#seller-return-results').textContent.includes('TEST-21'));
+    await page.click('#seller-returns-prev');
+    await page.waitForFunction(()=>document.querySelector('#seller-return-results').textContent.includes('TEST-01'));
+    await page.select('#seller-return-filter','REJECTED');
+    await page.waitForFunction(()=>document.querySelector('#seller-returns-status').textContent==='No return requests found.');
+    console.log('Seller returns read-only queue, pagination, status filter and safe text rendering verified.');
     await page.click('[data-seller-tab="documents"]');
     await page.evaluate(() => {
       const transfer = new DataTransfer();
@@ -258,67 +391,194 @@ async function verifyChannelFilters(browser) {
       await page.select('.ik-worklist select:first-of-type','low');
       await page.select(channel,'store');
       await page.type('.ik-worklist input','SKU1');
+      await page.$eval('.ik-worklist input', el=>el.setSelectionRange(1,3));
+      await draw();
+      assert.deepEqual(await page.$eval('.ik-worklist input', el=>[
+        document.activeElement===el,el.selectionStart,el.selectionEnd
+      ]),[true,1,3]);
+      await page.focus(channel);
       await draw();
       assert.equal(await page.$eval(".ik-worklist input",el=>el.value),"SKU1");
       assert.equal(await page.$eval(channel,el=>el.value),'store');
+      assert.ok(await page.$(channel+':focus'));
+      await page.focus('.ik-worklist input');
+      await page.keyboard.press('End');
       assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'1 of 3 shown');
       assert.match(await page.$eval('tbody tr:not([hidden])',el=>el.textContent),/SKU1/);
       await page.type('.ik-worklist input','x');
       assert.equal(await page.$eval('.ik-worklist output',el=>el.textContent),'0 of 3 shown');
+      assert.ok(await page.$('.ik-worklist-hint:not([hidden])'));
       await page.focus('.ik-worklist button');
+      await draw();
+      assert.ok(await page.$('.ik-worklist button:focus'));
       await page.keyboard.press('Enter');
       assert.ok(await page.$('.ik-worklist input:focus'));
+      assert.ok(await page.$('.ik-worklist-hint[hidden]'));
       assert.equal(await page.$$eval('tbody tr:not([hidden])',rows=>rows.length),3);
     }
     console.log('Seller inventory channel filters passed at five widths.');
+    await page.evaluate(() => {
+      document.querySelector('.table-responsive').innerHTML = '<table class="data-table"><tbody id="seller-orders-table-body"></tbody></table>';
+      state.sellerRole='APPROVED_SELLER'; state.sellerToken='fixture-cancel';
+      window.cancelFixture={writes:0,done:false,fail:true};
+      const packageRow={status:'PLACED',paymentStatus:'PAID',netSellerAmount:430,parentOrderNumber:'ORDER-1',subOrderNumber:'DEMO-1'};
+      window.fetch=async(url,options)=>{
+        if(options.headers.Authorization!=='Bearer fixture-cancel') throw Error('Wrong seller session');
+        if(url==='/api/v1/seller/orders') return Response.json({success:true,data:[
+          {...packageRow,id:'demo',status:cancelFixture.done?'CANCELLED':'PLACED',cancellationAllowed:!cancelFixture.done},
+          {...packageRow,id:'live',subOrderNumber:'LIVE-1',cancellationAllowed:false},
+        ]});
+        if(url==='/api/v1/seller/sub-orders/demo/cancel'&&options.method==='POST') {
+          if(JSON.parse(options.body).reason!=='Stock unavailable') throw Error('Wrong cancellation reason');
+          cancelFixture.writes++;
+          if(cancelFixture.fail) return Response.json({success:false,error:{message:'Retry cancellation'}},{status:409});
+          cancelFixture.done=true;
+          return Response.json({success:true});
+        }
+        throw Error('Unexpected request '+url);
+      };
+      return loadSellerOrders();
+    });
+    assert.equal(await page.$$eval('.seller-demo-cancellation',els=>els.length),1);
+    await page.click('.seller-demo-cancellation summary');
+    await page.select('.seller-demo-cancellation select','Stock unavailable');
+    await page.click('.seller-demo-cancellation button');
+    await page.waitForFunction(()=>cancelFixture.writes===1 && !document.querySelector('.seller-demo-cancellation button').disabled);
+    await page.evaluate(()=>{cancelFixture.fail=false;});
+    await page.click('.seller-demo-cancellation button');
+    await page.waitForFunction(()=>cancelFixture.done&&!document.querySelector('.seller-demo-cancellation'));
+    assert.equal(await page.evaluate(()=>cancelFixture.writes),2);
+    assert.match(await page.$eval('#seller-orders-table-body',el=>el.textContent),/Cancelled/i);
+    assert.match(await page.$eval('#seller-orders-table-body',el=>el.textContent),/LIVE-1/);
+    console.log('Seller demo cancellation visibility, rejected request retry and refresh verified in Chromium.');
   } finally { await page.close(); }
 }
 
 async function verifyShopExport(browser) {
   const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   try {
-    page.setDefaultTimeout(8000);
-    await page.setContent(`<!doctype html><div class="seller-store-address"></div>
+    page.setDefaultTimeout(10000);
+    await page.setContent(`<!doctype html><div id="seller-store-address" class="seller-store-address"></div>
       <script>${readFileSync('public/app.js','utf8')}
       document.removeEventListener('DOMContentLoaded', initApp);
       </script>`);
     for (const path of ['public/app.css','public/storefront.css']) await page.addStyleTag({path});
     await page.addScriptTag({path:'src/server/views/seller.js'});
     await page.evaluate(() => {
-      window.fetch = async (url, init) => {
-        if (url !== '/api/v1/sellers/loom' || init.credentials !== 'omit') throw Error('Unexpected request');
-        return {ok:true,json:async()=>({data:{
+      state.sellerToken = 'fixture-seller-one'; state.sellerRole = 'APPROVED_SELLER';
+      window.builderMock = {draft:null,failLoad:true,failSave:false,puts:0,products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}},{product:{sellerId:'other',slug:'foreign',title:'Foreign'}}]};
+      const response = (data,status=200) => ({ok:status===200,status,json:async()=>({data})});
+      window.fetch = async (url, init={}) => {
+        if (url === '/api/v1/sellers/loom' && init.credentials === 'omit' && !init.headers) return response({
           seller:{storeSlug:'loom',storeName:'ICM',id:'one'},
-          products:[{product:{sellerId:'one',slug:'silk',title:'Silk'}}]
-        }})};
+          products:window.builderMock.products
+        });
+        if (init.headers?.Authorization !== 'Bearer '+state.sellerToken) throw Error('Invalid authenticated draft scope');
+        if (url === '/api/v1/seller/storefront') return response({storefrontPath:'/shops/loom',storeSlug:'loom',subdomain:null,customDomains:[],requestedStoreDomain:null});
+        if (url !== '/api/v1/seller/storefront/draft') throw Error('Unexpected request');
+        const fixture = window.builderMock;
+        if (state.sellerToken !== 'fixture-seller-one') return response(null);
+        if (init.method === 'PUT') {
+          fixture.puts++;
+          if (fixture.failSave) {fixture.failSave=false;return response(null,503);}
+          const {expectedRevision,config}=JSON.parse(init.body);
+          if (expectedRevision !== (fixture.draft?.revision ?? 0)) return response(null,409);
+          fixture.draft={...config,revision:expectedRevision+1,updatedAt:new Date().toISOString()};
+          return response(fixture.draft);
+        }
+        if (fixture.failLoad) {fixture.failLoad=false;return response(null,503);}
+        return response(fixture.draft);
       };
-      mountSellerPageBuilder(document.querySelector('.seller-store-address'), 'loom');
+      return loadSellerStoreAddress();
     });
-    await page.click('summary');
+    await page.click('details summary');
+    await page.waitForFunction(()=>document.querySelector('details button')?.textContent==='Retry loading shop');
+    await page.click('details button');
     await page.waitForSelector('[name="headline"]');
+    assert.equal(await page.$eval('[name="feature"]',e=>[...e.options].some(o=>o.value==='foreign')),false);
     await page.type('[name="intro"]','Mithila silk');
     await page.select('[name="theme"]','forest');
     await page.select('[name="feature"]','silk');
+    await page.type('[name="seoTitle"]','ICM edit');
+    await page.type('[name="seoDescription"]','Handloom & craft');
+    await page.select('[name="section1"]','hero');
+    await page.select('[name="section2"]','catalogue');
+    await page.select('[name="section3"]','about');
+    await page.evaluate(()=>loadSellerStoreAddress());
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk','domain/address refresh preserved edits');
+    await page.evaluate(()=>{window.builderMock.products.push({product:{sellerId:'one',slug:'new-silk',title:'New Silk'}});});
+    await page.click('[data-builder-refresh]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('Collection refreshed'));
+    assert.equal(await page.$eval('[name="feature"]',e=>[...e.options].some(o=>o.value==='new-silk')),true);
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk');
+    await page.select('[name="section3"]','hero');
+    assert.equal(await page.$eval('.ik-builder-form button[type=submit]',el=>el.disabled),true);
+    await page.select('[name="section3"]','about');
+    await page.evaluate(()=>{window.builderMock.failSave=true;});
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('preserved'));
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'Mithila silk');
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('revision 1'));
+    const first = await page.evaluate(()=>window.builderMock.draft);
+    assert.deepEqual(first.featuredSections,['hero','catalogue','about']);
+    assert.equal(first.seoTitle,'ICM edit');
+    // Simulate another tab saving while the seller is editing this tab.
+    await page.evaluate(()=>{
+      window.builderMock.draft={...window.builderMock.draft,revision:2,headline:'Other tab'};
+      const input=document.querySelector('[name="headline"]'); input.value='My edit'; input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('Another save'));
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'My edit');
+    await page.click('[data-builder-reload]');
+    await page.waitForFunction(()=>!document.querySelector('[data-builder-compare]').hidden);
+    assert.match(await page.$eval('[data-builder-latest]',el=>el.textContent),/Other tab/);
+    await page.click('[data-builder-keep]');
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'My edit');
+    assert.equal(await page.evaluate(()=>window.builderMock.draft.revision),2,'reconciliation does not silently save');
+    await page.click('.ik-builder-form button[type=submit]');
+    await page.waitForFunction(()=>document.querySelector('[data-builder-status]').textContent.includes('revision 3'));
+    await page.click('[data-preview-width="375px"]');
     for (const width of [320,390,768,1024,1440]) {
       await page.setViewport({width,height:880});
       assert.ok(await page.$eval('details', el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1),
-        'Shop builder overflow at ' + width);
+        'Shop builder overflow at '+width);
+      assert.ok(await page.$eval('.ik-builder-preview', el=>el.getBoundingClientRect().width<=376),
+        'Phone preview exceeds its selected width at '+width);
     }
     const output = await page.evaluate(async () => {
       const shadow = document.querySelector('details [inert]').shadowRoot;
-      let blob;
-      URL.createObjectURL = file => { blob=file; return 'blob:test'; };
+      let resolveFile;
+      const fileReady = new Promise((resolve,reject)=>{resolveFile=resolve;setTimeout(()=>reject(new Error('Export did not run')),3000);});
+      URL.createObjectURL = file => { resolveFile(file); return 'blob:test'; };
       let name;
       HTMLAnchorElement.prototype.click = function () { name=this.download; };
-      document.querySelector('details form').requestSubmit();
-      return {name, intro:shadow.querySelector('p').textContent, html:await blob.text()};
+      document.querySelector('[data-builder-export]').click();
+      const blob=await fileReady;
+      return {name, intro:shadow.querySelector('section p').textContent, html:await blob.text()};
     });
     assert.equal(output.name,'shop.html');
     assert.equal(output.intro,'Mithila silk');
     assert.match(output.html,/Mithila silk/);
     assert.match(output.html,/#163f38/);
     assert.match(output.html,/silk\?store=loom/);
-    assert.doesNotMatch(output.html,/<script/i);
-    console.log('Shop builder preview and export passed at five widths.');
+    assert.match(output.html,/<title>ICM edit<\/title>/);
+    assert.match(output.html,/Handloom &amp; craft/);
+    assert.doesNotMatch(output.html,/<script|foreign|Bearer/i);
+    await page.evaluate(()=>{resetSellerPageBuilder();return loadSellerStoreAddress();});
+    await page.click('details summary');
+    await page.waitForSelector('[name="headline"]');
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'My edit');
+    // A changed identity cannot inherit the prior seller's DOM or saved configuration.
+    await page.evaluate(()=>{state.sellerToken='fixture-seller-two';return loadSellerStoreAddress();});
+    await page.click('details summary');
+    await page.waitForSelector('[name="headline"]');
+    assert.equal(await page.$eval('[name="headline"]',el=>el.value),'ICM');
+    assert.equal(await page.$eval('[name="intro"]',el=>el.value),'');
+    assert.deepEqual(errors,[]);
+    console.log('Shop builder save, retry, conflict, remount, identity isolation, preview and export passed at five widths.');
   } finally { await page.close(); }
 }

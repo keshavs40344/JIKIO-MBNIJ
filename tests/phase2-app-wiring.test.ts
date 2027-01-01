@@ -147,7 +147,7 @@ describe("Phase 2: Wired Express routes for Agents 1–4", () => {
     const first = await request(app)
       .post("/api/v1/checkout/create-order")
       .set("Authorization", `Bearer ${cust1Token}`)
-      .set("Idempotency-Key", "idem-http-001")
+      .set("Idempotency-Key", "dc031a77-317c-45cf-a74f-13945d2f1132")
       .send(payload);
     expect(first.status).toBe(201);
     const orderId = first.body.data.id;
@@ -156,7 +156,7 @@ describe("Phase 2: Wired Express routes for Agents 1–4", () => {
     const replay = await request(app)
       .post("/api/v1/checkout/create-order")
       .set("Authorization", `Bearer ${cust1Token}`)
-      .set("Idempotency-Key", "idem-http-001")
+      .set("Idempotency-Key", "dc031a77-317c-45cf-a74f-13945d2f1132")
       .send(payload);
     expect(replay.status).toBe(200);
     expect(replay.body.idempotentReplay).toBe(true);
@@ -165,7 +165,7 @@ describe("Phase 2: Wired Express routes for Agents 1–4", () => {
     const conflict = await request(app)
       .post("/api/v1/checkout/create-order")
       .set("Authorization", `Bearer ${cust1Token}`)
-      .set("Idempotency-Key", "idem-http-001")
+      .set("Idempotency-Key", "dc031a77-317c-45cf-a74f-13945d2f1132")
       .send({ ...payload, items: [{ variantId, quantity: 2 }] });
     expect(conflict.status).toBe(409);
     expect(conflict.body.error.code).toBe("IDEMPOTENCY_CONFLICT");
