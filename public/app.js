@@ -1756,14 +1756,14 @@ function renderActiveFilterChips() {
   if (state.activeFabric) {
     chips.push({ key: 'fabric', label: `Fabric: ${state.activeFabric}` });
   }
-  if (state.activePrice) {
-    const priceLabels = { under_5000: 'Under ₹5,000', '5000_15000': '₹5,000–₹15,000', '15000_30000': '₹15,000–₹30,000', above_30000: 'Above ₹30,000' };
-    chips.push({ key: 'price', label: `Price: ${Object.hasOwn(priceLabels, state.activePrice) ? priceLabels[state.activePrice] : state.activePrice}` });
-  }
   if (state.activeSort) {
     const sortSelect = document.getElementById('filter-sort');
     const label = Array.from(sortSelect?.options || []).find(option => option.value === state.activeSort)?.textContent || state.activeSort;
     chips.push({ key: 'sort', label: `Sort: ${label}` });
+  }
+  if (state.activePrice) {
+    const option = document.getElementById('filter-price')?.selectedOptions[0];
+    chips.push({key:'price',label:'Price: '+(option?.textContent || 'Unknown')});
   }
 
   if (chips.length === 0) {

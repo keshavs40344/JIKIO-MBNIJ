@@ -4,6 +4,8 @@ The application serves the ICM Madhubani storefront, seller workspace and owner 
 
 ## Run locally
 
+For the in-memory demo, unset `DATABASE_URL`, `DIRECT_URL` and `PERSISTENCE_BACKEND` before starting the server.
+
 Use Node.js 24 and run these commands from the repository root.
 
 ```sh
@@ -27,7 +29,7 @@ Set the server-side `DATABASE_URL` to a PostgreSQL connection string, then run `
 
 Keep `JWT_SECRET` and `MFA_ENCRYPTION_KEY` stable across restarts. After migrating, configure a strong `OWNER_BOOTSTRAP_INVITE_TOKEN` and run `npm run auth:bootstrap-owner` from a private terminal. Add the one-time setup key to your authenticator. The CLI creates the first owner in the configured database and leaves it available to the server.
 
-The memory demo remains available with `DATABASE_URL` and `DIRECT_URL` unset, `PERSISTENCE_BACKEND` unset and `JIKIO_DEMO_MODE=true`. Demo mode rejects PostgreSQL configuration, including loopback databases. Run PostgreSQL persistence checks separately against a disposable local database in development mode. Hosted checkout remains disabled until verified live payments are integrated.
+The memory demo remains available with `DATABASE_URL` unset and `JIKIO_DEMO_MODE=true`. Demo mode rejects DATABASE_URL, DIRECT_URL and the postgres backend, including loopback. Use an isolated development database for persistence checks. Hosted checkout remains disabled until verified live payments are integrated.
 
 ## Verify changes
 
