@@ -19,7 +19,9 @@ process.env.IKIO_EDITORIAL_PICK_SLUGS = 'katan-silk-handloom-sari';
 const sari=await repo.findProductById('prod_katan_sari');
 await repo.sizeCharts.save(sari.id,sari.sellerId,{revision:0,rows:[{size:'Free Size',length:101.6}]});
 process.env.IKIO_PUBLIC_TRANSIT_JSON=JSON.stringify({[sari.sellerId]:{'110001':[2,4]}});
-const app = createApp({ repo });
+await repo.videos.submit(sari.id,sari.sellerId,{revision:0,videoId:'SampleVid01',rightsConfirmed:true});
+await repo.videos.review(sari.id,'fixture-admin',{revision:1,decision:'APPROVED'});
+const app = createApp({ repo,allowSimulatedCheckout:true });
 let connectionAvailable = true;
 const server = createServer((request, response) => {
   if (connectionAvailable) app(request, response);
@@ -98,7 +100,24 @@ try {
     await matchPhoto(input);
   });
   assert.equal(await buyer.$eval('#colour-results a',a=>a.pathname),'/product/katan-silk-handloom-sari');
-  assert.match(await buyer.$eval('#colour-status',el=>el.textContent),/Possible category:/);
+  assert.match(await buyer.$eval('#colour-status',el=>el.textContent),/Possible category: Banarasi Katan Sarees/);
+  await buyer.evaluate(async()=>{
+    const img=new Image();
+    img.src='/assets/campaigns/campaign-sarees.jpg';
+    await img.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=240;
+    const ctx=canvas.getContext('2d');
+    ctx.filter='brightness(0.94)';
+    ctx.drawImage(img,0,0,240,240);
+    const transfer=new DataTransfer();
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+    transfer.items.add(new File([blob],'changed.jpg',{type:'image/jpeg'}));
+    const input=document.querySelector('.colour-finder input');
+    input.files=transfer.files;
+    await matchPhoto(input);
+  });
+  assert.equal(await buyer.$eval('#colour-results a',a=>a.pathname),'/product/katan-silk-handloom-sari');
   assert.equal(await buyer.evaluate(()=>{
     const example=categoryId=>({item:{product:{images:['shared.jpg'],categoryId}},distance:0});
     return suggestPhotoCategory([example(state.categories[0].id),example(state.categories[1].id)]);
@@ -154,6 +173,43 @@ try {
   assert.match(await buyer.$eval('#buyer-requests',el=>el.textContent),/Account deletion request/);
   await buyer.evaluate(()=>document.querySelector('#buyer-requests button').click());
   await buyer.waitForFunction(()=>document.querySelector('#buyer-requests').textContent.includes('WITHDRAWN'));
+  await buyer.goto(origin+'/product/handcrafted-zardozi-leather-mojaris',{waitUntil:'domcontentloaded'});
+  await buyer.waitForFunction(()=>state.selectedVariant?.availableStock>0);
+  await buyer.click('#pdp-btn-add-bag');
+  await buyer.waitForFunction(()=>state.cart.length===1);
+  await buyer.goto(origin+'/cart',{waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('#cart-items-container .cart-item-row');
+  assert.match(await buyer.$eval('.cart-item-title',el=>el.textContent),/Mojaris/i);
+  await buyer.click('#view-cart a[href="/checkout"]');
+  await buyer.waitForSelector('#btn-place-order:enabled');
+  for(const [key,value] of Object.entries({name:'Sample Buyer',phone:'9999999999',address:'Test Street',city:'Delhi',state:'Delhi',pincode:'110001'})){
+    await buyer.type('#chk-'+key,value);
+  }
+  const submitted=buyer.waitForResponse(r=>r.url().endsWith('/checkout/create-order'));
+  await buyer.click('#btn-place-order');
+  const placed=await submitted;
+  assert.equal(placed.status(),201);
+  const {data:order}=await placed.json();
+  const part=order.subOrders[0];
+  await buyer.waitForSelector('#order-success-screen',{visible:true});
+  assert.equal(await buyer.evaluate(()=>state.cart.length),0);
+  await repo.updateSubOrderStatus(part.id,'PROCESSING');
+  await repo.updateSubOrderStatus(part.id,'DISPATCHED','Test courier','REF-01');
+  await buyer.click('#btn-view-confirmed-order');
+  await buyer.waitForSelector('.package-progress [aria-current]');
+  assert.match(await buyer.$eval('#order-detail-content',el=>el.textContent),/REF-01/);
+  assert.match(await buyer.$eval('.package-progress [aria-current]',el=>el.textContent),/dispatched/);
+  assert.equal(await buyer.$$eval('.package-progress time',nodes=>nodes.length),1);
+  await repo.updateSubOrderStatus(part.id,'IN_TRANSIT');
+  await repo.updateSubOrderStatus(part.id,'DELIVERED');
+  await buyer.setViewport({width:375,height:812});
+  await buyer.reload({waitUntil:'domcontentloaded'});
+  await buyer.waitForSelector('.package-progress [aria-current]');
+  assert.match(await buyer.$eval('.package-progress [aria-current]',el=>el.textContent),/delivered/);
+  assert.equal(await buyer.$$eval('.package-progress time',nodes=>nodes.length),2);
+  assert.equal(await buyer.evaluate(()=>packageProgress({status:'CANCELLED'})),'');
+  assert(await buyer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tracking overflow');
+  console.log('Product, bag, demo checkout, tracking and delivery passed');
   await buyer.close();
   const noScript = await browser.newPage();
   await noScript.setJavaScriptEnabled(false);
@@ -202,8 +258,23 @@ try {
   // Dedicated browser coverage for actual seeded product variants and gallery controls.
   const productPage=await browser.newPage();
   productPage.on('pageerror',error=>consoleErrors.push(error.message));
+  const embeds=[];
+  await productPage.setRequestInterception(true);
+  productPage.on('request',req=>{
+    if(req.url().startsWith('https://www.youtube-nocookie.com/')){
+      embeds.push(req.url());
+      return req.respond({status:200,contentType:'text/html',body:'Fixture playback'});
+    }
+    return req.continue();
+  });
   await productPage.goto(origin+searchPath,{waitUntil:'domcontentloaded'});
   await productPage.waitForFunction(()=>document.querySelector('#pdp-title')?.textContent==='Katan Silk Handloom Sari');
+  await productPage.waitForSelector('#piece-video button');
+  assert.equal(embeds.length,0);
+  await productPage.$eval('#piece-video button',button=>button.click());
+  await productPage.waitForFunction(()=>Array.from(document.querySelectorAll('#piece-video iframe')).some(el=>el.src.endsWith('/SampleVid01')));
+  await productPage.waitForNetworkIdle();
+  assert.deepEqual(embeds,['https://www.youtube-nocookie.com/embed/SampleVid01']);
   assert.equal(await productPage.$eval('#pdp-seller-link',a=>a.pathname),'/shops/banaras-heritage');
   assert.equal(await productPage.$$eval('#pdp-size-list li',rows=>rows.length),2);
   assert.equal(await productPage.$eval('#pdp-fit-chart td',el=>el.textContent),'101.6');

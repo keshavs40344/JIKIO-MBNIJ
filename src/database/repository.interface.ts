@@ -74,6 +74,7 @@ export interface IMarketplaceRepository extends ISessionRepository, IAuditReposi
   acceptStaff(id: string, memberId: string): Promise<boolean>;
   removeStaff(id: string, filter: {sellerId: string} | {memberId: string}): Promise<boolean>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
+  readonly videos: import("../storefront/product-video.js").ProductVideos;
   readonly sizeCharts: import("../storefront/size-chart.js").SizeCharts;
   eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord):Promise<boolean>;
   readonly inquiries: import("./buyer-inquiries.js").BuyerInquiries;

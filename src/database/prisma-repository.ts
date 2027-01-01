@@ -1,3 +1,4 @@
+import { ProductVideos } from "../storefront/product-video.js";
 import { SizeCharts } from "../storefront/size-chart.js";
 import { BuyerInquiries,graceMs } from "./buyer-inquiries.js";
 import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
@@ -598,6 +599,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapUser(row) : null;
   }
 
+  readonly videos = new ProductVideos(()=>this.prisma);
   readonly sizeCharts = new SizeCharts(()=>this.prisma);
   async eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord){
     const blocked=new Error("Account retained");

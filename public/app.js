@@ -1444,11 +1444,14 @@ let colourAttempt=0;
 // Compare the layout of colour and local contrast in 36 regions.
 function photoFeatures(ctx){
   const data=ctx.getImageData(0,0,48,48).data;
-  const features=new Float32Array(36*4);
+  // Eight unsigned gradient bins per cell capture edge directions independently of hue.
+  const features=new Float32Array(36*12);
+  const grey=new Float32Array(48*48);
   let visible=false;
   for(let y=0;y<48;y++)for(let x=0;x<48;x++){
     const i=4*(y*48+x), k=4*(6*Math.floor(y/8)+Math.floor(x/8));
     const alpha=data[i+3]/255;
+    grey[y*48+x]=alpha*(data[i]*.299+data[i+1]*.587+data[i+2]*.114)+255*(1-alpha);
     if(alpha>0.5)visible=true;
     for(let c=0;c<3;c++){
       const v=data[i+c];
@@ -1459,15 +1462,26 @@ function photoFeatures(ctx){
     }
   }
   if(!visible)throw Error('Empty photo');
+  for(let y=1;y<47;y++)for(let x=1;x<47;x++){
+    const i=y*48+x;
+    const dx=grey[i+1]-grey[i-1],dy=grey[i+48]-grey[i-48];
+    const bin=Math.round(Math.atan2(dy,dx)*8/Math.PI+8)%8;
+    const cell=6*Math.floor(y/8)+Math.floor(x/8);
+    features[144+cell*8+bin]+=Math.hypot(dx,dy);
+  }
+  for(let i=144;i<features.length;i+=8){
+    const norm=Math.hypot(64,...features.subarray(i,i+8));
+    for(let j=i;j<i+8;j++)features[j]*=90/norm;
+  }
   return features;
 }
 
 // Distance-weighted nearest neighbours over distinct, labelled catalogue covers.
 // Shared photos with contradictory labels cannot identify a category.
-function suggestPhotoCategory(matches){
+function photoLabel(matches,key){
   const covers=new Map();
   for(const {item,distance} of matches){
-    const {images,categoryId}=item.product;
+    const {images}=item.product,categoryId=item.product[key];
     const previous=covers.get(images[0]);
     if(!previous)covers.set(images[0],{categoryId,distance});
     else if(previous.categoryId!==categoryId)previous.categoryId=null;
@@ -1483,7 +1497,15 @@ function suggestPhotoCategory(matches){
   }
   const [id,score]=[...weights].sort((a,b)=>b[1]-a[1])[0];
   if(score<=total*0.6 || (neighbours.length<3 && neighbours[0].distance>0))return null;
-  return state.categories.find(c=>c.id===id&&c.isActive!==false)||null;
+  return id;
+}
+
+function suggestPhotoCategory(matches){
+  const categoryId=photoLabel(matches,'categoryId');
+  const category=state.categories.find(c=>c.id===categoryId&&c.isActive!==false);
+  if(!category)return null;
+  const type=photoLabel(matches,'subcategoryId');
+  return category.subcategories?.find(s=>s.id===type&&s.isActive!==false)||category;
 }
 
 async function findPhotoPieces(target,current,status,results){
@@ -1521,7 +1543,7 @@ async function findPhotoPieces(target,current,status,results){
   }
   await Promise.all([worker(),worker(),worker()]);
   if(!current())return;
-  status.textContent=matches.length?'Closest cover photos by colour layout and texture. Backgrounds affect results.':'No comparable photos available. Try centre colour.';
+  status.textContent=matches.length?'Closest covers by edges, colour and texture. Backgrounds affect results.':'No comparable photos available. Try centre colour.';
   matches.sort((a,b)=>a.distance-b.distance||a.item.product.slug.localeCompare(b.item.product.slug));
   const category=suggestPhotoCategory(matches);
   if(category)status.textContent='Possible category: '+category.name+'. '+status.textContent;
@@ -3523,6 +3545,20 @@ async function renderAccountOrders(offset=0) {
   }
 }
 
+function packageProgress(part){
+  const steps=['PLACED','PROCESSING','DISPATCHED','IN_TRANSIT','DELIVERED'];
+  const current=steps.indexOf(part.status);
+  if(current<0)return '';
+  const dates={DISPATCHED:part.dispatchedAt,DELIVERED:part.deliveredAt};
+  return '<ol class="package-progress" aria-label="Package progress">'+steps.map((step,index)=>{
+    const raw=dates[step];
+    const date=raw&&index<=current?new Date(raw):null;
+    const stamp=date&&Number.isFinite(date.getTime())?
+      '<time datetime="'+date.toISOString()+'">'+date.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'})+'</time>':'';
+    return '<li '+(index===current?'aria-current="step"':index<current?'class="past"':'')+'>'+orderStatusLabel(step)+stamp+'</li>';
+  }).join('')+'</ol>';
+}
+
 async function renderAccountOrderDetail(orderId) {
   const container = document.getElementById('order-detail-content');
   const crumb = document.getElementById('order-detail-crumb');
@@ -3580,6 +3616,7 @@ async function renderAccountOrderDetail(orderId) {
                 ${renderOrderReturnControl(order.id, i, order.returnableQuantities?.[i.id])}
               </div>`).join('')}
             </div>
+            ${packageProgress(so)}
             ${so.trackingNumber ? `<span style="font-size: 0.78rem; color: var(--color-stone-muted);">Courier Tracking: <strong>${escapeHtml(so.trackingNumber)}</strong>${so.carrierName ? ' (' + escapeHtml(so.carrierName) + ')' : ''}</span>` : ''}
           </div>
         `

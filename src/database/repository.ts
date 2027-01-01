@@ -1,3 +1,4 @@
+import { ProductVideos } from "../storefront/product-video.js";
 import { SizeCharts } from "../storefront/size-chart.js";
 import { BuyerInquiries } from "./buyer-inquiries.js";
 import { copyStorefrontDraft, type StorefrontDraftConfig, type StorefrontDraftRecord } from "../storefront/storefront-draft.js";
@@ -563,6 +564,7 @@ export class FoundationRepository implements ISessionRepository, IAuditRepositor
 
   private readonly addressesByBuyer = new Map<string,OrderAddress>();
   private readonly productsByBuyer = new Map<string,string[]>();
+  readonly videos = new ProductVideos();
   readonly sizeCharts = new SizeCharts();
   async eraseEmptyAccount(buyer:string,id:string,passwordHash:string,audit:SecurityAuditEventRecord){
     const user=this.users.get(buyer);

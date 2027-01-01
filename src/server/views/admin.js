@@ -2,7 +2,7 @@ const adminSectionLoaders = {
   moderation: () => loadAdminModeration(),
   orders: () => loadOwnerOrders(),
   returns: () => loadOrderReturns('admin'),
-  reviews: () => Promise.all([loadReviewQueue(0),loadInquiryQueue()]),
+  reviews: () => Promise.all([loadReviewQueue(0),loadInquiryQueue(),loadVideoQueue()]),
   categories: () => loadAdminCategories(),
   sellers: () => loadAdminSellers(),
   audit: () => loadAdminAuditLogs(),
@@ -953,4 +953,41 @@ async function loadInquiryQueue(offset=0){
     }
     inquiryPages(queue,offset,result.hasMore,loadInquiryQueue);
   }catch(e){if(current())status.textContent=e.message;}
+}
+
+let videoQueueRequest=0;
+async function loadVideoQueue(offset=0){
+  const token=state.adminToken,request=++videoQueueRequest;
+  const rows=reviewById('video-rows'),message=reviewById('video-message');
+  const filter=reviewById('video-filter').value;
+  const current=()=>token===state.adminToken&&request===videoQueueRequest&&rows.isConnected;
+  rows.replaceChildren();
+  message.textContent='Loading videos…';
+  try{
+    const result=await inquiryFetch('/api/v1/admin/product-videos?status='+filter+'&offset='+offset,'GET',undefined,token);
+    if(!current())return;
+    if(offset&&!result.data.length)return loadVideoQueue(Math.max(0,offset-20));
+    message.textContent=result.data.length?'Review the linked video before publishing.':'No videos in this queue.';
+    for(const row of result.data){
+      const card=document.createElement('article'),title=document.createElement('h4'),link=document.createElement('a');
+      card.className='review-form';
+      title.textContent=row.title+' · '+row.sellerId;
+      link.textContent='Review on YouTube · '+row.videoId;
+      link.href='https://www.youtube.com/watch?v='+encodeURIComponent(row.videoId);
+      link.target='_blank';link.rel='noopener noreferrer';
+      card.append(title,link);
+      const decide=async decision=>{
+        if(!current())return;
+        try{
+          await inquiryFetch('/api/v1/admin/product-videos/'+encodeURIComponent(row.productId),'PATCH',
+            {decision,revision:row.revision},token);
+          if(current())await loadVideoQueue(offset);
+        }catch{if(current())message.textContent='Decision unconfirmed. Refresh this queue before retrying.';}
+      };
+      if(filter==='PENDING')inquiryButton(card,'Approve video',()=>decide('APPROVED'));
+      inquiryButton(card,filter==='PENDING'?'Decline':'Unpublish',()=>decide('DECLINED'));
+      rows.append(card);
+    }
+    inquiryPages(rows,offset,result.hasMore,loadVideoQueue);
+  }catch{if(current())message.textContent='Video queue unavailable.';}
 }

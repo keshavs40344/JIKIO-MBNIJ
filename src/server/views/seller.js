@@ -774,6 +774,7 @@ function renderSellerInventory(products) {
       </td>
       <td>${v.reservedStock || 0}</td>
       <td>
+        <button type="button" class="btn btn-outline-dark btn-sm" data-video="${escapeHtml(v.chartProductId)}" data-title="${escapeHtml(v.productTitle)}" onclick="editProductVideo(this)">Video</button>
         <button type="button" class="btn btn-outline-dark btn-sm" data-chart="${escapeHtml(v.chartProductId)}" data-title="${escapeHtml(v.productTitle)}" onclick="editSizeChart(this)">Size chart</button>
         <button class="btn btn-outline-dark btn-sm" data-variant="${escapeHtml(v.id)}" onclick="promptUpdateStock(this.dataset.variant, ${Number(v.availableStock)})">
           Update Stock
@@ -1263,4 +1264,47 @@ async function editSizeChart(button){
       }catch(error){if(current()){message.textContent=error.message;save.disabled=false;}}
     };
   }catch(error){if(current())message.textContent=error.message;}
+}
+
+let videoEditRequest=0;
+async function editProductVideo(button){
+  const panel=document.getElementById('seller-video');
+  if(panel.open)return;
+  const token=state.sellerToken,request=++videoEditRequest;
+  const current=()=>token===state.sellerToken&&request===videoEditRequest&&panel.open&&panel.isConnected;
+  const form=panel.querySelector('form'),save=form.querySelector('[type=submit]');
+  const remove=panel.querySelector('#video-withdraw'),status=panel.querySelector('[role=status]');
+  const url='/api/v1/seller/products/'+encodeURIComponent(button.dataset.video)+'/video';
+  panel.querySelector('#video-product').textContent=button.dataset.title;
+  form.reset();
+  save.disabled=true;
+  remove.hidden=true;
+  form.onsubmit=e=>e.preventDefault();
+  panel.onclose=()=>button.focus();
+  status.textContent='Loading…';
+  panel.showModal();
+  try{
+    const {data}=await inquiryFetch(url,'GET',undefined,token);
+    if(!current())return;
+    form.elements.videoId.value=data.videoId||'';
+    status.textContent=data.status==='NONE'?'No submission yet.':'Review status · '+data.status;
+    remove.hidden=!data.videoId||data.status==='WITHDRAWN';
+    save.disabled=remove.disabled=false;
+    const update=async payload=>{
+      if(!current()||save.disabled)return;
+      save.disabled=remove.disabled=true;
+      status.textContent='Saving…';
+      try{
+        await inquiryFetch(url,'PUT',{revision:data.revision,...payload},token);
+        if(current()){panel.close();showToast(payload.withdraw?'Video withdrawn':'Video sent for review');}
+      }catch{
+        if(current())status.textContent='Update unconfirmed. Reopen the editor to check the latest version.';
+      }
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      update({videoId:form.elements.videoId.value.trim(),rightsConfirmed:form.elements.rights.checked});
+    };
+    remove.onclick=()=>{if(confirm('Withdraw this product video?'))update({withdraw:true});};
+  }catch{if(current())status.textContent='Unable to open this listing.';}
 }

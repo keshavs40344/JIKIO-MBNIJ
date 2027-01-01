@@ -26,7 +26,12 @@
         <div class="table-responsive"><table class="data-table"><thead><tr><th>Order</th><th>Channel</th><th>Seller</th><th>Fulfilment</th><th>Order total</th></tr></thead><tbody id="owner-order-rows"></tbody></table></div>
       </section>
       <section id="admin-tab-reviews" class="admin-sub-tab review-panel" style="display:none" aria-labelledby="owner-reviews-title">
-        <h2>Product questions and account requests</h2>
+        <h2>Buyer requests and product media</h2>
+        <h3>Product videos</h3>
+        <label>Video queue <select id="video-filter" onchange="loadVideoQueue()"><option value="PENDING">Pending</option><option value="APPROVED">Published</option></select></label>
+        <p id="video-message" role="status"></p>
+        <div id="video-rows" class="review-list"></div>
+        <h3>Questions and account requests</h3>
         <label>Queue <select id="inquiry-filter" onchange="loadInquiryQueue()"><option value="OPEN">New</option><option value="REVIEWING">Under review</option><option value="PUBLISHED">Published</option></select></label>
         <div id="inquiry-rows" class="review-list"></div>
         <p id="inquiry-message" role="status"></p>
