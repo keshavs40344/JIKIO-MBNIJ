@@ -1,3 +1,5 @@
+import { transitZones } from "../storefront/transit.js";
+import { chartInput } from "../storefront/size-chart.js";
 import { customerOrder } from "./customer-order.js";
 import { discoverySlots, discoveryWindowDays, verifiedTrendingProviders } from "../storefront/trending.js";
 import { resolveMarketplaceMode } from "../config/marketplace-mode.js";
@@ -160,6 +162,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
   const runtime = resolveMarketplaceMode();
   const allowSimulatedCheckout = process.env.NODE_ENV !== "production" &&
     (deps?.allowSimulatedCheckout ?? process.env.NODE_ENV === "test");
+  const transit=transitZones();
   const app = express();
   const storefronts = storefrontRouting(process.env.JIKIO_STOREFRONT_BASE_DOMAIN, process.env.JIKIO_VERIFIED_STOREFRONT_HOSTS);
   const publicSeller = async (slug: string, allowLegacyId = false) => {
@@ -556,6 +559,8 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       }
 
       const seller = await repo.findSellerProfileById(result.product.sellerId);
+      const sizeChart=(await repo.sizeCharts.read(result.product.id)).rows.filter(row=>
+        result.variants.some(v=>v.sizeName.trim()===row.size));
       const sanitized = sanitizePublicProduct({
         product: result.product,
         variants: result.variants,
@@ -564,7 +569,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       });
       res.status(200).json({
         success: true,
-        data: sanitized,
+        data: {...sanitized,sizeChart,transit:transit.get(result.product.sellerId)},
       });
     } catch (err) {
       next(err);
@@ -1441,6 +1446,33 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
     await repo.updateSellerDomainRequest(profile.id, domain);
     res.json({ success: true, data: { requestedStoreDomain: domain } });
+  });
+
+  const ownedChartProduct=async(req:Request)=>{
+    RbacGuard.assertApprovedSeller(req.user!);
+    const profile=await repo.findSellerProfileByUserId(req.user!.userId);
+    const id=String(req.params.id);
+    if(profile?.verificationStatus!==VerificationStatus.APPROVED)throw new ResourceNotFoundError("Listing not found.");
+    const item=(await repo.listSellerProducts(profile.id)).find(item=>item.product.id===id);
+    if(!item)throw new ResourceNotFoundError("Listing not found.");
+    return {id,sellerId:profile.id,sizes:[...new Set(item.variants.map(v=>v.sizeName.trim()))].filter(Boolean)};
+  };
+  const chartPath="/api/v1/seller/products/:id/size-chart";
+  app.get(chartPath,authenticate,async(req,res)=>{
+    const {id,sizes}=await ownedChartProduct(req);
+    const chart=await repo.sizeCharts.read(id);
+    res.set("Cache-Control","private, no-store").json({success:true,data:{...chart,sizes}});
+  });
+  app.put(chartPath,authenticate,async(req,res)=>{
+    const {id,sizes,sellerId}=await ownedChartProduct(req);
+    const parsed=chartInput.safeParse(req.body);
+    if(!parsed.success||parsed.data.rows.some(row=>!sizes.includes(row.size))){
+      res.status(400).json({success:false,error:{message:"Use listing sizes and positive centimetres with one decimal place."}});
+      return;
+    }
+    const chart=await repo.sizeCharts.save(id,sellerId,parsed.data);
+    if(!chart){res.status(409).json({success:false,error:{message:"This chart changed. Reopen the editor before saving."}});return;}
+    res.json({success:true,data:chart});
   });
 
   app.patch("/api/v1/seller/products/:id/channel", authenticate, async (req, res) => {

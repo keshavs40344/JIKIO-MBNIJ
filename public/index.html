@@ -494,8 +494,9 @@
       </div>
       <nav id="price-edits" aria-label="Shop by starting price" hidden></nav>
       <details class="colour-finder">
-        <summary>Find a colour from a photo</summary>
-        <p>Centre the fabric in your photo. We compare its centre colour with available swatches on this device. Your photo stays here.</p>
+        <summary>Find pieces by photo</summary>
+        <p>Compare the fabric at the centre with swatches, or compare the whole picture with up to 60 local catalogue covers. Your photo stays on this device.</p>
+        <label>Compare <select id="photo-method"><option value="centre">Centre colour</option><option value="whole">Whole photo</option></select></label>
         <input aria-label="Choose a fabric photo" type="file" accept="image/jpeg,image/png,image/webp" onchange="matchPhoto(this)">
         <p role="status" id="colour-status"></p>
         <div id="colour-results"></div>

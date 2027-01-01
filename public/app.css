@@ -6250,3 +6250,12 @@ body.nav-drawer-open {
   #style-journal article>div {grid-column:1/-1}
   #style-journal button {flex:1 1 130px}
 }
+
+#seller-fit-editor {background:#fffaf4;color:#39202a;width:min(940px,94vw);padding:clamp(16px,3vw,36px);border:0;border-radius:12px;margin:auto;max-height:90dvh}
+#seller-fit-editor::backdrop {background:#25182199}
+#seller-fit-editor p,#pdp-fit-chart {margin-block:14px}
+#seller-fit-editor input {width:6em;min-height:44px;border:1px solid #aa9586;padding:6px;border-radius:4px}
+.fit-scroll {overflow:auto;max-width:100%;margin-block:12px}
+.fit-scroll th,.fit-scroll td {padding:10px;white-space:nowrap}
+.fit-scroll th:first-child {position:sticky;left:0;background:#f6ede5;color:#39202a}
+.pdp-info-col,.pdp-layout>* {min-width:0}

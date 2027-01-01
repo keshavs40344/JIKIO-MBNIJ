@@ -414,3 +414,36 @@ describe("JIKIO sales channels", () => {
     await app.get("/api/v1/storefront-context").set("Host", "weaves.example").expect(404);
   });
 });
+
+it("stores seller measurements with tenant, revision, variant size and publication checks",async()=>{
+  const {app,own,other,banaras,createToken}=await setup();
+  const auth="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+  const url=(id:string)=>"/api/v1/seller/products/"+id+"/size-chart";
+  const save=(rows:unknown,revision=0)=>app.put(url(own.product.id)).set("Authorization",auth).send({revision,rows});
+  const size=own.variants[0].sizeName;
+  const rows=[{size,length:101.6,width:45}];
+  await app.get(url(own.product.id)).expect(401);
+  await app.get(url(other.product.id)).set("Authorization",auth).expect(404);
+  await app.put(url(other.product.id)).set("Authorization",auth).send({revision:0,rows}).expect(404);
+  for(const bad of [[{size}], [{size,length:0}], [{size,waist:12.34}], [...rows,...rows], [{size:"fake",length:82}], [{size,length:23,foo:1}]]){
+    await save(bad).expect(400);
+  }
+  const writes=await Promise.all([save(rows),save(rows)]);
+  expect(writes.map(x=>x.status).sort()).toEqual([200,409]);
+  const product="/api/v1/products/"+own.product.slug+"?store="+banaras.id;
+  expect((await app.get(product).expect(200)).body.data.sizeChart).toEqual(rows);
+  await save([],1).expect(200);
+  expect((await app.get(product).expect(200)).body.data.sizeChart).toEqual([]);
+});
+
+it("restricts public PIN estimates to the listing seller and rejects reversed ranges",async()=>{
+  const {repo,banaras,own,other}=await setup();
+  const listing=async(days:number[],slug:string)=>{
+    vi.stubEnv("IKIO_PUBLIC_TRANSIT_JSON",JSON.stringify({[banaras.id]:{"110001":days}}));
+    const response=await request(createApp({repo})).get("/api/v1/products/"+slug).expect(200);
+    return response.body.data.transit;
+  };
+  expect(await listing([2,4],own.product.slug)).toEqual({"110001":[2,4]});
+  expect(await listing([2,4],other.product.slug)).toBeUndefined();
+  expect(await listing([4,2],own.product.slug)).toBeUndefined();
+});

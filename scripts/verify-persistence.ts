@@ -121,6 +121,11 @@ try {
   await wish(false).expect(200);
   await wish(true).expect(200);
   await wish(true).expect(200);
+  const sizePath="/api/v1/seller/products/"+listing.id+"/size-chart";
+  const sizeRows=[{size:variant.sizeName,length:550,width:110}];
+  const saveChart=()=>api.put(sizePath).set("Authorization",seller).send({revision:0,rows:sizeRows});
+  assert.deepEqual((await Promise.all([saveChart(),saveChart()])).map(r=>r.status).sort(),[200,409]);
+  await api.get(sizePath).set("Authorization",customer).expect(403);
   const qPath=productPath+"/questions";
   const ask=()=>api.post(qPath).set("Authorization",customer).send({message:"Private sample size question"});
   assert.deepEqual((await Promise.all([ask(),ask()])).map(r=>r.status).sort(),[201,409]);
@@ -186,6 +191,9 @@ try {
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(200);
   await api.delete("/api/v1/seller/staff/"+staffInvite.body.data.id).set("Authorization",seller).expect(200);
   await api.get(staffPath+"/summary").set("Authorization",customer).expect(404);
+  const reloadedChart=await api.get(sizePath).set("Authorization",seller).expect(200);
+  assert.deepEqual(reloadedChart.body.data.rows,sizeRows);
+  await api.put(sizePath).set("Authorization",seller).send({revision:1,rows:[]}).expect(200);
   const replies=await api.get(qPath).expect(200);
   assert.deepEqual(replies.body.data,[{question:"Is sizing listed?",answer:"See the size and colour guide."}]);
   const buyerSaved = await api.get(buyerSavedPath).set("Authorization",customer).expect(200);

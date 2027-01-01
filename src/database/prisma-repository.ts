@@ -1,3 +1,4 @@
+import { SizeCharts } from "../storefront/size-chart.js";
 import { BuyerInquiries } from "./buyer-inquiries.js";
 import type { StorefrontDraftConfig, StorefrontDraftRecord } from "../storefront/storefront-draft.js";
 import type { StaffInvite } from "./repository.interface.js";
@@ -595,6 +596,7 @@ export class PrismaMarketplaceRepository implements IMarketplaceRepository {
     return row ? this.mapUser(row) : null;
   }
 
+  readonly sizeCharts = new SizeCharts(()=>this.prisma);
   readonly inquiries = new BuyerInquiries(()=>this.prisma);
   public async deliveryAddress(userId:string):Promise<OrderAddress | null> {
     return this.prisma.address.findFirst({where:{customerId:userId,isDefault:true},
