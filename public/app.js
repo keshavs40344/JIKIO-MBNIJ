@@ -2228,7 +2228,7 @@ function renderProductCardHtml(item, store = activeStore) {
 // PAGE 3: DEDICATED PRODUCT DETAIL PAGE (/product/:slug)
 // --------------------------------------------------------------------------
 const sizeDimensions={chest:'Chest',waist:'Waist',hip:'Hip',length:'Length',width:'Width',foot:'Foot length'};
-function displaySizeChart(rows){
+function displaySizeChart(rows,sample=false){
   const panel=document.getElementById('pdp-fit-chart');
   if(!panel)return;
   panel.replaceChildren();panel.hidden=!rows?.length;
@@ -2236,7 +2236,7 @@ function displaySizeChart(rows){
   const tools=document.createElement('div'),unit=document.createElement('button');
   const wrap=document.createElement('div');
   wrap.className='fit-scroll';wrap.tabIndex=0;
-  tools.append('Seller measurements · ',unit);
+  tools.append(sample?'Sample measurements · ':'Seller measurements · ',unit);
   unit.type='button';unit.className='btn btn-sm btn-outline-dark';
   panel.append(tools,wrap);
   const columns=Object.keys(sizeDimensions).filter(key=>rows.some(row=>row[key]!=null));
@@ -2365,6 +2365,7 @@ async function renderProductDetailPage(slug) {
     const pin=transitForm.querySelector('input'),note=transitForm.querySelector('p');
     pin.value=note.textContent='';
     transitForm.hidden=!Object.keys(item.transit||{}).length||!variants.some(v=>v.availableStock>0);
+    pin.placeholder=item.sampleFit?'Try 847211':'6 digits';
     pin.oninput=()=>{note.textContent='';};
     transitForm.onsubmit=event=>{
       event.preventDefault();
@@ -2373,10 +2374,10 @@ async function renderProductDetailPage(slug) {
       const lead=prod.dispatchLeadDays;
       const includeLead=Number.isInteger(lead)&&lead>=0&&lead<=30;
       const [min,max]=range.map(n=>n+(includeLead?lead:0));
-      note.textContent='Estimated '+(min===max?min:min+'–'+max)+' calendar days '+
+      note.textContent=(item.sampleFit?'Demo estimate · ':'Estimated ')+(min===max?min:min+'–'+max)+' calendar days '+
         (includeLead?'including dispatch.':'after dispatch.')+' Timing may vary.';
     };
-    displaySizeChart(item.sizeChart);
+    displaySizeChart(item.sizeChart,item.sampleFit);
     const sizeList=document.getElementById('pdp-size-list');
     sizeList.replaceChildren();
     for (const v of variants) {

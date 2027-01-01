@@ -224,6 +224,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     }
   } }));
 
+  const filledDemo=runtime.mode==="demo"&&repo instanceof FoundationRepository&&
+    process.env.IKIO_EXPANDED_DEMO==="true"&&allowSimulatedCheckout;
+  if(filledDemo)app.get("/demo-showcase.js",(_req,res)=>{
+    res.set("Cache-Control","no-store").sendFile(path.resolve(publicRoot,"../site/showcase.js"));
+  });
   const authAttemptGuard = createAuthAttemptGuard();
   const loginInput = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(1024), totpCode: z.string().max(12).optional() });
   const registrationInput = loginInput.omit({totpCode:true}).extend({phone:z.string().trim().max(30).optional().nullable()});
@@ -572,7 +577,9 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       });
       res.status(200).json({
         success: true,
-        data: {...sanitized,sizeChart,transit:transit.get(result.product.sellerId)},
+        data: {...sanitized,sizeChart,transit:transit.get(result.product.sellerId)??
+          (filledDemo?{"847211":[1,2],"110001":[3,5],"400001":[4,6],"560001":[4,7]}:undefined),
+          ...(filledDemo?{sampleFit:true}:{})},
       });
     } catch (err) {
       next(err);
@@ -603,7 +610,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
       const id=ids[listing.product.slug];
       if(typeof id==="string" && /^[A-Za-z0-9_-]{11}$/.test(id)) videoId=id;
     } catch { /* Invalid optional video configuration must not hide questions. */ }
-    res.json({success:true,videoId,hasMore:rows.length>20,
+    res.json({success:true,videoId,...(filledDemo&&!video&&!videoId?{sampleReel:true}:{}),hasMore:rows.length>20,
       data:rows.slice(0,20).map(({publicQuestion,answer})=>({question:publicQuestion,answer}))});
   });
 
