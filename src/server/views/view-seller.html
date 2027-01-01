@@ -155,6 +155,19 @@
       </div>
 
       <!-- Seller Sub-Tab 3: Inventory -->
+      <dialog id="seller-video" aria-labelledby="video-title">
+        <form>
+          <h3 id="video-title">Product video</h3>
+          <p id="video-product"></p>
+          <label>YouTube video ID <input name="videoId" pattern="[a-zA-Z0-9_\-]{11}" required maxlength="11" placeholder="11 characters"></label>
+          <p><label><input type="checkbox" name="rights" required> I have permission to publish this video for this product.</label></p>
+          <p>Submitting a replacement hides the previous video until review.</p>
+          <p role="status"></p>
+          <button type="button" class="btn btn-outline-dark" onclick="this.closest('dialog').close()">Cancel</button>
+          <button type="button" class="btn btn-outline-dark" id="video-withdraw" hidden>Withdraw</button>
+          <button type="submit" class="btn btn-gold" disabled>Submit for review</button>
+        </form>
+      </dialog>
       <dialog id="seller-fit-editor" aria-labelledby="fit-title">
         <form>
           <h3 id="fit-title"></h3>

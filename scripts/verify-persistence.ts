@@ -142,6 +142,13 @@ try {
   assert.deepEqual((await Promise.all([saveChart(),saveChart()])).map(r=>r.status).sort(),[200,409]);
   await api.get(sizePath).set("Authorization",customer).expect(403);
   const qPath=productPath+"/questions";
+  const videoPath="/api/v1/seller/products/"+listing.id+"/video";
+  const moderationPath="/api/v1/admin/product-videos/"+listing.id;
+  const submitVideo=()=>api.put(videoPath).set("Authorization",seller).send({revision:0,videoId:"SampleVid01",rightsConfirmed:true});
+  assert.deepEqual((await Promise.all([submitVideo(),submitVideo()])).map(r=>r.status).sort(),[200,409]);
+  assert.equal((await api.get(qPath).expect(200)).body.videoId,null);
+  const publishVideo=()=>api.patch(moderationPath).set("Authorization",admin).send({revision:1,decision:"APPROVED"});
+  assert.deepEqual((await Promise.all([publishVideo(),publishVideo()])).map(r=>r.status).sort(),[200,409]);
   const ask=()=>api.post(qPath).set("Authorization",customer).send({message:"Private sample size question"});
   assert.deepEqual((await Promise.all([ask(),ask()])).map(r=>r.status).sort(),[201,409]);
   const question=(await api.get("/api/v1/customer/inquiries").set("Authorization",customer).expect(200)).body.data[0];
@@ -210,6 +217,9 @@ try {
   assert.deepEqual(reloadedChart.body.data.rows,sizeRows);
   await api.put(sizePath).set("Authorization",seller).send({revision:1,rows:[]}).expect(200);
   const replies=await api.get(qPath).expect(200);
+  assert.equal(replies.body.videoId,"SampleVid01");
+  await api.put(videoPath).set("Authorization",seller).send({revision:2,withdraw:true}).expect(200);
+  assert.equal((await api.get(qPath).expect(200)).body.videoId,null);
   assert.deepEqual(replies.body.data,[{question:"Is sizing listed?",answer:"See the size and colour guide."}]);
   const buyerSaved = await api.get(buyerSavedPath).set("Authorization",customer).expect(200);
   assert.deepEqual(buyerSaved.body.data,{address:checkout.shippingAddress,products:[listing.id]});

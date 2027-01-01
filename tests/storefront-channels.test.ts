@@ -493,3 +493,38 @@ it("checks exchange ownership, stock, inspection and single dispatch",async()=>{
     const history=await app.get("/api/v1/customer/returns").set("Authorization",buyer).expect(200);
     expect(history.body.data[0]).toMatchObject({exchangeStage:"DELIVERED",exchangeTracking:"TEST-1",replacementSku:target.sku});
 });
+
+it("requires owner video approval for the exact revision and enforces channel and seller boundaries",async()=>{
+  const {app,own,other,banaras,createToken}=await setup();
+  const seller="Bearer "+await createToken(banaras.userId,UserRole.APPROVED_SELLER);
+  const owner="Bearer "+await createToken("video-owner",UserRole.SUPER_ADMIN);
+  const url="/api/v1/seller/products/"+own.product.id+"/video";
+  const queue="/api/v1/admin/product-videos";
+  const buyer="/api/v1/products/"+own.product.slug+"/questions";
+  const visible=async()=>(await app.get(buyer).expect(200)).body.videoId;
+  const submit=(revision:number,videoId="SampleVid01")=>app.put(url).set("Authorization",seller).send({revision,videoId,rightsConfirmed:true});
+  const decide=(revision:number,decision="APPROVED",token=owner)=>app.patch(queue+"/"+own.product.id).set("Authorization",token).send({revision,decision});
+  await app.get(url).expect(401);
+  await app.get(queue).set("Authorization",seller).expect(403);
+  await app.put("/api/v1/seller/products/"+other.product.id+"/video").set("Authorization",seller)
+    .send({revision:0,videoId:"SampleVid01",rightsConfirmed:true}).expect(404);
+  await app.put(url).set("Authorization",seller).send({revision:0,videoId:"SampleVid01"}).expect(400);
+  await submit(0,"javascript:").expect(400);
+  const race=await Promise.all([submit(0),submit(0)]);
+  expect(race.map(r=>r.status).sort()).toEqual([200,409]);
+  expect(await visible()).toBeNull();
+  expect((await app.get(queue).set("Authorization",owner)).body.data[0].revision).toBe(1);
+  await decide(1,"APPROVED",seller).expect(403);
+  await submit(1,"SampleVid02").expect(200);
+  await decide(1).expect(409);
+  await decide(2).expect(200);
+  expect(await visible()).toBe("SampleVid02");
+  await app.get(buyer+"?store="+other.product.sellerId).expect(404);
+  await decide(3,"DECLINED").expect(200);
+  expect(await visible()).toBeNull();
+  await submit(4).expect(200);
+  await decide(5).expect(200);
+  await app.put(url).set("Authorization",seller).send({revision:6,withdraw:true}).expect(200);
+  expect(await visible()).toBeNull();
+  expect((await app.get(url).set("Authorization",seller)).body.data.reviewerId).toBeUndefined();
+});

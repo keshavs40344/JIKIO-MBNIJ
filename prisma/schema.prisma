@@ -414,6 +414,7 @@ model Brand {
 }
 
 model Product {
+  video ProductVideo?
   buyerInquiries BuyerInquiry[]
   id                       String                  @id @default(uuid())
   sellerId                 String
@@ -1068,4 +1069,16 @@ model BuyerInquiry {
   @@index([productId,status,createdAt])
   @@index([status,createdAt])
   @@index([buyerId,createdAt])
+}
+
+model ProductVideo {
+  productId String @id
+  product Product @relation(fields:[productId],references:[id],onDelete:Cascade)
+  sellerId String
+  videoId String
+  status String
+  revision Int
+  reviewerId String?
+  updatedAt DateTime @updatedAt
+  @@index([status,updatedAt])
 }

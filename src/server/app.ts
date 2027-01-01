@@ -1,3 +1,4 @@
+import {videoDecision,videoQueue,videoSubmission} from "../storefront/product-video.js";
 import { graceMs } from "../database/buyer-inquiries.js";
 import { shippingOffer } from "../storefront/shipping-offer.js";
 import { transitZones } from "../storefront/transit.js";
@@ -593,9 +594,11 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     const page=inquiryOffset.safeParse(req.query.offset);
     if(!page.success){res.status(400).json({success:false});return;}
     const rows=await repo.inquiries.list({productId:listing.product.id,status:"PUBLISHED"},page.data);
-    // Optional curated video IDs. Never create an embed from seller or shopper text.
-    let videoId=null;
-    try {
+    res.set("Cache-Control","private, no-store");
+    const video=await repo.videos.read(listing.product.id);
+    let videoId=video?.status==="APPROVED"&&video.sellerId===listing.product.sellerId?video.videoId:null;
+    // A moderated record always takes precedence, including revocation.
+    if(!video)try {
       const ids=JSON.parse(process.env.IKIO_PRODUCT_VIDEOS_JSON || "{}");
       const id=ids[listing.product.slug];
       if(typeof id==="string" && /^[A-Za-z0-9_-]{11}$/.test(id)) videoId=id;
@@ -1503,7 +1506,7 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     res.json({ success: true, data: { requestedStoreDomain: domain } });
   });
 
-  const ownedChartProduct=async(req:Request)=>{
+  const ownedProduct=async(req:Request)=>{
     RbacGuard.assertApprovedSeller(req.user!);
     const profile=await repo.findSellerProfileByUserId(req.user!.userId);
     const id=String(req.params.id);
@@ -1512,14 +1515,51 @@ export function createApp(deps?: Partial<AppDependencies>): express.Application 
     if(!item)throw new ResourceNotFoundError("Listing not found.");
     return {id,sellerId:profile.id,sizes:[...new Set(item.variants.map(v=>v.sizeName.trim()))].filter(Boolean)};
   };
+  const sellerVideo="/api/v1/seller/products/:id/video";
+  app.get(sellerVideo,authenticate,async(req,res)=>{
+    const {id,sellerId}=await ownedProduct(req);
+    const row=await repo.videos.read(id);
+    if(row&&row.sellerId!==sellerId)throw new ResourceNotFoundError("Listing not found.");
+    res.set("Cache-Control","private, no-store").json({success:true,data:row?
+      {revision:row.revision,status:row.status,videoId:row.videoId}:{revision:0,status:"NONE"}});
+  });
+  app.put(sellerVideo,authenticate,async(req,res)=>{
+    const {id,sellerId}=await ownedProduct(req);
+    const input=videoSubmission.safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const ok=await repo.videos.submit(id,sellerId,input.data);
+    res.status(ok?200:409).json({success:ok});
+  });
+  app.get("/api/v1/admin/product-videos",authenticate,async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input=videoQueue.safeParse(req.query);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const rows=await repo.videos.list(input.data.status,input.data.offset);
+    const data=await Promise.all(rows.slice(0,20).map(async({productId,revision,videoId,sellerId})=>{
+      const product=await repo.findProductById(productId);
+      return {productId,revision,videoId,sellerId,title:product?.title??"Unavailable listing"};
+    }));
+    res.set("Cache-Control","private, no-store").json({success:true,data,hasMore:rows.length>20});
+  });
+  app.patch("/api/v1/admin/product-videos/:id",authenticate,async(req,res)=>{
+    RbacGuard.assertSuperAdmin(req.user!);
+    const input=videoDecision.safeParse(req.body);
+    if(!input.success){res.status(400).json({success:false});return;}
+    const id=String(req.params.id);
+    const ok=await repo.videos.review(id,req.user!.userId,input.data);
+    if(ok)await auditLogger.logSecurityEvent({actorId:req.user!.userId,actorRole:req.user!.role,
+      action:"PRODUCT_VIDEO_REVIEWED",targetType:"Product",targetId:id,clientIp:req.ip,details:input.data});
+    res.status(ok?200:409).json({success:ok});
+  });
+
   const chartPath="/api/v1/seller/products/:id/size-chart";
   app.get(chartPath,authenticate,async(req,res)=>{
-    const {id,sizes}=await ownedChartProduct(req);
+    const {id,sizes}=await ownedProduct(req);
     const chart=await repo.sizeCharts.read(id);
     res.set("Cache-Control","private, no-store").json({success:true,data:{...chart,sizes}});
   });
   app.put(chartPath,authenticate,async(req,res)=>{
-    const {id,sizes,sellerId}=await ownedChartProduct(req);
+    const {id,sizes,sellerId}=await ownedProduct(req);
     const parsed=chartInput.safeParse(req.body);
     if(!parsed.success||parsed.data.rows.some(row=>!sizes.includes(row.size))){
       res.status(400).json({success:false,error:{message:"Use listing sizes and positive centimetres with one decimal place."}});
